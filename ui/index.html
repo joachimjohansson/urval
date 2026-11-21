@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Fotourval – spik</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 13px system-ui, sans-serif; overflow: hidden; }
+  #bar { position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 8px; padding: 8px; background: #000; z-index: 2; }
+  #dir { flex: 1; background: #222; color: #eee; border: 1px solid #444; padding: 5px 8px; }
+  button { background: #333; color: #eee; border: 1px solid #555; padding: 5px 10px; cursor: pointer; }
+  #stage { position: fixed; inset: 44px 0 0 0; display: flex; align-items: center; justify-content: center; }
+  #stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  #hud { position: fixed; right: 8px; bottom: 8px; margin: 0; background: #000d; padding: 8px 10px; font: 12px ui-monospace, Consolas, monospace; z-index: 2; white-space: pre; }
+</style>
+</head>
+<body>
+  <div id="bar">
+    <input id="dir" placeholder="Mapp med RAW-filer, t.ex. D:\Foto\2026-06-14" spellcheck="false">
+    <button id="open">Öppna</button>
+    <button id="scan">Analysera inbäddade (R2)</button>
+    <button id="bench">Mät bildbyten (R1)</button>
+    <button id="save">Spara rapport</button>
+  </div>
+  <div id="stage"></div>
+  <pre id="hud">Ange en mapp och tryck Öppna. Bläddra med ← och →.</pre>
+  <script src="main.js"></script>
+</body>
+</html>
