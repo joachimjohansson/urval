@@ -5,7 +5,8 @@ fn main() {
     let inst = format!("{root}/installed/x64-windows-static-md");
     println!("cargo:rerun-if-env-changed=VCPKG_ROOT");
     println!("cargo:rerun-if-changed=src/rawmeta.c");
-    cc::Build::new().file("src/rawmeta.c").include(format!("{inst}/include")).compile("furawmeta");
+    println!("cargo:rerun-if-changed=src/jpeg.c");
+    cc::Build::new().file("src/rawmeta.c").file("src/jpeg.c").include(format!("{inst}/include")).compile("fushim");
     println!("cargo:rustc-link-search=native={inst}/lib");
     for lib in ["raw_r", "lcms2", "jasper", "jpeg", "libzs"] {
         println!("cargo:rustc-link-lib=static={lib}");

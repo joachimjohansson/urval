@@ -36,6 +36,20 @@ pub fn timeline(c: &Connection) -> rusqlite::Result<Vec<Row>> {
     rows.collect()
 }
 
+/// Importerade filer som förhandsvisningsobjekt, i tidslinjens ordning.
+pub fn items(c: &Connection, job: &Path) -> rusqlite::Result<Vec<crate::preview::Item>> {
+    let device = crate::volume::identity(job).0;
+    let mut s = c.prepare(
+        "SELECT f.id, f.dest_rel, f.hash, f.capture_ns + c.clock_offset_ms * 1000000 AS t
+         FROM file f JOIN camera c ON c.id = f.camera_id
+         WHERE f.state = 'committed' ORDER BY t, c.serial, f.name, f.id",
+    )?;
+    let rows = s.query_map([], |r| {
+        Ok(crate::preview::Item { id: r.get(0)?, path: job.join(r.get::<_, String>(1)?), content: r.get(2)?, device: device.clone() })
+    })?;
+    rows.collect()
+}
+
 pub fn cameras(c: &Connection) -> rusqlite::Result<Vec<(i64, String, i64, i64)>> {
     let mut s = c.prepare(
         "SELECT c.id, trim(c.make || ' ' || c.model || ' ' || c.serial), c.clock_offset_ms, COUNT(f.id)
