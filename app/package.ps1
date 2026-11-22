@@ -3,6 +3,12 @@
 # Spara som UTF-8 med BOM (Windows PowerShell 5.1).
 $ErrorActionPreference = 'Stop'
 $app = $PSScriptRoot
+# En terminal som startades innan Rust installerades har inte cargo i PATH; rustup lägger det i ~\.cargo\bin.
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    $cargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
+    if (-not (Test-Path (Join-Path $cargoBin 'cargo.exe'))) { throw "cargo hittades inte. Installera Rust (rustup) och öppna en ny terminal." }
+    $env:Path = "$cargoBin;$env:Path"
+}
 $exe = if ($env:FU_EXIFTOOL) { $env:FU_EXIFTOOL } else { Join-Path $env:LOCALAPPDATA 'Programs\ExifTool\ExifTool.exe' }
 if (-not (Test-Path $exe)) { throw "ExifTool hittades inte ($exe). Installera det eller sätt FU_EXIFTOOL." }
 $res = Join-Path $app 'src-tauri\resources\exiftool'
