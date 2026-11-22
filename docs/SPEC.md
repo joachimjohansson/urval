@@ -22,7 +22,7 @@ Dessa styr planen. Säg till om något är fel, särskilt A1–A3.
 
 ---
 
-## 1. Konkret arbetsflöde: två kort till publicering
+## 1. Konkret arbetsflöde: två kort till leverans
 
 **Scenario:** ett bröllop. Kort A är CFexpress från huvudkameran (2 400 RAW+JPEG). Kort B är SD från reservhuset (1 100 RAW och 12 videoklipp). Huvudkamerans klocka går 47 sekunder före.
 
@@ -38,7 +38,7 @@ Dessa styr planen. Säg till om något är fel, särskilt A1–A3.
 10. **Metadata.** Du markerar urvalet och anger en mall med upphovsrätt, kreatör, plats, taggar och bildtext. Ändringarna sparas direkt i katalogen och skrivs i bakgrunden till XMP-sidecar-filer.
 11. **Namnbyte.** Mallen är `{datum:YYYYMMDD}_{jobb}_{löpnr:4}`. Förhandsgranskningen visar alla nya namn och eventuella konflikter. RAW, JPEG och XMP följer med som en enhet. Löpnumren följer tidsordningen efter klockkorrigeringen.
 12. **Leverans.** Du exporterar urvalet som JPEG, med långsida 3000 px och sRGB, till en leveransmapp.
-13. **Publicering** (senare etapp). Du väljer 8 bilder till ett Instagram-karusellinlägg, ändrar ordningen, förhandsgranskar beskärningen, skriver bildtext och alt-text och bekräftar. Publiceringen fungerar inte dubbelt även om nätverket försvinner mitt i.
+13. **Leverans** (v2). Du väljer mottagarprofilen *Byrå* och de 12 bästa bilderna. Appen visar att två bilder saknar stad och landskod. Du rättar dem, och bilderna skickas med SFTP i bakgrunden medan du fortsätter granska. Nätet försvinner mitt i, sändningen återupptas när det kommer tillbaka och ingen bild skickas två gånger. Samtidigt laddas hela urvalet i full storlek upp till kundens Dropbox-mapp, och du kopierar delningslänken. Senare rättar du ett namn i en bildtext och skickar om bilden, märkt som omsändning.
 
 ---
 
@@ -54,16 +54,20 @@ Dessa styr planen. Säg till om något är fel, särskilt A1–A3.
 - Namnbyte med mall, förhandsgranskning och journalföring. RAW+JPEG+XMP hålls ihop.
 - Export av urval till mapp (JPEG/original). Video: igenkänning, miniatyr och märkning.
 
-### v2
-- Videouppspelning med verifierad kodekmatris per OS och proxy vid behov.
-- Publicering till Instagram, Threads och Facebook via officiella API:er, plus manuell exportväg.
-- Inbäddning av metadata i exporterade kopior (aldrig i original som standard).
+### v2 (reviderad 2026-11-22: leverans före sociala medier)
+- Videouppspelning med verifierad kodekmatris per OS och proxy vid behov (klart, steg 7).
+- **Nyhetsmetadata och mottagarprofiler:** fullständiga IPTC-fält för byråer, bildtextmallar och kontroll av byråns krav före sändning (avsnitt 6.1).
+- **Uppladdning med FTP, FTPS, SFTP och SCP** med kö, återförsök, återupptagning, verifiering och ingen dubbelsändning (avsnitt 6.2).
+- **Live-flöde:** kameran skickar bilder trådlöst med FTP till appen under fotograferingen, och appen kan skicka valda bilder vidare automatiskt (avsnitt 6.3).
+- **Molntjänster:** S3-kompatibel lagring, WebDAV och Dropbox, Google Drive, OneDrive och Box, både för leverans och som källa vid import (avsnitt 6.4).
 - Sparade filter, sammanslagning av jobb, enkel import från NAS som källa.
 
 ### v3
+- Galleri- och kundplattformar och överföringstjänster (PhotoShelter, SmugMug, Pixieset, Pic-Time, ShootProof, WeTransfer, MASV), efter verifiering av deras API:er (avsnitt 6.5).
 - Valfri skärpebedömning (avsnitt 9).
-- Direkt åtkomst till molntjänsters API:er (till exempel Dropbox eller Google Drive), om det efterfrågas.
-- Fler publiceringsplattformar via samma integrationsgränssnitt.
+
+### Att göra (inte schemalagt)
+- Publicering till Instagram, Threads och Facebook via Metas officiella API:er (avsnitt 6.6). Flyttad från v2 på användarens begäran.
 
 ### Utanför omfattningen
 Redigering av bild eller video, framkallning med reglage, ansiktsigenkänning, fleranvändarkatalog och radering eller formatering av kort.
@@ -249,7 +253,66 @@ Varje cell i matrisen fylls av ett automatiskt test på ett testbibliotek med mi
 
 ---
 
-## 6. Publicering (v2)
+## 6. Leverans och uppladdning (v2)
+
+Professionella fotografer levererar i huvudsak på tre sätt: till en **byrå eller redaktion** (oftast FTP eller SFTP med strikta IPTC-krav), till en **kund** (molnmapp, galleri eller överföringstjänst) och till **eget arkiv eller samarbetspartner** (moln, NAS, server). Allt bygger på exporten från steg 6. Det som tillkommer är mottagarens krav, överföringen och en kö som klarar dåliga nät.
+
+### 6.1 Nyhetsmetadata och mottagarprofiler
+**Fakta, kontrollerade 2026-11-22:**
+- **AP** publicerar inga tekniska krav för frilansare; FTP-adress och fältkrav ges av fotoredaktionen per uppdrag. AP:s publicerade principer säger däremot att en rättad bildtext skickas om som en **tydligt märkt omsändning**, att bildtexten ska förklara omständigheterna (t.ex. att någon poserar), och att endast minimala justeringar är tillåtna ([AP: Telling the Story](https://www.ap.org/about/news-values-and-principles/telling-the-story/)).
+- **Getty** kräver vid inskick med FTP fälten Credit, Source, Byline, Byline Title, Create Date, Headline, Category (A, I, E eller S), Supplemental Categories (koder på tre bokstäver), Caption enligt formeln *DATELINE – MONTH (D): vem gör vad, när, var. (Photo by Namn/Getty Images)*, Copyright utan ©-tecken, City utan förkortning, State med två bokstäver, Country med landskod på tre bokstäver, samt valfritt Personality. Endast JPEG med minst 3000 px långsida, inga RAW ([PhotoShelter: Submit Content to Getty Images](https://support.photoshelterbrands.com/hc/en-us/articles/41274060306327-Submit-Content-to-Getty-Images)).
+- **IPTC** definierar fälten och var de lagras i både IIM och XMP ([IPTC Photo Metadata User Guide](https://www.iptc.org/std/photometadata/documentation/userguide/)).
+
+**Funktioner:**
+- **Fler fält i katalogen**, skrivna till XMP och vid leverans även till IIM:
+  - rubrik (Headline)
+  - stad, region/delstat, land och landskod, platsdetalj (Sublocation)
+  - Credit, Source, yrkestitel (Byline Title), Date Created
+  - specialinstruktioner, sändningsreferens (Transmission Reference), objektnamn/slug
+  - kategori och tilläggskategorier
+  - personer i bild
+- **Bildtextmallar med variabler** som fylls i per bild, till exempel `{stad}, {land} – {datum:MMMM D}: {bildtext} ({credit})`, plus ett "stationärt block" som stämplas på hela urvalet (som Photo Mechanics IPTC-mall).
+- **Mottagarprofil** per byrå eller kund:
+  - obligatoriska fält och deras format (t.ex. landskod på 3 bokstäver, kategori A/I/E/S, inget ©)
+  - filformat, minsta och största långsida, kvalitet, färgrymd
+  - filnamnsregler (t.ex. bara ASCII och inga mellanslag)
+  - om RAW får skickas
+- **Kontroll före sändning:** varje bild som bryter mot profilen visas med orsak, och inget skickas förrän det är rättat eller uttryckligen godkänt.
+- **Förinställningar:** *Getty* enligt ovan, och *Nyhetsbyrå (AP-stil)* som generisk utgångspunkt som du justerar efter uppdragets instruktioner.
+- **Omsändning med rättad bildtext:** samma bild skickas igen med en tydlig märkning i bildtexten eller i specialinstruktionerna, och den tidigare sändningen syns i historiken.
+
+### 6.2 Uppladdning: FTP, FTPS, SFTP och SCP
+- **Protokoll:**
+  - FTP och FTPS (explicit TLS, med kontroll av certifikatet), aktivt och passivt läge
+  - SFTP och SCP över SSH, med nyckel, SSH-agent eller lösenord
+  - värdnyckeln kontrolleras mot en lista över kända värdar och bekräftas av dig första gången
+- **Kontouppgifter** lagras i operativsystemets nyckelring (Windows Credential Manager, macOS Keychain, Secret Service), aldrig i katalogen eller i loggar.
+- **Destination per profil:** värd, port, katalogmall (t.ex. `/inkommande/{jobb}/`), filnamnsmall och om filen ska laddas upp under ett tillfälligt namn och sedan döpas om. Många byråers FTP-servrar tar in en fil så fort den dyker upp, och vissa tillåter varken namnbyte eller radering. Inställningen styrs därför per profil, med tillfälligt namn som standard där servern tillåter det.
+- **Kö i katalogen:** varje sändning är en tillståndsmaskin (`queued → sending → sent`, eller `failed` med orsak). Kön överlever krasch och omstart, och sändningar återupptas där det går (FTP `REST`, SFTP med offset).
+- **Verifiering:** storleken kontrolleras efteråt, och kontrollsumma används där servern stöder det.
+- **Ingen dubbelsändning:** en bild skickas inte igen till samma mottagare om den redan är skickad, utom vid uttrycklig omsändning.
+- **Nätet:** återförsök med ökande väntan, och en gräns för samtidiga överföringar per mottagare. Låg prioritet i schemaläggaren gör att granskningen inte blir långsam medan sändningen pågår.
+- **I appen:** status per bild (köad, skickas, skickad, fel) och en historik över vad som skickats vart och när.
+- **Kandidatbibliotek, avgörs i en spik:** `russh` och `russh-sftp` (ren Rust, ingen C-kod) för SFTP/SCP, och `suppaftp` med rustls för FTP/FTPS. Testas mot lokala servrar i testerna.
+
+### 6.3 Live-flöde under fotografering
+- Moderna kameror från Canon, Nikon och Sony kan skicka bilder trådlöst med FTP. Appen får en **inbyggd FTP-mottagare** som tar emot bilderna från kameran rakt in i jobbet, med samma verifiering, katalog och förhandsvisningar som importen.
+- **Automatisk vidaresändning:** bilder som du väljer (P) eller betygsätter över en gräns skickas till en mottagarprofil så fort de har bildtext. Den stationära IPTC-mallen stämplas på vid mottagandet.
+- Vilka kameramodeller och inställningar som fungerar ska provas mot riktiga kameror. Det är inte verifierat.
+
+### 6.4 Molntjänster
+- **S3-kompatibel lagring** (AWS S3, Backblaze B2, Cloudflare R2, Wasabi) med nyckel och hemlighet i nyckelringen.
+- **WebDAV** (t.ex. Nextcloud och ownCloud).
+- **Dropbox, Google Drive, OneDrive/SharePoint och Box** via deras officiella API:er med OAuth. Behörigheter och kvoter verifieras mot respektive dokumentation när steget börjar.
+- **Samma mekanism åt båda håll:** leverans av ett urval (samma kö och verifiering som i 6.2) och import från molnet som källa (tidigare planerat till v3). Lokalt synkade molnmappar fungerar redan via export till mappen.
+- **Delningslänk:** där tjänsten stöder det kan en länk till den levererade mappen kopieras och skickas till kunden.
+
+### 6.5 Galleri- och kundplattformar och överföringstjänster (v3)
+- **Kandidater:** PhotoShelter (tar också emot via FTP), SmugMug, Pixieset, Pic-Time, ShootProof, WeTransfer och MASV.
+- **Prioritering:** tjänster som tar emot via FTP eller WebDAV fungerar redan genom 6.2 och 6.4. Egna integrationer görs bara där det finns ett officiellt API och ett tydligt behov.
+- Varje kandidats API, villkor och kostnad verifieras innan den byggs.
+
+### 6.6 Sociala medier (att göra)
 
 - **Integration per plattform** bakom ett gemensamt gränssnitt: `capabilities()` (medietyper, max antal i karusell, bildförhållanden, bildtext/alt-text, max storlek), `prepare(media) → renditions`, `publish(post, idempotency_key)`, `status(post)`. Gränssnittet visar bara de funktioner som `capabilities()` anger.
 - **Plattformarna:** Instagram (Graph API, kräver professionellt konto), Threads (Threads API), Facebook (sidor, inte privata profiler). Kontokrav, behörigheter, medieformat, karusellgränser, alt-text och dagliga tak **verifieras mot Metas aktuella officiella dokumentation när etappen börjar**. De ändras ofta och tas inte med som fakta här. För eget bruk räcker troligen en Meta-app i utvecklingsläge med ditt konto som testare. Granskning av appen behövs först om andra ska använda den.
@@ -351,9 +414,24 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 4. **Metadata:** visning, sökning, XMP-skrivning, konflikthantering, klockkorrigering.
 5. **Namnbyte** med journal och ångra.
 6. **Export och paketering** för alla tre OS. **→ v1**
-7. Video med kodekmatris och proxyfiler.
-8. Publicering: först Instagram, sedan Threads och Facebook, plus manuell väg. **→ v2**
-9. Skärpebedömning och molntjänsters API:er. **→ v3**
+7. Video med kodekmatris och proxyfiler. *(klart)*
+
+**Reviderat 2026-11-22:** leverans och uppladdning går före sociala medier, som flyttas till att göra.
+
+8. **Nyhetsmetadata och mottagarprofiler** (6.1): IPTC-fälten i katalogen, bildtextmallar och stationär mall, profiler med kontroll före sändning, förinställningar för Getty och nyhetsbyrå (AP-stil), omsändning med rättad bildtext.
+9. **Uppladdning med FTP, FTPS, SFTP och SCP** (6.2): spik för biblioteken, kö i katalogen, nyckelring, verifiering, återupptagning, ingen dubbelsändning och historik. Tester mot lokala FTP- och SFTP-servrar.
+10. **Live-flöde** (6.3): inbyggd FTP-mottagare för kameran och automatisk vidaresändning av valda bilder. Provas mot riktiga kameror.
+11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2**
+12. Galleri- och kundplattformar och överföringstjänster efter verifiering (6.5). Skärpebedömning (9). **→ v3**
+
+**Att göra (inte schemalagt):**
+- Publicering till Instagram, Threads och Facebook (6.6).
+- Lösa trådar från v1:
+  - appens namn och ikon
+  - kodsignering av installationsprogrammet
+  - mätningar på macOS och Linux och med riktiga kortläsare
+  - en LGPL-build av FFmpeg i installationsprogrammet
+  - tiden i AVCHD/MTS-klipp
 
 ### Första utvecklingssteget: spik R1 + R2
 En minimal Tauri-app, `spike-viewer`, som:
