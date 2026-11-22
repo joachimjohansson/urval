@@ -521,6 +521,32 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - På macOS/Linux används hårdlänk + radering i stället för atomär `RENAME_NOREPLACE`.
   - Dialogens knapp *Ångra* är inte klickad i appen (ångra är testat via `fu`).
 
+### Status steg 6 – export och paketering (2026-11-22) → v1 för Windows
+- **Export (`core/src/export.rs`, `fu export`, appens dialog Ctrl+E):**
+  - **Urval:** valda, lägsta betyg, ej avvisade, färg, eller exakta id:n från appen (det som visas eller är markerat).
+  - **JPEG:** en fil per bild-enhet, i sRGB, rättvänd med orientering 1, EXIF från originalet och textfälten som IPTC (UTF-8) och XMP. Det löser också att Lightroom inte läser `IMG.JPG.xmp`.
+  - **RAW:** kamerans inbäddade bild om den räcker. Annars LibRaw med kamerans vitbalans, och vid nedskalning först halvstorleksläget.
+  - **Original:** verifierade kopior, text inbäddad i JPEG/TIFF/DNG, RAW med XMP.
+  - Inget skrivs över, och export till jobbmappen stoppas.
+- **Import och namnbyte** sätter nu slutnamnet med `MoveFileExW` utan ersättning i stället för hårdlänk, så att det fungerar på FAT32/exFAT (kort och USB-minnen).
+- **Kriterium "export" är testat automatiskt** (`tests/export.rs`, 4 tester):
+  - storlek, rotation och text som IPTC och XMP med å/ä/ö
+  - originalen orörda
+  - ingen överskrivning och ingen export till jobbmappen
+  - filter
+
+  Core har nu **43 gröna tester**.
+- **Riktiga RAW-filer:** av 5 filer (6D CR2, Fuji RAF, stående 1Ds II, iPhone-DNG och Lightroom-DNG) avkodades 3 eftersom den inbäddade bilden var för liten. Full storlek ger sensorns upplösning (Fuji 4934×3296 i stället för 1920), stående bilder är rättvända och EXIF följer med. Färger och vitbalans är kontrollerade visuellt: rimliga, men plattare än kamerans JPEG eftersom kamerans bildstil inte används. **Halvstorleksläget:** 20 Fuji RAF till 2048 px tog 5,6 s, mot cirka 0,5 bilder/s i full avkodning, utan synliga artefakter.
+- **Appen:** dialogen visar *53 bilder, 53 filer* och förlopp (*Exporterar 22 av 53*). Ett avbrott mitt i exporten lämnade inga `.part`-filer. Layoutfel i dialogen är rättade.
+- **Paketering:** `app/package.ps1` bygger `Fotourval_0.1.0_x64-setup.exe` (NSIS, 11,9 MB, per användare) med ExifTool och dess licenser inbyggda. Kontrollerat med tyst installation i en testmapp: appen startar, ExifTool körs från installationen (inte från den lokala installationen), och avinstallationen tar bort allt.
+- **Luckor:**
+  - Installationsprogrammet är inte kodsignerat (SmartScreen varnar).
+  - macOS- och Linux-paket kräver de plattformarna eller CI, och spikens R1 är inte mätt där.
+  - HEIC/TIFF/PNG kan inte exporteras som JPEG än.
+  - Ingen export av kamerans bildstil från RAW.
+  - Appens ikon är en platshållare.
+  - Produktnamnet är fortfarande arbetsnamnet *Fotourval*.
+
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 
 ---

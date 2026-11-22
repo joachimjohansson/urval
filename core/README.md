@@ -1,6 +1,6 @@
 # fotourval-core
 
-Kärnan i Fotourval: katalog, import, förhandsvisningar och metadata (steg 1, 2 och 4 i [docs/SPEC.md](../docs/SPEC.md)). Gränssnittet finns i `../app`.
+Kärnan i Fotourval: katalog, import, förhandsvisningar, metadata, namnbyte och export (steg 1, 2, 4, 5 och 6 i [docs/SPEC.md](../docs/SPEC.md)). Gränssnittet finns i `../app`.
 
 ## Kommandon
 ```powershell
@@ -21,7 +21,16 @@ cargo build --release
 .\target\release\fu.exe rename D:\Jobb\2026-06-14 "{datum}_{jobb}_{löpnr:4}"         # förhandsgranska
 .\target\release\fu.exe rename D:\Jobb\2026-06-14 "{datum}_{jobb}_{löpnr:4}" --run   # genomför
 .\target\release\fu.exe rename D:\Jobb\2026-06-14 --undo      # ångra senaste (--resume / --rollback efter avbrott)
+.\target\release\fu.exe export D:\Jobb\2026-06-14 E:\Leverans --picks --size 2048 --run   # valda som JPEG 2048 px
+.\target\release\fu.exe export D:\Jobb\2026-06-14 E:\Original --min-rating 3 --original --run
 ```
+
+## Export (steg 6, `src/export.rs`, testat i `tests/export.rs`)
+- **Urval:** `--picks`, `--min-rating`, `--not-rejected` och `--color` kombineras. Appen skickar i stället de id:n som visas eller är markerade.
+- **JPEG** (`--size`, standard full storlek, och `--quality`, standard 90): en fil per bild-enhet (RAW+JPEG blir kamerans JPEG), sRGB och rättvänd med orienteringen satt till 1. EXIF kopieras från originalet, och bildtext, nyckelord, kreatör och upphovsrätt skrivs som IPTC (UTF-8) och XMP.
+- **RAW:** kamerans inbäddade bild används om den är minst så stor som efterfrågas (vid full storlek minst 3000 px). Annars avkodas RAW-filen med LibRaw (kamerans vitbalans, sRGB). Vid nedskalad export provas först halvstorleksläget (ingen demosaicing): 20 Fuji RAF till 2048 px tog 5,6 s mot cirka 40 s i full avkodning. Avkodningen är en neutral tolkning, inte kamerans bildstil.
+- **Original** (`--original`): kopior verifieras som vid import. JPEG/TIFF/DNG-kopior får texten inbäddad. RAW får jobbets sidecar kopierad, och katalogens betyg, färg och text skrivs in i den.
+- **Säkert:** inget skrivs över (planen stoppar om ett namn redan finns i leveransmappen), export till jobbmappen stoppas, och filerna skrivs via `.part` och en flytt utan ersättning, som också fungerar på FAT32/exFAT. Originalen i jobbet ändras aldrig.
 
 ## Namnbyte (steg 5, `src/rename.rs`, testat i `tests/rename.rs`)
 - **Mall:** text och `{datum[:YYYYMMDD]}`, `{tid[:hhmmss]}`, `{jobb}`, `{kamera}`, `{original}` och `{löpnr[:4]}`. Värden från metadata rensas från tecken som inte är tillåtna i filnamn.
@@ -63,6 +72,6 @@ EXIF läses först med `kamadak-exif`, som ger delsekunder och samma märkesstr�
 - Speglade EXIF-orienteringar (2, 4, 5, 7) behandlas som 1.
 - LibRaw ger bara hela sekunder. Bilder i serie från RAF/CR3 med samma sekund sorteras på filnamn.
 - JPEG från kameror som bara har serienumret i MakerNotes (Fuji) saknar serienummer. RAW+JPEG från samma kamerahus kan då bli två kameror tills paren grupperas (asset-steget).
-- Läsning förbi cachen och ledigt utrymme är bara implementerat för Windows. Slutnamnet sätts med hårdlänk, vilket saknas på FAT32/exFAT.
+- Läsning förbi cachen och ledigt utrymme är bara implementerat för Windows. Slutnamnet sätts på Windows med `MoveFileExW` utan ersättning (fungerar på FAT32/exFAT), på macOS och Linux tills vidare med hårdlänk.
 - Utdragna kort och full disk är simulerade. Ett test med riktiga kort och VHDX-avbilder återstår.
 - XMP: radbrytningar i bildtext blir mellanslag (ExifTool tar emot argument radvis). Lightroom läser inte `IMG.JPG.xmp` för JPEG (där bäddar Lightroom in i stället); inbäddning i exporterade kopior kommer i exportsteget. Ändringar upptäcks genom avsökning av storlek och mtime, inte med filbevakning.

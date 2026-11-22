@@ -19,7 +19,45 @@ const USAGE: &str = "Användning:
   fu meta <jobbmapp> <filnamn>               all metadata i filen (EXIF, IPTC, XMP)
   fu rename <jobbmapp> <mall> [--start <n>] [--run]   förhandsgranska namnbyte; --run genomför det
        mall: text och {datum[:YYYYMMDD]} {tid[:hhmmss]} {jobb} {kamera} {original} {löpnr[:4]}
-  fu rename <jobbmapp> --resume | --rollback | --undo   avbrutet namnbyte: slutför / rulla tillbaka; ångra senaste";
+  fu rename <jobbmapp> --resume | --rollback | --undo   avbrutet namnbyte: slutför / rulla tillbaka; ångra senaste
+  fu export <jobbmapp> <leveransmapp> [--original | --size <px>] [--quality <1-100>] [--picks] [--min-rating <n>]
+            [--not-rejected] [--color <färg>] [--run]   förhandsgranska export av ett urval; --run genomför den";
+
+fn export_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
+    use fotourval_core::export::{self, Mode, Selection};
+    let c = db::open(job).map_err(|e| e.to_string())?;
+    let dest = PathBuf::from(args.get(2).filter(|a| !a.starts_with("--")).ok_or(USAGE)?);
+    let flag = |f: &str| args.iter().any(|a| a == f);
+    let value = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
+    let num = |f: &str, d: i64| value(f).map(|v| v.parse::<i64>().map_err(|_| format!("{f} måste vara ett tal"))).transpose().map(|v| v.unwrap_or(d));
+    let mode = if flag("--original") {
+        Mode::Original
+    } else {
+        Mode::Jpeg { max_edge: num("--size", 0)?.max(0) as u32, quality: num("--quality", 90)?.clamp(1, 100) as i32 }
+    };
+    let sel = Selection { ids: None, picks: flag("--picks"), min_rating: num("--min-rating", 0)?, not_rejected: flag("--not-rejected"), color: value("--color") };
+    let plan = export::plan(&c, job, &dest, &sel, mode)?;
+    for it in plan.items.iter().take(10) {
+        println!("{} → {}{}", it.src, it.out, it.sidecar.as_ref().map(|s| format!(" + {s}")).unwrap_or_default());
+    }
+    println!("{} bilder, {} filer, {} problem", plan.photos, plan.items.len(), plan.problems.len());
+    plan.problems.iter().take(10).for_each(|p| println!("  PROBLEM: {p}"));
+    if !plan.problems.is_empty() {
+        return Ok(ExitCode::from(2));
+    }
+    if flag("--run") {
+        let t0 = std::time::Instant::now();
+        let threads = fotourval_core::sched::Scheduler::default_threads();
+        let r = export::run(job, &dest, &plan, mode, threads, &|_, _| {})?;
+        println!("exporterade {}, varav {} RAW-avkodade, fel {} ({:.1} s)", r.exported, r.decoded_raw, r.errors.len(), t0.elapsed().as_secs_f64());
+        r.warnings.iter().take(5).for_each(|w| println!("  obs: {w}"));
+        r.errors.iter().take(5).for_each(|e| println!("  FEL: {e}"));
+        if !r.errors.is_empty() {
+            return Ok(ExitCode::from(2));
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
 
 fn rename_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
     use fotourval_core::rename;
@@ -234,6 +272,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "preview" => preview_one(&job, args),
         "mark" | "xmp" | "conflicts" | "resolve" | "meta" => metadata_cmd(cmd, &job, args),
         "rename" => rename_cmd(&job, args),
+        "export" => export_cmd(&job, args),
         _ => Err(USAGE.into()),
     }
 }

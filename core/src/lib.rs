@@ -3,6 +3,7 @@ pub mod cache;
 pub mod copy;
 pub mod db;
 pub mod exiftool;
+pub mod export;
 pub mod import;
 pub mod meta;
 pub mod preview;

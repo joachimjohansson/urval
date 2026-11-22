@@ -77,6 +77,22 @@ static unsigned char *resize(const unsigned char *src, int w, int h, int nw, int
     return dst;
 }
 
+/* Halverar med 2×2-medelvärde. Bilinjär skalning ensam ger vikning (aliasing) vid stora faktorer,
+   så stora RGB-bilder (RAW-avkodning) halveras först tills det återstår mindre än faktor 2. */
+static unsigned char *halve(const unsigned char *src, int w, int h, int *nw, int *nh) {
+    *nw = w / 2;
+    *nh = h / 2;
+    unsigned char *dst = malloc((size_t)*nw * *nh * 3);
+    if (!dst) return NULL;
+    for (int y = 0; y < *nh; y++)
+        for (int x = 0; x < *nw; x++)
+            for (int c = 0; c < 3; c++) {
+                const unsigned char *p = src + ((size_t)(2 * y) * w + 2 * x) * 3 + c;
+                dst[((size_t)y * *nw + x) * 3 + c] = (unsigned char)((p[0] + p[3] + p[(size_t)w * 3] + p[(size_t)w * 3 + 3] + 2) / 4);
+            }
+    return dst;
+}
+
 /* EXIF-orientering 3 (180°), 6 (90° medurs), 8 (90° moturs). Speglade varianter (2, 4, 5, 7) behandlas som 1. */
 static unsigned char *rotate(const unsigned char *src, int w, int h, int orientation, int *nw, int *nh) {
     if (orientation != 3 && orientation != 6 && orientation != 8) {
@@ -156,5 +172,34 @@ int fu_jpeg_preview(const unsigned char *in, unsigned long len, int max_edge, in
     *out_h = rh;
     int r = fu_jpeg_encode_rgb(img, rw, rh, quality, out, out_len);
     free(img);
+    return r == 0 ? 0 : -3;
+}
+
+/* RGB8 (redan rättvänd) → JPEG med långsidan högst max_edge (<= 0: full storlek). Tar över ägandet av rgb. */
+int fu_rgb_to_jpeg(unsigned char *rgb, int w, int h, int max_edge, int quality,
+                   unsigned char **out, unsigned long *out_len, int *out_w, int *out_h) {
+    while (max_edge > 0 && (w > h ? w : h) >= 2 * max_edge) {
+        int nw, nh;
+        unsigned char *r = halve(rgb, w, h, &nw, &nh);
+        free(rgb);
+        if (!r) return -2;
+        rgb = r;
+        w = nw;
+        h = nh;
+    }
+    int long_edge = w > h ? w : h;
+    if (max_edge > 0 && long_edge > max_edge) {
+        int nw = (int)((double)w * max_edge / long_edge + 0.5), nh = (int)((double)h * max_edge / long_edge + 0.5);
+        unsigned char *r = resize(rgb, w, h, nw < 1 ? 1 : nw, nh < 1 ? 1 : nh);
+        free(rgb);
+        if (!r) return -2;
+        rgb = r;
+        w = nw < 1 ? 1 : nw;
+        h = nh < 1 ? 1 : nh;
+    }
+    *out_w = w;
+    *out_h = h;
+    int r = fu_jpeg_encode_rgb(rgb, w, h, quality, out, out_len);
+    free(rgb);
     return r == 0 ? 0 : -3;
 }

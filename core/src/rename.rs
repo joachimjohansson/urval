@@ -247,27 +247,7 @@ pub fn plan(c: &Connection, job: &Path, template: &str, start: u64) -> Result<Pl
 
 // ---------- körning med journal ----------
 
-#[cfg(windows)]
-fn move_no_replace(from: &Path, to: &Path) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
-    }
-    let w = |p: &Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
-    // MOVEFILE_WRITE_THROUGH utan MOVEFILE_REPLACE_EXISTING: misslyckas om målet finns.
-    if unsafe { MoveFileExW(w(from).as_ptr(), w(to).as_ptr(), 0x8) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn move_no_replace(from: &Path, to: &Path) -> io::Result<()> {
-    // shortcut: renameat2(RENAME_NOREPLACE) på Linux och renamex_np(RENAME_EXCL) på macOS är atomärare.
-    std::fs::hard_link(from, to)?;
-    std::fs::remove_file(from)
-}
+use crate::copy::move_no_replace;
 
 struct Step {
     file_id: i64,

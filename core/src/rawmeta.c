@@ -43,6 +43,42 @@ int fu_raw_meta_read(const wchar_t *path, fu_raw_meta *out) {
 
 int fu_jpeg_encode_rgb(const unsigned char *rgb, int w, int h, int quality, unsigned char **out, unsigned long *out_len);
 
+/* Full RAW-avkodning till 8-bitars sRGB med kamerans vitbalans, rättvänd enligt flip (LibRaws minnesbild
+   är redan roterad). För export när kamerans inbäddade bild är för liten. Frigörs med fu_free. 0 = ok. */
+int fu_raw_decode_rgb(const wchar_t *path, int half, unsigned char **rgb, int *w, int *h) {
+    *rgb = NULL;
+    libraw_data_t *d = libraw_init(0);
+    if (!d) return -1;
+    d->params.half_size = half; /* 2×2-block blir en pixel: ingen demosaicing, flera gånger snabbare */
+    d->params.use_camera_wb = 1;
+    d->params.output_bps = 8;
+    d->params.output_color = 1; /* sRGB */
+    int r = libraw_open_wfile(d, path);
+    if (r == 0) r = libraw_unpack(d);
+    if (r == 0) r = libraw_dcraw_process(d);
+    if (r == 0) {
+        int e = 0;
+        libraw_processed_image_t *img = libraw_dcraw_make_mem_image(d, &e);
+        if (!img) {
+            r = e ? e : -1;
+        } else if (img->type == LIBRAW_IMAGE_BITMAP && img->colors == 3 && img->bits == 8) {
+            *rgb = malloc(img->data_size);
+            if (*rgb) {
+                memcpy(*rgb, img->data, img->data_size);
+                *w = img->width;
+                *h = img->height;
+            } else {
+                r = -2;
+            }
+        } else {
+            r = -4;
+        }
+        if (img) libraw_dcraw_clear_mem(img);
+    }
+    libraw_close(d);
+    return r;
+}
+
 /* Kamerans inbäddade förhandsvisning som JPEG (bitmap-miniatyrer kodas om). *orientation får EXIF-värde
    ur LibRaws flip (0 → 1, 3 → 3, 5 → 8, 6 → 6). Bufferten frigörs med fu_free. 0 = ok. */
 int fu_raw_thumb(const wchar_t *path, unsigned char **out, unsigned long *out_len, int *orientation) {

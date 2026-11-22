@@ -5,7 +5,7 @@
 use fotourval_core::exiftool::ExifTool;
 use fotourval_core::preview::{Item, Level, Previews};
 use fotourval_core::rusqlite::Connection;
-use fotourval_core::{cache, db, preview, query, rename, sched, xmp};
+use fotourval_core::{cache, db, export, preview, query, rename, sched, xmp};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -295,6 +295,65 @@ async fn rename_apply(action: String, template: String, start: u64, app: tauri::
     .map_err(|e| e.to_string())?
 }
 
+#[derive(Serialize)]
+struct ExportPreview {
+    photos: usize,
+    files: usize,
+    problems: Vec<String>,
+}
+
+fn export_mode(original: bool, size: u32, quality: i32) -> export::Mode {
+    if original {
+        export::Mode::Original
+    } else {
+        export::Mode::Jpeg { max_edge: size, quality: quality.clamp(1, 100) }
+    }
+}
+
+#[tauri::command]
+fn export_preview(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, st: State<AppState>) -> Result<ExportPreview, String> {
+    let g = st.job.lock().unwrap();
+    let job = g.as_ref().ok_or("inget jobb öppet")?;
+    let dest = PathBuf::from(dest.trim());
+    if dest.as_os_str().is_empty() {
+        return Ok(ExportPreview { photos: 0, files: 0, problems: vec!["ange en leveransmapp".into()] });
+    }
+    let sel = export::Selection { ids: Some(ids), ..Default::default() };
+    let p = export::plan(&job.conn, &job.dir, &dest, &sel, export_mode(original, size, quality))?;
+    Ok(ExportPreview { photos: p.photos, files: p.items.len(), problems: p.problems })
+}
+
+#[derive(Serialize)]
+struct ExportResult {
+    exported: usize,
+    decoded_raw: usize,
+    warnings: Vec<String>,
+    errors: Vec<String>,
+}
+
+/// Exporterar utanför huvudtråden och skickar händelsen "export-progress" med (klara, totalt).
+#[tauri::command]
+async fn export_run(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, app: tauri::AppHandle) -> Result<ExportResult, String> {
+    use tauri::Emitter;
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        let (dir, plan, mode) = {
+            let g = st.job.lock().unwrap();
+            let job = g.as_ref().ok_or("inget jobb öppet")?;
+            let mode = export_mode(original, size, quality);
+            let sel = export::Selection { ids: Some(ids), ..Default::default() };
+            (job.dir.clone(), export::plan(&job.conn, &job.dir, &PathBuf::from(dest.trim()), &sel, mode)?, mode)
+        };
+        let threads = sched::Scheduler::default_threads();
+        let r = export::run(&dir, &PathBuf::from(dest.trim()), &plan, mode, threads, &|done, total| {
+            let _ = app.emit("export-progress", (done, total));
+        })?;
+        Ok(ExportResult { exported: r.exported, decoded_raw: r.decoded_raw, warnings: r.warnings, errors: r.errors })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Användaren tittar på `current`: P0 för den, P1 för grannarna; köade P0/P1 för andra bilder avbryts.
 #[tauri::command]
 fn focus(current: i64, neighbors: Vec<i64>, st: State<AppState>) {
@@ -334,6 +393,18 @@ fn main() {
     let cache = cache::Cache::new(cache::default_dir(), 20 << 30).expect("kunde inte skapa cachemappen");
     let previews = Previews::new(cache, sched::Scheduler::default_threads(), preview::SCREEN_EDGE);
     tauri::Builder::default()
+        .setup(|app| {
+            // I installationen följer ExifTool med som resurs; utvecklingsbyggen använder den installerade.
+            if std::env::var_os("FU_EXIFTOOL").is_none() {
+                if let Ok(dir) = app.path().resource_dir() {
+                    let et = dir.join("exiftool").join("ExifTool.exe");
+                    if et.is_file() {
+                        std::env::set_var("FU_EXIFTOOL", et);
+                    }
+                }
+            }
+            Ok(())
+        })
         .manage(AppState { job: Mutex::new(None), previews, generation: Arc::default(), xmp: Arc::default(), meta_et: Mutex::new(None) })
         .register_asynchronous_uri_scheme_protocol("fu", |ctx, req, responder| {
             let app = ctx.app_handle().clone();
@@ -354,7 +425,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, focus,
+            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, focus,
             startup_args, save_report, quit
         ])
         .run(tauri::generate_context!())

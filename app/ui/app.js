@@ -266,6 +266,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'i' || k === 'I') togglePanel();
   else if ((k === 'f' || k === 'F') && (e.ctrlKey || e.metaKey)) $('search').focus();
   else if (k === 'F2') $('ren-open').click();
+  else if ((k === 'e' || k === 'E') && (e.ctrlKey || e.metaKey)) $('exp-open').click();
   else if (k === 'F9') saveReport();
   else return;
   e.preventDefault();
@@ -527,6 +528,66 @@ $('ren').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKe
 $('ren-undo').onclick = () => renApply('undo');
 $('ren-resume').onclick = () => renApply('resume');
 $('ren-rollback').onclick = () => renApply('rollback');
+
+// ---------- export (steg 6) ----------
+let expTimer = 0, expOk = false, expBusy = false;
+const expIds = () => ($('exp-sel').checked ? view.filter((p) => sel.has(p.id)) : view).map((p) => p.id);
+const expArgs = () => ({
+  ids: expIds(),
+  dest: $('exp-dest').value,
+  original: $('exp-mode').value === 'original',
+  size: +$('exp-size').value,
+  quality: Math.min(100, Math.max(1, parseInt($('exp-quality').value || '90', 10) || 90)),
+});
+
+async function expPreview() {
+  $('exp-size').disabled = $('exp-quality').disabled = $('exp-mode').value === 'original';
+  let p;
+  try { p = await invoke('export_preview', expArgs()); } catch (e) { $('exp-summary').textContent = String(e); expOk = false; $('exp-run').disabled = true; return; }
+  expOk = p.problems.length === 0 && p.files > 0;
+  $('exp-run').disabled = !expOk || expBusy;
+  $('exp-summary').textContent = p.files ? `${p.photos} bilder, ${p.files} filer.` : '';
+  $('exp-problems').replaceChildren(...p.problems.slice(0, 20).map((x) => el('li', '', x)));
+}
+
+for (const id of ['exp-dest', 'exp-mode', 'exp-size', 'exp-quality', 'exp-sel', 'exp-view']) {
+  $(id).addEventListener(id === 'exp-dest' || id === 'exp-quality' ? 'input' : 'change', () => { clearTimeout(expTimer); expTimer = setTimeout(expPreview, 200); });
+}
+
+$('exp-open').onclick = (e) => {
+  e.currentTarget.blur();
+  if (!all.length) return toast('Öppna ett jobb först');
+  const n = view.filter((p) => sel.has(p.id)).length;
+  $('exp-sel-label').textContent = `Markerade (${n})`;
+  $('exp-view-label').textContent = `Alla som visas (${view.length})`;
+  $('exp-sel').disabled = n === 0;
+  (n > 1 ? $('exp-sel') : $('exp-view')).checked = true;
+  $('exp-progress').hidden = true;
+  $('exp').showModal();
+  expPreview();
+};
+
+window.__TAURI__.event.listen('export-progress', (e) => {
+  const [done, total] = e.payload;
+  Object.assign($('exp-progress'), { max: total, value: done, hidden: false });
+  $('exp-summary').textContent = `Exporterar ${done} av ${total} …`;
+});
+
+$('exp-run').onclick = async () => {
+  if (!expOk || expBusy) return;
+  expBusy = true;
+  $('exp-run').disabled = true;
+  try {
+    const r = await invoke('export_run', expArgs());
+    const extra = [r.decoded_raw ? `${r.decoded_raw} RAW-avkodade` : '', r.errors.length ? `${r.errors.length} fel` : ''].filter(Boolean).join(', ');
+    $('exp-summary').textContent = `Klart: ${r.exported} filer exporterade${extra ? ` (${extra})` : ''}.`;
+    $('exp-problems').replaceChildren(...[...r.errors, ...r.warnings].slice(0, 20).map((x) => el('li', '', x)));
+  } catch (err) {
+    $('exp-summary').textContent = `Exporten avbröts: ${err}`;
+  }
+  expBusy = false;
+  expOk = false; // samma export igen skulle krocka med filerna som nu finns; användaren ändrar först
+};
 
 // ---------- mätning (R1) ----------
 // Event Timing: webbläsarens egen tid från riktig tangent till nästa ritade bildruta (≥ 16 ms registreras).

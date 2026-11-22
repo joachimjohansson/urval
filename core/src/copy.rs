@@ -112,13 +112,33 @@ pub fn copy_verified(src: &Path, fin: &Path, buf: &mut Buf, hook: &mut dyn FnMut
             return Err(e);
         }
     };
-    // fs::rename skriver över på Windows (MOVEFILE_REPLACE_EXISTING); hårdlänk misslyckas om namnet redan finns.
-    // shortcut: FAT32/exFAT saknar hårdlänkar; där behövs MoveFileExW utan ersättningsflagga.
-    if let Err(e) = fs::hard_link(&part, fin) {
+    if let Err(e) = move_no_replace(&part, fin) {
         fs::remove_file(&part).ok();
         return Err(e);
     }
-    let linked = hook(Step::Linked);
-    fs::remove_file(&part)?;
-    linked.map(|_| (hash, n))
+    hook(Step::Linked).map(|_| (hash, n))
+}
+
+/// Flyttar/byter namn men skriver aldrig över: misslyckas om `to` redan finns.
+/// `fs::rename` skriver över på Windows (MOVEFILE_REPLACE_EXISTING), och hårdlänkar saknas på FAT32/exFAT
+/// (vanligt på kort och USB-minnen), så på Windows används MoveFileExW utan ersättningsflagga.
+#[cfg(windows)]
+pub fn move_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
+    }
+    let w = |p: &Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+    if unsafe { MoveFileExW(w(from).as_ptr(), w(to).as_ptr(), 0x8 /* MOVEFILE_WRITE_THROUGH */) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn move_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    // shortcut: renameat2(RENAME_NOREPLACE) på Linux och renamex_np(RENAME_EXCL) på macOS är atomärare och klarar FAT.
+    fs::hard_link(from, to)?;
+    fs::remove_file(from)
 }

@@ -48,7 +48,16 @@ dialog form { display: flex; flex-direction: column; gap: 8px; }
 #ren-list div.sidecar { color: var(--muted); }
 #ren-list div:nth-child(odd) { background: #ffffff08; }
 #ren-list:empty { display: none; }
-#ren-run:disabled, #ren-undo:disabled { opacity: .45; cursor: not-allowed; }
+#ren-run:disabled, #ren-undo:disabled, #exp-run:disabled { opacity: .45; cursor: not-allowed; }
+label.col { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
+#exp-dest { width: 100%; }
+#exp-quality { width: 80px; }
+fieldset { border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; gap: 18px; }
+dialog fieldset.row, dialog .ren-inputs { justify-content: flex-start; }
+legend { color: var(--muted); padding: 0 4px; }
+.problems { margin: 0; padding-left: 18px; color: var(--red); }
+.problems:empty { display: none; }
+progress { width: 100%; accent-color: var(--accent); }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, "Segoe UI", sans-serif; overflow: hidden; }
 body { display: flex; flex-direction: column; }

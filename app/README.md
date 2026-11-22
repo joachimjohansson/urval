@@ -1,4 +1,4 @@
-# Fotourval – granskningsappen (steg 3 och 4)
+# Fotourval – appen (steg 3–6)
 
 Det här är en Tauri 2-app ovanpå `../core`. Gränssnittet ligger i `ui/` och är skrivet i ren HTML, CSS och JS. Allt tungt arbete görs i kärnan.
 
@@ -9,6 +9,12 @@ cd src-tauri; cargo build --release
 .\target\release\fotourval.exe "D:\Jobb\2026-06-14" --loupe    # direkt i storbild
 ```
 Jobbet måste vara importerat först med `fu import` (se `core`). Det kräver samma vcpkg-LibRaw som kärnan.
+
+## Installationsprogram (Windows)
+```powershell
+.\package.ps1
+```
+Skriptet kopierar ExifTool från den lokala installationen (eller `FU_EXIFTOOL`) till `src-tauri/resources/exiftool`, som inte versionshanteras. Sedan bygger det ett NSIS-installationsprogram med `tauri.bundle.conf.json` och lägger det i `src-tauri/target/release/bundle/nsis/`. Installationen sker per användare och behöver inte administratörsrättigheter. ExifTool följer med (med sina licenser), och appen pekar `FU_EXIFTOOL` på den inbyggda kopian vid start. Installationsprogrammet är inte kodsignerat, så Windows SmartScreen varnar vid första körningen.
 
 ## Tangenter
 | Tangent | Gör |
@@ -23,6 +29,7 @@ Jobbet måste vara importerat först med `fu import` (se `core`). Det kräver sa
 | I | metadatapanelen: bildtext, nyckelord, kreatör och upphovsrätt (gäller alla markerade), konflikter och all EXIF/IPTC/XMP med filter |
 | Ctrl+F | sök i namn, kamera, bildtext, nyckelord och kreatör |
 | F2 | byt namn: mall, förhandsgranskning av alla nya namn och problem, Ctrl+Enter kör, *Ångra senaste namnbyte* |
+| Ctrl+E | exportera markerade eller alla som visas: JPEG i vald storlek eller originalfiler, med förlopp |
 | F9 | spara mätrapport (Event Timing) i `reports/` |
 
 Filtret tillämpas när det ändras, inte när en bild märks, så en bild man just avvisat försvinner inte under markören.

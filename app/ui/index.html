@@ -23,6 +23,7 @@
     <input id="search" type="search" placeholder="Sök namn, kamera, bildtext, nyckelord" spellcheck="false" aria-label="Sök">
     <button id="cams-open">Kameror</button>
     <button id="ren-open">Byt namn</button>
+    <button id="exp-open">Exportera</button>
     <button id="panel-toggle" aria-pressed="false" title="Metadata (I)">Metadata</button>
   </header>
 
@@ -78,6 +79,32 @@
         <span class="grow"></span>
         <button value="cancel">Stäng</button>
         <button type="button" id="ren-run">Byt namn</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="exp" class="wide">
+    <form method="dialog">
+      <h2>Exportera</h2>
+      <label class="col">Leveransmapp <input id="exp-dest" placeholder="t.ex. D:\Leverans\Andersson" spellcheck="false"></label>
+      <fieldset class="row">
+        <legend>Vilka bilder</legend>
+        <label><input type="radio" name="exp-scope" value="sel" id="exp-sel"> <span id="exp-sel-label">Markerade</span></label>
+        <label><input type="radio" name="exp-scope" value="view" id="exp-view" checked> <span id="exp-view-label">Alla som visas</span></label>
+      </fieldset>
+      <div class="row ren-inputs">
+        <label>Format <select id="exp-mode"><option value="jpeg">JPEG</option><option value="original">Originalfiler</option></select></label>
+        <label>Långsida <select id="exp-size"><option value="0">Full storlek</option><option value="3000">3000 px</option><option value="2048" selected>2048 px</option><option value="1600">1600 px</option><option value="1080">1080 px</option></select></label>
+        <label>Kvalitet <input id="exp-quality" type="number" min="1" max="100" value="90"></label>
+      </div>
+      <p class="muted">JPEG: en fil per bild i sRGB, med EXIF och med bildtext, nyckelord, kreatör och upphovsrätt som IPTC och XMP. För RAW används kamerans inbäddade bild om den är stor nog, annars avkodas RAW-filen (neutral tolkning, inte kamerans bildstil). Originalfiler: kopior med texten inbäddad, RAW med XMP-fil. Originalen i jobbet ändras aldrig och inget skrivs över.</p>
+      <p id="exp-summary"></p>
+      <ul id="exp-problems" class="problems"></ul>
+      <progress id="exp-progress" max="1" value="0" hidden></progress>
+      <div class="row">
+        <span class="grow"></span>
+        <button value="cancel">Stäng</button>
+        <button type="button" id="exp-run">Exportera</button>
       </div>
     </form>
   </dialog>

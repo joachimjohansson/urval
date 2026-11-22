@@ -70,7 +70,7 @@ pub fn decode_rgb(jpeg: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     Ok((take(p, (w * h * 3) as _), w as u32, h as u32))
 }
 
-fn take(p: *mut u8, n: std::os::raw::c_ulong) -> Vec<u8> {
+pub(crate) fn take(p: *mut u8, n: std::os::raw::c_ulong) -> Vec<u8> {
     let v = unsafe { std::slice::from_raw_parts(p, n as usize) }.to_vec();
     unsafe { fu_free(p.cast()) };
     v
@@ -88,15 +88,20 @@ pub fn encode_rgb(rgb: &[u8], w: u32, h: u32, quality: i32) -> Result<Vec<u8>, S
 
 /// Skalar en JPEG så att långsidan är högst `max_edge` (0 = full storlek) och roterar. Returnerar (jpeg, bredd, höjd).
 pub fn scale_jpeg(jpeg: &[u8], max_edge: u32, orientation: u8) -> Result<(Vec<u8>, u32, u32), String> {
+    scale_jpeg_q(jpeg, max_edge, orientation, QUALITY)
+}
+
+/// Som `scale_jpeg` men med vald JPEG-kvalitet (export).
+pub fn scale_jpeg_q(jpeg: &[u8], max_edge: u32, orientation: u8, quality: i32) -> Result<(Vec<u8>, u32, u32), String> {
     let (mut out, mut n, mut w, mut h) = (std::ptr::null_mut(), 0, 0, 0);
-    match unsafe { fu_jpeg_preview(jpeg.as_ptr(), jpeg.len() as _, max_edge as i32, orientation as i32, QUALITY, &mut out, &mut n, &mut w, &mut h) } {
+    match unsafe { fu_jpeg_preview(jpeg.as_ptr(), jpeg.len() as _, max_edge as i32, orientation as i32, quality, &mut out, &mut n, &mut w, &mut h) } {
         0 => Ok((take(out, n), w as u32, h as u32)),
         e => Err(format!("kunde inte skala bilden ({e})")),
     }
 }
 
 /// EXIF-orientering ur en JPEG (1 om den saknas).
-fn jpeg_orientation(jpeg: &[u8]) -> u8 {
+pub(crate) fn jpeg_orientation(jpeg: &[u8]) -> u8 {
     exif::Reader::new()
         .read_from_container(&mut std::io::Cursor::new(jpeg))
         .ok()
@@ -120,7 +125,7 @@ fn source_jpeg(path: &Path, io: &Io) -> Result<(Vec<u8>, u8), String> {
 }
 
 #[cfg(windows)]
-fn raw_thumb(path: &Path) -> Result<(Vec<u8>, u8), String> {
+pub(crate) fn raw_thumb(path: &Path) -> Result<(Vec<u8>, u8), String> {
     use std::os::windows::ffi::OsStrExt;
     let w: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let (mut out, mut n, mut o) = (std::ptr::null_mut(), 0, 1);
@@ -131,7 +136,7 @@ fn raw_thumb(path: &Path) -> Result<(Vec<u8>, u8), String> {
 }
 
 #[cfg(not(windows))]
-fn raw_thumb(path: &Path) -> Result<(Vec<u8>, u8), String> {
+pub(crate) fn raw_thumb(path: &Path) -> Result<(Vec<u8>, u8), String> {
     Err(format!("{}: RAW-förhandsvisning är bara byggd för Windows än", path.display()))
 }
 
