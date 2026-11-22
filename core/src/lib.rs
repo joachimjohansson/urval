@@ -5,6 +5,7 @@ pub mod db;
 pub mod dest;
 pub mod exiftool;
 pub mod export;
+pub mod fetch;
 pub mod fields;
 pub mod import;
 pub mod live;

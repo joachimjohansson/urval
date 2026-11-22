@@ -71,7 +71,7 @@
       <h2>Live från kameran</h2>
       <p id="live-info"></p>
       <div class="grid2">
-        <label>Port <input name="port" type="number" min="1" max="65535"></label>
+        <label data-p="ftp ftps sftp scp">Port <input name="port" type="number" min="1" max="65535"></label>
         <label>Användare i kameran <input name="user" spellcheck="false" autocomplete="off"></label>
         <label>Lösenord i kameran <input name="password" type="password" autocomplete="new-password"></label>
         <span></span>
@@ -147,19 +147,21 @@
       </div>
       <div class="grid2">
         <label>Namn <input name="name" required spellcheck="false"></label>
-        <label>Protokoll <select name="protocol"><option value="sftp">SFTP</option><option value="ftps">FTPS (FTP med TLS)</option><option value="ftp">FTP (okrypterat)</option><option value="scp">SCP</option></select></label>
-        <label>Server <input name="host" spellcheck="false" placeholder="ftp.exempel.se"></label>
-        <label>Port <input name="port" type="number" min="0" max="65535" placeholder="standard"></label>
-        <label>Användare <input name="user" spellcheck="false" autocomplete="off"></label>
-        <label>Lösenord <input name="password" type="password" autocomplete="new-password"></label>
-        <label>Katalog på servern <input name="remote_dir" spellcheck="false" placeholder="/inkommande/{jobb}"></label>
+        <label>Protokoll <select name="protocol"><option value="sftp">SFTP</option><option value="ftps">FTPS (FTP med TLS)</option><option value="ftp">FTP (okrypterat)</option><option value="scp">SCP</option><option value="s3">S3 (AWS, R2, B2, Wasabi)</option><option value="webdav">WebDAV (Nextcloud, ownCloud)</option></select></label>
+        <label><span data-t="Server|Adress|Adress till mappen">Server</span> <input name="host" spellcheck="false" placeholder="ftp.exempel.se"></label>
+        <label data-p="s3">Bucket <input name="bucket" spellcheck="false"></label>
+        <label data-p="s3">Region <input name="region" spellcheck="false" placeholder="t.ex. eu-north-1, auto för R2"></label>
+        <label data-p="ftp ftps sftp scp">Port <input name="port" type="number" min="0" max="65535" placeholder="standard"></label>
+        <label><span data-t="Användare|Åtkomstnyckel (Access key ID)|Användare">Användare</span> <input name="user" spellcheck="false" autocomplete="off"></label>
+        <label><span data-t="Lösenord|Hemlig nyckel (Secret)|Lösenord eller applösenord">Lösenord</span> <input name="password" type="password" autocomplete="new-password"></label>
+        <label><span data-t="Katalog på servern|Mapp (prefix) i bucketen|Mapp under adressen">Katalog på servern</span> <input name="remote_dir" spellcheck="false" placeholder="/inkommande/{jobb}"></label>
         <label>Mottagarprofil <select name="profile"><option value="">Ingen</option></select></label>
-        <label>Privat nyckel (SSH) <input name="key_file" spellcheck="false" placeholder="tom = lösenord; lösenordet ovan låser upp nyckeln"></label>
-        <label>Eget rotcertifikat (FTPS) <input name="ca_cert" spellcheck="false" placeholder="PEM-fil, bara för servrar med egen CA"></label>
+        <label data-p="sftp scp">Privat nyckel (SSH) <input name="key_file" spellcheck="false" placeholder="tom = lösenord; lösenordet ovan låser upp nyckeln"></label>
+        <label data-p="ftps s3 webdav">Eget rotcertifikat <input name="ca_cert" spellcheck="false" placeholder="PEM-fil, bara för servrar med egen CA"></label>
         <label>Samtidiga överföringar <input name="parallel" type="number" min="1" max="8"></label>
         <div class="checks">
-          <label class="check"><input type="checkbox" name="temp_upload"> Tillfälligt namn (.part) tills filen är hel</label>
-          <label class="check"><input type="checkbox" name="active_mode"> FTP i aktivt läge</label>
+          <label class="check" data-p="ftp ftps sftp webdav"><input type="checkbox" name="temp_upload"> Tillfälligt namn (.part) tills filen är hel</label>
+          <label class="check" data-p="ftp ftps"><input type="checkbox" name="active_mode"> FTP i aktivt läge</label>
         </div>
       </div>
       <p class="muted">Lösenordet sparas i Windows Autentiseringshanteraren, aldrig i filer eller loggar. Stäng av tillfälligt namn bara om servern inte tillåter namnbyte. Katalogen får innehålla {jobb}, {datum:YYYY-MM-DD} och andra mallvariabler.</p>

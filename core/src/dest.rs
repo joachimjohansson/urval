@@ -6,16 +6,21 @@ use crate::profile::{ascii_name, config_dir};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub const PROTOCOLS: [&str; 4] = ["ftp", "ftps", "sftp", "scp"];
+pub const PROTOCOLS: [&str; 6] = ["ftp", "ftps", "sftp", "scp", "s3", "webdav"];
 const KEYRING_SERVICE: &str = "Fotourval";
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Destination {
     pub name: String,
-    /// ftp, ftps (explicit TLS), sftp eller scp.
+    /// ftp, ftps (explicit TLS), sftp, scp, s3 eller webdav.
     pub protocol: String,
+    /// Servernamn. För s3 tjänstens adress (`https://s3.eu-north-1.amazonaws.com`, `https://<konto>.r2.cloudflarestorage.com`),
+    /// för webdav hela adressen till mappen (`https://moln.example.se/remote.php/dav/files/anna`).
     pub host: String,
+    /// S3: bucket och region (`auto` för R2). Användaren är åtkomstnyckeln och hemligheten ligger i nyckelringen.
+    pub bucket: String,
+    pub region: String,
     /// 0 = standard (21 eller 22).
     pub port: u16,
     pub user: String,
@@ -41,6 +46,8 @@ impl Default for Destination {
             name: String::new(),
             protocol: "sftp".into(),
             host: String::new(),
+            bucket: String::new(),
+            region: String::new(),
             port: 0,
             user: String::new(),
             remote_dir: String::new(),
@@ -68,17 +75,28 @@ impl Destination {
             return Err("mottagaren saknar namn".into());
         }
         if !PROTOCOLS.contains(&self.protocol.as_str()) {
-            return Err(format!("okänt protokoll {}, välj ftp, ftps, sftp eller scp", self.protocol));
+            return Err(format!("okänt protokoll {}, välj {}", self.protocol, PROTOCOLS.join(", ")));
         }
         if self.host.trim().is_empty() {
             return Err("ange en server".into());
         }
+        if self.is_http() && !(self.host.starts_with("https://") || self.host.starts_with("http://")) {
+            return Err(format!("{} behöver en adress som börjar med https://", self.protocol));
+        }
+        if self.protocol == "s3" && self.bucket.trim().is_empty() {
+            return Err("ange en bucket".into());
+        }
         Ok(())
     }
 
-    /// SCP kan inte döpa om eller fråga om storlek, så filen skrivs direkt under sitt namn.
+    pub fn is_http(&self) -> bool {
+        matches!(self.protocol.as_str(), "s3" | "webdav")
+    }
+
+    /// SCP kan inte döpa om eller fråga om storlek, så filen skrivs direkt under sitt namn. En S3-uppladdning syns
+    /// först när den är hel, så ett tillfälligt namn behövs inte (och S3 kan inte döpa om).
     pub fn uses_temp(&self) -> bool {
-        self.temp_upload && self.protocol != "scp"
+        self.temp_upload && !matches!(self.protocol.as_str(), "scp" | "s3")
     }
 }
 

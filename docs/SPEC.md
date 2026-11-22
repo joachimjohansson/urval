@@ -421,7 +421,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 8. **Nyhetsmetadata och mottagarprofiler** (6.1): IPTC-fälten i katalogen, bildtextmallar och stationär mall, profiler med kontroll före sändning, förinställningar för Getty och nyhetsbyrå (AP-stil), omsändning med rättad bildtext. *Klart, se status steg 8.*
 9. **Uppladdning med FTP, FTPS, SFTP och SCP** (6.2): spik för biblioteken, kö i katalogen, nyckelring, verifiering, återupptagning, ingen dubbelsändning och historik. Tester mot lokala FTP- och SFTP-servrar. *Klart, se status steg 9.*
 10. **Live-flöde** (6.3): inbyggd FTP-mottagare för kameran och automatisk vidaresändning av valda bilder. Provas mot riktiga kameror. *Byggt, se status steg 10; inte provat mot riktiga kameror än.*
-11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2**
+11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2** *S3 och WebDAV byggda, se status steg 11; Dropbox, Google Drive, OneDrive och Box återstår.*
 12. Galleri- och kundplattformar och överföringstjänster efter verifiering (6.5). Skärpebedömning (9). **→ v3**
 
 **Att göra (inte schemalagt):**
@@ -796,6 +796,28 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Ofullständiga RAW-filer kan inte upptäckas som JPEG kan; där litar mottagaren på att servern rapporterar en klar överföring.
   - Windows brandvägg frågar första gången, och det har inte provats från en annan enhet i nätet.
   - Två filer med olika namn men samma innehåll blir två bilder, precis som vid kortimport.
+
+### Status steg 11 – molntjänster, första delen: S3 och WebDAV (2026-11-22, `core/` och `app/`)
+- **Mottagartyperna `s3` och `webdav`** (`transfer.rs`) använder samma kö, verifiering, återförsök och regel mot dubbelsändning som FTP och SFTP i steg 9.
+  - **S3:** adress, bucket, region och åtkomstnyckel, med den hemliga nyckeln i nyckelringen. Förfrågningarna signeras med SigV4 (rusty-s3) och skickas med ureq över rustls och systemets certifikat. AWS-adresser använder bucketen i värdnamnet, andra (R2, B2, Wasabi, MinIO) sökvägsformen. Inget tillfälligt namn behövs, eftersom ett S3-objekt syns först när det är helt.
+  - **WebDAV:** hela adressen till mappen, användare och lösenord (Basic över HTTPS; för Nextcloud ett applösenord). Kataloger skapas med MKCOL. Med tillfälligt namn laddas filen upp som `.part` och döps om med MOVE.
+  - Fel nyckel, fel lösenord eller en bucket som saknas upptäcks redan vid anslutningen och stoppar kön utan nya försök. Nätfel, 429 och 5xx prövas igen med ökande väntan.
+- **Import från molnet** (`fetch.rs`): `fu import <jobb> --from <mottagare>[:/<mapp>]` listar mappen rekursivt (S3 ListObjectsV2, WebDAV PROPFIND med Depth 1 per katalog), hämtar nya bilder och videor till `.fotourval/moln/<mottagare>/filer` och kontrollerar storleken. Sedan går de genom samma verifierade import som ett kort.
+  - Det som har importerats tas bort ur mellanlagringen och skrivs i `hamtade.txt`, så att nästa hämtning bara tar nya filer.
+  - Namn från servern som skulle hamna utanför mellanlagringen (`..`, enhetsbokstäver) hämtas inte.
+  - Mappar plattas till precis som från ett kort.
+- **Testat** (`tests/cloud.rs`, 6 tester, plus enhetstest för XML-läsningen och skyddet mot `..`), mot riktiga servrar i testprocessen (s3s-fs och dav-server):
+  - leverans med tillfälligt namn, inga kvarlämnade `.part`, ingen dubbelsändning och omsändning som ersätter filen
+  - fel lösenord och fel hemlig nyckel stoppar, och en okänd bucket nekas
+  - import från både S3 och WebDAV hämtar bara bilder, bit för bit, och andra gången bara den nya filen
+  - Core har nu **76 gröna tester**.
+- **Appen:** mottagardialogen har S3 och WebDAV. Fälten och deras namn följer protokollet (adress, bucket, region, åtkomstnyckel och hemlig nyckel för S3), och fält som inte gäller döljs. Kontrollerat med skärmbild.
+- **Luckor:**
+  - Inte provat mot AWS, R2, B2, Wasabi eller en riktig Nextcloud, bara mot lokala testservrar.
+  - S3 skickar hela filen i en förfrågan: ingen fortsättning efter avbrott och en gräns på 5 GB per fil, tills multipart byggs.
+  - Ingen delningslänk än. S3 kan bara ge länkar per fil (förhandssignerade, högst 7 dagar), och Nextclouds delning kräver dess eget API.
+  - Import från molnet finns bara i CLI, liksom vanlig import. Hela listan hämtas varje gång; för stora buckets kan det ta tid.
+  - **Dropbox, Google Drive, OneDrive och Box** är inte byggda. De kräver OAuth med en app som registreras hos varje tjänst (klient-id och behörigheter, för vissa behörigheter även en granskning), vilket du behöver göra med ditt konto. Tills dess fungerar de via sina synkade mappar på datorn, och Nextcloud, ownCloud och många NAS via WebDAV.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

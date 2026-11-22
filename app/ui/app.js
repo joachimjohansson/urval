@@ -802,7 +802,7 @@ function dstFill(d) {
   const f = $('dst-form').elements;
   dstCurrent = d?.name ?? '';
   const v = d ?? { name: '', protocol: 'sftp', host: '', port: 0, user: '', remote_dir: '', profile: '', key_file: '', ca_cert: '', parallel: 2, temp_upload: true, active_mode: false };
-  for (const k of ['name', 'protocol', 'host', 'user', 'remote_dir', 'profile', 'key_file', 'ca_cert']) f[k].value = v[k] ?? '';
+  for (const k of ['name', 'protocol', 'host', 'bucket', 'region', 'user', 'remote_dir', 'profile', 'key_file', 'ca_cert']) f[k].value = v[k] ?? '';
   f.port.value = v.port || '';
   f.parallel.value = v.parallel || 2;
   f.temp_upload.checked = v.temp_upload;
@@ -811,7 +811,18 @@ function dstFill(d) {
   f.password.placeholder = d?.has_password ? 'sparat – lämna tomt för att behålla' : '';
   $('dst-remove').disabled = !d;
   $('dst-msg').textContent = '';
+  dstProtocol();
 }
+
+// Fälten och deras namn följer protokollet: S3 har bucket och nycklar, WebDAV en adress, FTP/SSH server och port.
+const HOST_HINT = { s3: 'https://s3.eu-north-1.amazonaws.com', webdav: 'https://moln.exempel.se/remote.php/dav/files/anna' };
+function dstProtocol() {
+  const f = $('dst-form'), p = f.elements.protocol.value, i = p === 's3' ? 1 : p === 'webdav' ? 2 : 0;
+  for (const el of f.querySelectorAll('[data-p]')) el.hidden = !el.dataset.p.split(' ').includes(p);
+  for (const el of f.querySelectorAll('[data-t]')) el.textContent = el.dataset.t.split('|')[i];
+  f.elements.host.placeholder = HOST_HINT[p] ?? 'ftp.exempel.se';
+}
+$('dst-form').elements.protocol.onchange = dstProtocol;
 
 async function dstOpen(select) {
   try {
@@ -832,7 +843,7 @@ $('dst-pick').onchange = () => dstFill(dstList.find((d) => d.name === $('dst-pic
 $('dst-save').onclick = async () => {
   const f = $('dst-form').elements;
   const d = {
-    name: f.name.value.trim(), protocol: f.protocol.value, host: f.host.value.trim(), port: parseInt(f.port.value || '0', 10) || 0,
+    name: f.name.value.trim(), protocol: f.protocol.value, host: f.host.value.trim(), bucket: f.bucket.value.trim(), region: f.region.value.trim(), port: parseInt(f.port.value || '0', 10) || 0,
     user: f.user.value.trim(), remote_dir: f.remote_dir.value.trim(), temp_upload: f.temp_upload.checked, active_mode: f.active_mode.checked,
     key_file: f.key_file.value.trim(), ca_cert: f.ca_cert.value.trim(), profile: f.profile.value, parallel: Math.min(8, Math.max(1, parseInt(f.parallel.value || '2', 10) || 2)),
   };

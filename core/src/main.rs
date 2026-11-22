@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "Användning:
   fu import <jobbmapp> <källa>... [--force]   importera, verifiera och återuppta
+  fu import <jobbmapp> --from <mottagare>[:/<mapp>]   hämta nya bilder från en S3- eller WebDAV-mottagare och importera dem
   fu status <jobbmapp>                       status per källa
   fu list <jobbmapp>                         tidslinjen i jobbets ordning
   fu cameras <jobbmapp>                      kamerahus och klockkorrigering
@@ -28,7 +29,7 @@ const USAGE: &str = "Användning:
             förhandsgranska export av ett urval, med mottagarprofil kontrolleras varje bild; --run genomför den
   fu profiles                                mottagarprofiler och var de ligger
   fu dest                                    mottagare för uppladdning
-  fu dest add <namn> ftp|ftps|sftp|scp <server> [--port <n>] [--user <namn>] [--dir <mall>] [--profile <profil>]
+  fu dest add <namn> ftp|ftps|sftp|scp|s3|webdav <server eller https-adress> [--bucket <b> --region <r>] [--port <n>] [--user <namn>] [--dir <mall>] [--profile <profil>]
             [--key <privat nyckel>] [--ca <pem>] [--direct] [--active] [--parallel <n>]
   fu dest password <namn>                    läs lösenordet (eller nyckelns lösenord) från stdin till nyckelringen
   fu dest trust <namn> <SHA256:…>            lita på serverns värdnyckel
@@ -168,7 +169,12 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
         None => {
             for d in dest::list()? {
                 let pw = if dest::secret(&d.name)?.is_some() { "lösenord sparat" } else { "inget lösenord" };
-                println!("{}  {}://{}@{}:{}{}  {}{}", d.name, d.protocol, d.user, d.host, d.port(), if d.remote_dir.is_empty() { String::new() } else { format!(" {}", d.remote_dir) }, pw, if d.profile.is_empty() { String::new() } else { format!(", profil {}", d.profile) });
+                let addr = match d.protocol.as_str() {
+                    "s3" => format!("s3 {} bucket {} ({})", d.host, d.bucket, d.user),
+                    "webdav" => format!("webdav {} ({})", d.host, d.user),
+                    _ => format!("{}://{}@{}:{}", d.protocol, d.user, d.host, d.port()),
+                };
+                println!("{}  {addr}{}  {}{}", d.name, if d.remote_dir.is_empty() { String::new() } else { format!(" {}", d.remote_dir) }, pw, if d.profile.is_empty() { String::new() } else { format!(", profil {}", d.profile) });
             }
             println!("mapp: {}", dest::dir().display());
         }
@@ -177,6 +183,8 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
                 name: name()?,
                 protocol: args.get(3).cloned().ok_or(USAGE)?,
                 host: args.get(4).cloned().ok_or(USAGE)?,
+                bucket: value(args, "--bucket").unwrap_or_default(),
+                region: value(args, "--region").unwrap_or_default(),
                 port: num(args, "--port", 0)? as u16,
                 user: value(args, "--user").unwrap_or_default(),
                 remote_dir: value(args, "--dir").unwrap_or_default(),
@@ -475,6 +483,19 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let open = |job: &Path| db::open(job).map_err(|e| e.to_string());
     match cmd {
         "import" => {
+            if let Some(from) = value(&args, "--from") {
+                use fotourval_core::{dest, fetch};
+                // Mottagarens namn får innehålla kolon, så mappen delas av vid sista ":/".
+                let (name, dir) = from.rsplit_once(":/").unwrap_or((from.as_str(), ""));
+                let d = dest::load(name)?;
+                let f = fetch::run(&job, &d, dest::secret(&d.name)?.as_deref(), dir, &|i, n| if n > 0 { eprint!("\rhämtar {i}/{n}") })?;
+                eprintln!();
+                println!("{} filer i molnet, {} hämtade ({:.1} MB)", f.found, f.downloaded, f.bytes as f64 / 1e6);
+                for e in &f.errors {
+                    println!("  fel: {e}");
+                }
+                return Ok(if print_report(&f.reports) && f.errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(2) });
+            }
             let sources: Vec<PathBuf> = args[2..].iter().filter(|a| !a.starts_with("--")).map(PathBuf::from).collect();
             if sources.is_empty() {
                 return Err(USAGE.into());

@@ -47,11 +47,21 @@ pub trait Remote: Send {
     fn can_resume(&self) -> bool {
         true
     }
+    /// Alla filer under `dir`, rekursivt, som (sökväg, storlek). Används vid import från molnet.
+    fn list(&mut self, _dir: &str) -> Result<Vec<(String, u64)>, Fail> {
+        Err(Fail::stop("den här mottagartypen kan inte användas som källa för import (bara S3 och WebDAV)"))
+    }
+    /// Hämtar `remote` till `local` och returnerar antalet byte.
+    fn get(&mut self, _remote: &str, _local: &Path) -> Result<u64, Fail> {
+        Err(Fail::stop("den här mottagartypen kan inte användas som källa för import (bara S3 och WebDAV)"))
+    }
 }
 
 pub fn connect(d: &Destination, secret: Option<&str>) -> Result<Box<dyn Remote>, Fail> {
     d.check().map_err(Fail::stop)?;
     match d.protocol.as_str() {
+        "s3" => S3::connect(d, secret.unwrap_or("")).map(|f| Box::new(f) as Box<dyn Remote>),
+        "webdav" => Dav::connect(d, secret.unwrap_or("")).map(|f| Box::new(f) as Box<dyn Remote>),
         "ftp" | "ftps" => Ftp::connect(d, secret.unwrap_or("")).map(|f| Box::new(f) as Box<dyn Remote>),
         _ => Ssh::connect(d, secret).map(|s| Box::new(s) as Box<dyn Remote>),
     }
@@ -390,8 +400,334 @@ impl Drop for Ssh {
     }
 }
 
+// ---------- S3 och WebDAV över HTTP(S) ----------
+
+fn agent(d: &Destination) -> Result<ureq::Agent, Fail> {
+    use ureq::tls::{RootCerts, TlsConfig};
+    let roots = if d.ca_cert.is_empty() {
+        RootCerts::PlatformVerifier
+    } else {
+        let pem = std::fs::read(&d.ca_cert).map_err(|e| Fail::stop(format!("{}: {e}", d.ca_cert)))?;
+        let certs: Vec<_> = ureq::tls::parse_pem(&pem).filter_map(|i| match i {
+            Ok(ureq::tls::PemItem::Certificate(c)) => Some(c),
+            _ => None,
+        }).collect();
+        RootCerts::new_with_certs(&certs)
+    };
+    Ok(ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .allow_non_standard_methods(true)
+        .timeout_connect(Some(TIMEOUT))
+        .timeout_recv_response(Some(Duration::from_secs(120)))
+        .tls_config(TlsConfig::builder().root_certs(roots).build())
+        .build()
+        .into())
+}
+
+fn http_err(e: ureq::Error) -> Fail {
+    match e {
+        ureq::Error::Io(_) | ureq::Error::Timeout(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed | ureq::Error::Protocol(_) | ureq::Error::BodyStalled => Fail::retry(e.to_string()),
+        // TLS-fel och felaktiga adresser blir inte bättre av ett nytt försök.
+        e => Fail::stop(e.to_string()),
+    }
+}
+
+type Resp = ureq::http::Response<ureq::Body>;
+
+/// Lyckat svar eller ett fel med serverns förklaring (S3:s `<Code>`/`<Message>` eller början av texten).
+fn ok(what: &str, mut r: Resp) -> Result<Resp, Fail> {
+    let s = r.status().as_u16();
+    if (200..300).contains(&s) {
+        return Ok(r);
+    }
+    let body = r.body_mut().read_to_string().unwrap_or_default();
+    let why = match (elements(&body, "Code").first(), elements(&body, "Message").first()) {
+        (Some(c), Some(m)) => format!("{c}: {m}"),
+        (Some(c), None) => c.to_string(),
+        _ => body.chars().take(200).collect::<String>().trim().to_string(),
+    };
+    let msg = format!("{what}: HTTP {s} {why}").trim().to_string();
+    Err(match s {
+        401 | 403 => Fail::stop(format!("inloggningen nekades ({msg})")),
+        408 | 429 | 500..=599 => Fail::retry(msg),
+        _ => Fail::stop(msg),
+    })
+}
+
+fn length(r: &Resp) -> Option<u64> {
+    r.headers().get("content-length")?.to_str().ok()?.parse().ok()
+}
+
+/// Skriver svaret till `local` via `local.part` och returnerar antalet byte.
+fn save(mut r: Resp, local: &Path) -> Result<u64, Fail> {
+    if let Some(d) = local.parent() {
+        std::fs::create_dir_all(d).map_err(|e| Fail::stop(format!("{}: {e}", d.display())))?;
+    }
+    let part = local.with_extension(format!("{}.part", local.extension().and_then(|x| x.to_str()).unwrap_or("")));
+    let mut f = std::fs::File::create(&part).map_err(|e| Fail::stop(format!("{}: {e}", part.display())))?;
+    let n = std::io::copy(&mut r.body_mut().with_config().limit(u64::MAX).reader(), &mut f).map_err(|e| Fail::retry(e.to_string()))?;
+    f.sync_all().map_err(|e| Fail::stop(e.to_string()))?;
+    drop(f);
+    std::fs::rename(&part, local).map_err(|e| Fail::stop(format!("{}: {e}", local.display())))?;
+    Ok(n)
+}
+
+fn put_file(agent: &ureq::Agent, req: ureq::http::request::Builder, local: &Path) -> Result<Resp, Fail> {
+    let len = std::fs::metadata(local).map_err(|e| Fail::stop(format!("{}: {e}", local.display())))?.len();
+    let mut f = open_at(local, 0)?;
+    let req = req.header("content-length", len).body(ureq::SendBody::from_reader(&mut f)).map_err(|e| Fail::stop(e.to_string()))?;
+    agent.run(req).map_err(http_err)
+}
+
+/// Innehållet i alla element med det lokala namnet `name`, oavsett prefix (`<d:href>`, `<D:href>`, `<href>`).
+/// shortcut: hanterar inte nästlade element med samma namn eller CDATA; räcker för PROPFIND- och S3-svar.
+fn elements<'a>(xml: &'a str, name: &str) -> Vec<&'a str> {
+    let mut out = vec![];
+    let mut rest = xml;
+    while let Some(i) = rest.find('<') {
+        rest = &rest[i + 1..];
+        let Some(end) = rest.find('>') else { break };
+        let tag = &rest[..end];
+        if tag.starts_with(['/', '?', '!']) {
+            continue;
+        }
+        let tname = tag.split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("");
+        if tname.rsplit(':').next() != Some(name) {
+            continue;
+        }
+        if tag.ends_with('/') {
+            out.push("");
+            continue;
+        }
+        let body = &rest[end + 1..];
+        if let Some(j) = body.find(&format!("</{tname}>")) {
+            out.push(&body[..j]);
+        }
+    }
+    out
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+}
+
+fn segments(p: &str) -> impl Iterator<Item = &str> {
+    p.split('/').filter(|s| !s.is_empty())
+}
+
+struct S3 {
+    agent: ureq::Agent,
+    bucket: rusty_s3::Bucket,
+    creds: rusty_s3::Credentials,
+}
+
+const SIGN: Duration = Duration::from_secs(3600);
+
+impl S3 {
+    fn connect(d: &Destination, secret: &str) -> Result<S3, Fail> {
+        use rusty_s3::S3Action;
+        let url = url::Url::parse(d.host.trim()).map_err(|e| Fail::stop(format!("{}: {e}", d.host)))?;
+        // AWS vill ha bucketen i värdnamnet; R2, B2, Wasabi och MinIO klarar sökvägsformen, som inte kräver DNS per bucket.
+        let style = if url.host_str().is_some_and(|h| h.ends_with("amazonaws.com")) { rusty_s3::UrlStyle::VirtualHost } else { rusty_s3::UrlStyle::Path };
+        let region = if d.region.trim().is_empty() { "us-east-1" } else { d.region.trim() };
+        let bucket = rusty_s3::Bucket::new(url, style, d.bucket.trim().to_string(), region.to_string()).map_err(|e| Fail::stop(e.to_string()))?;
+        let s = S3 { agent: agent(d)?, bucket, creds: rusty_s3::Credentials::new(d.user.trim(), secret) };
+        // Fel nyckel eller bucket syns direkt, inte först vid första filen.
+        let mut l = s.bucket.list_objects_v2(Some(&s.creds));
+        l.with_max_keys(1);
+        ok("bucket", s.agent.get(l.sign(SIGN).as_str()).call().map_err(http_err)?)?;
+        Ok(s)
+    }
+}
+
+fn s3_key(p: &str) -> &str {
+    p.trim_start_matches('/')
+}
+
+impl Remote for S3 {
+    fn size(&mut self, path: &str) -> Result<Option<u64>, Fail> {
+        use rusty_s3::S3Action;
+        let r = self.agent.head(self.bucket.head_object(Some(&self.creds), s3_key(path)).sign(SIGN).as_str()).call().map_err(http_err)?;
+        if r.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        let r = ok(path, r)?;
+        Ok(length(&r))
+    }
+    fn mkdirs(&mut self, _dir: &str) -> Result<(), Fail> {
+        Ok(()) // S3 har inga kataloger, bara nycklar med snedstreck
+    }
+    fn put(&mut self, local: &Path, remote: &str, _offset: u64) -> Result<(), Fail> {
+        use rusty_s3::S3Action;
+        let url = self.bucket.put_object(Some(&self.creds), s3_key(remote)).sign(SIGN);
+        ok(remote, put_file(&self.agent, ureq::http::Request::put(url.as_str()), local)?).map(|_| ())
+    }
+    fn rename(&mut self, _from: &str, _to: &str) -> Result<(), Fail> {
+        Err(Fail::stop("S3 kan inte döpa om filer"))
+    }
+    fn remove(&mut self, path: &str) -> Result<(), Fail> {
+        use rusty_s3::S3Action;
+        let r = self.agent.delete(self.bucket.delete_object(Some(&self.creds), s3_key(path)).sign(SIGN).as_str()).call().map_err(http_err)?;
+        if r.status().as_u16() == 404 { Ok(()) } else { ok(path, r).map(|_| ()) }
+    }
+    fn can_resume(&self) -> bool {
+        false // shortcut: hela filen skickas om; multipart-uppladdning behövs först för filer över 5 GB
+    }
+    fn list(&mut self, dir: &str) -> Result<Vec<(String, u64)>, Fail> {
+        use rusty_s3::S3Action;
+        let prefix = segments(dir).collect::<Vec<_>>().join("/");
+        let prefix = if prefix.is_empty() { prefix } else { prefix + "/" };
+        let (mut out, mut token) = (vec![], None::<String>);
+        loop {
+            let mut l = self.bucket.list_objects_v2(Some(&self.creds));
+            if !prefix.is_empty() {
+                l.with_prefix(prefix.as_str());
+            }
+            if let Some(t) = &token {
+                l.with_continuation_token(t.as_str());
+            }
+            let mut r = ok("lista", self.agent.get(l.sign(SIGN).as_str()).call().map_err(http_err)?)?;
+            let body = r.body_mut().with_config().limit(64 << 20).read_to_string().map_err(http_err)?;
+            let page = rusty_s3::actions::ListObjectsV2::parse_response(&body).map_err(|e| Fail::retry(format!("svaret från S3 gick inte att läsa: {e}")))?;
+            out.extend(page.contents.into_iter().filter(|c| !c.key.ends_with('/')).map(|c| (c.key, c.size.unwrap_or(0))));
+            match page.next_continuation_token {
+                Some(t) => token = Some(t),
+                None => return Ok(out),
+            }
+        }
+    }
+    fn get(&mut self, remote: &str, local: &Path) -> Result<u64, Fail> {
+        use rusty_s3::S3Action;
+        let r = self.agent.get(self.bucket.get_object(Some(&self.creds), s3_key(remote)).sign(SIGN).as_str()).call().map_err(http_err)?;
+        save(ok(remote, r)?, local)
+    }
+}
+
+struct Dav {
+    agent: ureq::Agent,
+    base: url::Url,
+    auth: Option<String>,
+}
+
+impl Dav {
+    fn connect(d: &Destination, secret: &str) -> Result<Dav, Fail> {
+        use base64::Engine;
+        let base = url::Url::parse(d.host.trim()).map_err(|e| Fail::stop(format!("{}: {e}", d.host)))?;
+        let auth = (!d.user.is_empty()).then(|| format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{}:{secret}", d.user))));
+        let s = Dav { agent: agent(d)?, base, auth };
+        // Fel lösenord eller adress syns direkt.
+        ok("mappen", s.send("PROPFIND", "", &[("depth", "0")])?)?;
+        Ok(s)
+    }
+
+    fn url(&self, p: &str, dir: bool) -> url::Url {
+        let mut u = self.base.clone();
+        {
+            let mut s = u.path_segments_mut().expect("http-adress");
+            s.pop_if_empty().extend(segments(p));
+            if dir {
+                s.push("");
+            }
+        }
+        u
+    }
+
+    fn req(&self, method: &str, u: &url::Url) -> ureq::http::request::Builder {
+        let b = ureq::http::Request::builder().method(method).uri(u.as_str());
+        match &self.auth {
+            Some(a) => b.header("authorization", a),
+            None => b,
+        }
+    }
+
+    fn send(&self, method: &str, p: &str, headers: &[(&str, &str)]) -> Result<Resp, Fail> {
+        let mut b = self.req(method, &self.url(p, method == "MKCOL" || method == "PROPFIND"));
+        for (k, v) in headers {
+            b = b.header(*k, *v);
+        }
+        self.agent.run(b.body(()).map_err(|e| Fail::stop(e.to_string()))?).map_err(http_err)
+    }
+}
+
+impl Remote for Dav {
+    fn size(&mut self, path: &str) -> Result<Option<u64>, Fail> {
+        let r = self.send("HEAD", path, &[])?;
+        if r.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        Ok(length(&ok(path, r)?))
+    }
+    fn mkdirs(&mut self, dir: &str) -> Result<(), Fail> {
+        for p in parent_dirs(dir) {
+            let r = self.send("MKCOL", &p, &[])?;
+            // 405 = finns redan. Andra fel visar sig när filen skickas.
+            if matches!(r.status().as_u16(), 401 | 403) {
+                ok(&p, r)?;
+            }
+        }
+        Ok(())
+    }
+    fn put(&mut self, local: &Path, remote: &str, _offset: u64) -> Result<(), Fail> {
+        let u = self.url(remote, false);
+        ok(remote, put_file(&self.agent, self.req("PUT", &u), local)?).map(|_| ())
+    }
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), Fail> {
+        let dest = self.url(to, false);
+        ok(to, self.send("MOVE", from, &[("destination", dest.as_str()), ("overwrite", "T")])?).map(|_| ())
+    }
+    fn remove(&mut self, path: &str) -> Result<(), Fail> {
+        let r = self.send("DELETE", path, &[])?;
+        if r.status().as_u16() == 404 { Ok(()) } else { ok(path, r).map(|_| ()) }
+    }
+    fn can_resume(&self) -> bool {
+        false // WebDAV har ingen standard för att fortsätta en PUT
+    }
+    fn list(&mut self, dir: &str) -> Result<Vec<(String, u64)>, Fail> {
+        // Depth: infinity är ofta avstängt på servrar, så katalogerna gås igenom en i taget.
+        let root = percent_encoding::percent_decode_str(self.base.path()).decode_utf8_lossy().trim_end_matches('/').to_string();
+        let (mut out, mut dirs) = (vec![], vec![segments(dir).collect::<Vec<_>>().join("/")]);
+        while let Some(d) = dirs.pop() {
+            let mut r = ok(&d, self.send("PROPFIND", &d, &[("depth", "1")])?)?;
+            let body = r.body_mut().with_config().limit(64 << 20).read_to_string().map_err(http_err)?;
+            for resp in elements(&body, "response") {
+                let Some(href) = elements(resp, "href").first().map(|h| unescape(h)) else { continue };
+                // href är en sökväg eller en hel adress; gör om den till en sökväg under mottagarens mapp.
+                let path = url::Url::parse(&href).map(|u| u.path().to_string()).unwrap_or(href);
+                let path = percent_encoding::percent_decode_str(&path).decode_utf8_lossy().to_string();
+                let Some(rel) = path.strip_prefix(&root) else { continue };
+                let rel = segments(rel).collect::<Vec<_>>().join("/");
+                if rel == d {
+                    continue;
+                }
+                if elements(resp, "resourcetype").first().is_some_and(|t| !elements(t, "collection").is_empty()) {
+                    dirs.push(rel);
+                } else {
+                    let size = elements(resp, "getcontentlength").first().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+                    out.push((rel, size));
+                }
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+    fn get(&mut self, remote: &str, local: &Path) -> Result<u64, Fail> {
+        save(ok(remote, self.send("GET", remote, &[])?)?, local)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn xml_elements_ignore_prefixes() {
+        let x = r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/a%20b.jpg</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>12</d:getcontentlength></d:prop></d:propstat></d:response><D:response><D:href>/dav/sub/</D:href><D:resourcetype><D:collection/></D:resourcetype></D:response></d:multistatus>"#;
+        let r = super::elements(x, "response");
+        assert_eq!(r.len(), 2);
+        assert_eq!(super::elements(r[0], "href"), ["/dav/a%20b.jpg"]);
+        assert_eq!(super::elements(r[0], "getcontentlength"), ["12"]);
+        assert!(super::elements(super::elements(r[0], "resourcetype")[0], "collection").is_empty());
+        assert_eq!(super::elements(super::elements(r[1], "resourcetype")[0], "collection"), [""]);
+    }
+
     #[test]
     fn parents_and_quoting() {
         assert_eq!(super::parent_dirs("/in/a/b"), ["/in", "/in/a", "/in/a/b"]);
