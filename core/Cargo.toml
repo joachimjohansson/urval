@@ -1,0 +1,20 @@
+[package]
+name = "fotourval-core"
+version = "0.1.0"
+edition = "2021"
+description = "Katalog och importmotor för Fotourval (steg 1 i SPEC.md)"
+
+[lib]
+name = "fotourval_core"
+
+[[bin]]
+name = "fu"
+path = "src/main.rs"
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+kamadak-exif = "0.6"
+
+[build-dependencies]
+cc = "1"

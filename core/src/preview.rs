@@ -1,0 +1,246 @@
+//! Förhandsvisningar i nivåerna T (miniatyr), S (skärmstorlek) och F (full inbäddad bild), SPEC 4.5.
+//! R1 visade att helbildsvyn måste få S och inte F: grafikkortet hinner inte ta emot 20 MP per bildbyte.
+//! RAW: kamerans inbäddade JPEG via LibRaw. JPEG: själva filen. Allt roteras enligt orienteringen.
+use crate::cache::Cache;
+use crate::sched::{Io, Prio, Scheduler, P_NEIGHBOR, P_VISIBLE};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+pub const THUMB_EDGE: u32 = 320;
+pub const SCREEN_EDGE: u32 = 2560;
+const QUALITY: i32 = 85;
+/// Höjs när utseendet på förhandsvisningarna ändras, så att gamla cachefiler inte används.
+const VERSION: u32 = 1;
+
+const RAW_EXT: &[&str] = &["cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Level {
+    Thumb,
+    Screen,
+    Full,
+}
+
+impl Level {
+    pub fn parse(s: &str) -> Option<Level> {
+        match s {
+            "thumb" | "t" => Some(Level::Thumb),
+            "screen" | "s" => Some(Level::Screen),
+            "full" | "f" => Some(Level::Full),
+            _ => None,
+        }
+    }
+    fn tag(self) -> &'static str {
+        match self {
+            Level::Thumb => "t",
+            Level::Screen => "s",
+            Level::Full => "f",
+        }
+    }
+}
+
+/// En bild som ska få förhandsvisningar.
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub id: i64,
+    pub path: PathBuf,
+    /// Innehållets identitet, normalt katalogens xxh3-128 för filen.
+    pub content: String,
+    /// Fysisk enhet som filen läses från (volym-id), för att läsningar per enhet ska gå i följd.
+    pub device: String,
+}
+
+extern "C" {
+    fn fu_jpeg_preview(input: *const u8, len: std::os::raw::c_ulong, max_edge: i32, orientation: i32, quality: i32, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong, w: *mut i32, h: *mut i32) -> i32;
+    fn fu_jpeg_encode_rgb(rgb: *const u8, w: i32, h: i32, quality: i32, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong) -> i32;
+    #[cfg(windows)]
+    fn fu_raw_thumb(path: *const u16, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong, orientation: *mut i32) -> i32;
+    fn fu_free(p: *mut std::os::raw::c_void);
+    fn fu_jpeg_decode_rgb(input: *const u8, len: std::os::raw::c_ulong, w: *mut i32, h: *mut i32) -> *mut u8;
+}
+
+/// Avkodar en JPEG till RGB8. Returnerar (pixlar, bredd, höjd).
+pub fn decode_rgb(jpeg: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
+    let (mut w, mut h) = (0, 0);
+    let p = unsafe { fu_jpeg_decode_rgb(jpeg.as_ptr(), jpeg.len() as _, &mut w, &mut h) };
+    if p.is_null() {
+        return Err("kunde inte avkoda JPEG".into());
+    }
+    Ok((take(p, (w * h * 3) as _), w as u32, h as u32))
+}
+
+fn take(p: *mut u8, n: std::os::raw::c_ulong) -> Vec<u8> {
+    let v = unsafe { std::slice::from_raw_parts(p, n as usize) }.to_vec();
+    unsafe { fu_free(p.cast()) };
+    v
+}
+
+/// Kodar RGB8 som JPEG (används av tester och för bitmap-miniatyrer).
+pub fn encode_rgb(rgb: &[u8], w: u32, h: u32, quality: i32) -> Result<Vec<u8>, String> {
+    assert_eq!(rgb.len(), (w * h * 3) as usize);
+    let (mut out, mut n) = (std::ptr::null_mut(), 0);
+    match unsafe { fu_jpeg_encode_rgb(rgb.as_ptr(), w as i32, h as i32, quality, &mut out, &mut n) } {
+        0 => Ok(take(out, n)),
+        e => Err(format!("JPEG-kodning misslyckades ({e})")),
+    }
+}
+
+/// Skalar en JPEG så att långsidan är högst `max_edge` (0 = full storlek) och roterar. Returnerar (jpeg, bredd, höjd).
+pub fn scale_jpeg(jpeg: &[u8], max_edge: u32, orientation: u8) -> Result<(Vec<u8>, u32, u32), String> {
+    let (mut out, mut n, mut w, mut h) = (std::ptr::null_mut(), 0, 0, 0);
+    match unsafe { fu_jpeg_preview(jpeg.as_ptr(), jpeg.len() as _, max_edge as i32, orientation as i32, QUALITY, &mut out, &mut n, &mut w, &mut h) } {
+        0 => Ok((take(out, n), w as u32, h as u32)),
+        e => Err(format!("kunde inte skala bilden ({e})")),
+    }
+}
+
+/// EXIF-orientering ur en JPEG (1 om den saknas).
+fn jpeg_orientation(jpeg: &[u8]) -> u8 {
+    exif::Reader::new()
+        .read_from_container(&mut std::io::Cursor::new(jpeg))
+        .ok()
+        .and_then(|e| e.get_field(exif::Tag::Orientation, exif::In::PRIMARY).and_then(|f| f.value.get_uint(0)))
+        .map_or(1, |v| v as u8)
+}
+
+/// Källbilden som JPEG + orientering. Läsningen sker under enhetens lås.
+fn source_jpeg(path: &Path, io: &Io) -> Result<(Vec<u8>, u8), String> {
+    let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+    if RAW_EXT.contains(&ext.as_str()) {
+        return io.read(|| raw_thumb(path));
+    }
+    if ext == "jpg" || ext == "jpeg" {
+        let b = io.read(|| std::fs::read(path)).map_err(|e| format!("{}: {e}", path.display()))?;
+        let o = jpeg_orientation(&b);
+        return Ok((b, o));
+    }
+    // shortcut: HEIF/TIFF/PNG/WebP saknar förhandsvisning tills libheif m.fl. kopplas in (SPEC 5).
+    Err(format!("{}: formatet har ingen förhandsvisning än", path.display()))
+}
+
+#[cfg(windows)]
+fn raw_thumb(path: &Path) -> Result<(Vec<u8>, u8), String> {
+    use std::os::windows::ffi::OsStrExt;
+    let w: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let (mut out, mut n, mut o) = (std::ptr::null_mut(), 0, 1);
+    match unsafe { fu_raw_thumb(w.as_ptr(), &mut out, &mut n, &mut o) } {
+        0 => Ok((take(out, n), o as u8)),
+        e => Err(format!("{}: LibRaw kunde inte läsa förhandsvisningen ({e})", path.display())),
+    }
+}
+
+#[cfg(not(windows))]
+fn raw_thumb(path: &Path) -> Result<(Vec<u8>, u8), String> {
+    Err(format!("{}: RAW-förhandsvisning är bara byggd för Windows än", path.display()))
+}
+
+/// Skapar en förhandsvisning utan cache och schemaläggare.
+pub fn render(path: &Path, level: Level, screen_edge: u32, io: &Io) -> Result<Vec<u8>, String> {
+    let (jpeg, orientation) = source_jpeg(path, io)?;
+    match level {
+        Level::Full if orientation == 1 => Ok(jpeg),
+        Level::Full => scale_jpeg(&jpeg, 0, orientation).map(|r| r.0),
+        Level::Screen => scale_jpeg(&jpeg, screen_edge, orientation).map(|r| r.0),
+        Level::Thumb => scale_jpeg(&jpeg, THUMB_EDGE, orientation).map(|r| r.0),
+    }
+}
+
+pub type Done = Box<dyn FnOnce(Result<PathBuf, String>) + Send>;
+type Waiters = Arc<Mutex<HashMap<String, Vec<Done>>>>;
+
+/// Följer med uppgiften i kön. Tas uppgiften bort utan att köras (avbruten) får alla väntande ett fel,
+/// så att t.ex. en bildbegäran från gränssnittet aldrig blir hängande.
+struct Pending {
+    waiters: Waiters,
+    key: String,
+    ran: bool,
+}
+
+impl Pending {
+    fn finish(mut self, r: Result<PathBuf, String>) {
+        self.ran = true;
+        let ws = self.waiters.lock().unwrap().remove(&self.key).unwrap_or_default();
+        for w in ws {
+            w(r.clone());
+        }
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if !self.ran {
+            let ws = self.waiters.lock().unwrap().remove(&self.key).unwrap_or_default();
+            for w in ws {
+                w(Err("avbruten".into()));
+            }
+        }
+    }
+}
+
+pub struct Previews {
+    cache: Arc<Cache>,
+    pub sched: Scheduler,
+    screen_edge: u32,
+    waiters: Waiters,
+}
+
+impl Previews {
+    pub fn new(cache: Cache, threads: usize, screen_edge: u32) -> Self {
+        Previews { cache: Arc::new(cache), sched: Scheduler::new(threads), screen_edge, waiters: Waiters::default() }
+    }
+
+    fn key(&self, item: &Item, level: Level) -> String {
+        let edge = if level == Level::Screen { self.screen_edge } else { 0 };
+        format!("{}|{}|{edge}|v{VERSION}", item.content, level.tag())
+    }
+
+    fn task_key(item: &Item, level: Level) -> String {
+        format!("preview:{}:{}", item.id, level.tag())
+    }
+
+    /// Sökvägen om förhandsvisningen redan finns i cachen.
+    pub fn cached(&self, item: &Item, level: Level) -> Option<PathBuf> {
+        self.cache.get(&self.key(item, level))
+    }
+
+    /// Ber om en förhandsvisning. `done` anropas alltid exakt en gång: direkt vid cacheträff, när bilden är
+    /// skapad, eller med fel om uppgiften avbryts. Flera begäranden av samma bild och nivå delar en uppgift;
+    /// en senare begäran med högre prioritet flyttar fram den.
+    pub fn request(&self, item: &Item, level: Level, prio: Prio, done: Done) {
+        if let Some(p) = self.cached(item, level) {
+            return done(Ok(p));
+        }
+        let tk = Self::task_key(item, level);
+        {
+            let mut w = self.waiters.lock().unwrap();
+            if let Some(list) = w.get_mut(&tk) {
+                list.push(done);
+                drop(w);
+                self.sched.submit(&tk, prio, Some(&item.device), |_| {}); // höjer bara prioriteten
+                return;
+            }
+            w.insert(tk.clone(), vec![done]);
+        }
+        let pending = Pending { waiters: self.waiters.clone(), key: tk.clone(), ran: false };
+        let (cache, key, it, edge) = (self.cache.clone(), self.key(item, level), item.clone(), self.screen_edge);
+        self.sched.submit(&tk, prio, Some(&item.device), move |io| {
+            let r = match cache.get(&key) {
+                Some(p) => Ok(p),
+                None => render(&it.path, level, edge, io).and_then(|b| cache.put(&key, &b).map_err(|e| e.to_string())),
+            };
+            pending.finish(r);
+        });
+    }
+
+    /// Användaren tittar på `current`: S för den med P0 och för grannarna med P1 (i bläddringsriktningen först).
+    /// Köade P0/P1-uppgifter för andra bilder avbryts, eftersom de inte längre är det användaren väntar på.
+    pub fn focus(&self, current: &Item, neighbors: &[Item], on_current: Done) {
+        let keep: std::collections::HashSet<String> = std::iter::once(current).chain(neighbors).map(|i| Self::task_key(i, Level::Screen)).collect();
+        self.sched.cancel_where(|k, p| p <= P_NEIGHBOR && !keep.contains(k));
+        self.request(current, Level::Screen, P_VISIBLE, on_current);
+        for n in neighbors {
+            self.request(n, Level::Screen, P_NEIGHBOR, Box::new(|_| {}));
+        }
+    }
+}

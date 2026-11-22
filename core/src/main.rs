@@ -1,0 +1,140 @@
+//! `fu` – kommandoradsverktyg för katalog och import (steg 1, utan gränssnitt).
+use fotourval_core::{db, import, query};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+const USAGE: &str = "Användning:
+  fu import <jobbmapp> <källa>... [--force]   importera, verifiera och återuppta
+  fu status <jobbmapp>                       status per källa
+  fu list <jobbmapp>                         tidslinjen i jobbets ordning
+  fu cameras <jobbmapp>                      kamerahus och klockkorrigering
+  fu offset <jobbmapp> <kamera-id> <ms>      sätt klockkorrigering för ett kamerahus
+  fu verify <jobbmapp>                       läs om alla importerade filer och jämför kontrollsummor
+  fu previews <jobbmapp> [--screen <px>]     skapa miniatyrer (P2) och skärmbilder (P4) för hela jobbet
+  fu preview <jobbmapp> <filnamn> [thumb|screen|full]   skriv ut sökvägen till en förhandsvisning (P0)";
+
+fn previews(job: &Path, args: &[String]) -> Result<ExitCode, String> {
+    use fotourval_core::{cache, preview, sched};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    let edge = args.iter().position(|a| a == "--screen").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(preview::SCREEN_EDGE);
+    let items = query::items(&db::open(job).map_err(|e| e.to_string())?, job).map_err(|e| e.to_string())?;
+    let c = cache::Cache::new(cache::default_dir(), 20 << 30).map_err(|e| e.to_string())?;
+    let threads = sched::Scheduler::default_threads();
+    let p = preview::Previews::new(c, threads, edge);
+    let (made, hits, errs) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(Vec::<String>::new())));
+    let t0 = std::time::Instant::now();
+    for (level, prio) in [(preview::Level::Thumb, sched::P_THUMBS), (preview::Level::Screen, sched::P_BACKGROUND)] {
+        for it in &items {
+            if p.cached(it, level).is_some() {
+                hits.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+            let (m, e) = (made.clone(), errs.clone());
+            p.request(it, level, prio, Box::new(move |r| match r {
+                Ok(_) => {
+                    m.fetch_add(1, Ordering::Relaxed);
+                }
+                Err(x) => e.lock().unwrap().push(x),
+            }));
+        }
+    }
+    p.sched.wait_idle();
+    let secs = t0.elapsed().as_secs_f64();
+    let errs = errs.lock().unwrap();
+    println!(
+        "{} bilder, {threads} trådar: {} skapade, {} redan i cachen, {} fel, {secs:.1} s ({:.1} bilder/s med T+S)",
+        items.len(), made.load(Ordering::Relaxed), hits.load(Ordering::Relaxed), errs.len(), items.len() as f64 / secs
+    );
+    println!("cache: {}", cache::default_dir().display());
+    errs.iter().take(5).for_each(|e| println!("  {e}"));
+    Ok(if errs.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(2) })
+}
+
+fn preview_one(job: &Path, args: &[String]) -> Result<ExitCode, String> {
+    use fotourval_core::{cache, preview, sched};
+    let name = args.get(2).ok_or(USAGE)?;
+    let level = args.get(3).map_or(Some(preview::Level::Screen), |s| preview::Level::parse(s)).ok_or(USAGE)?;
+    let items = query::items(&db::open(job).map_err(|e| e.to_string())?, job).map_err(|e| e.to_string())?;
+    let it = items.iter().find(|i| i.path.file_name().is_some_and(|f| f.to_string_lossy() == name.as_str())).ok_or(format!("{name} finns inte bland importerade filer"))?;
+    let p = preview::Previews::new(cache::Cache::new(cache::default_dir(), 20 << 30).map_err(|e| e.to_string())?, 1, preview::SCREEN_EDGE);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let t0 = std::time::Instant::now();
+    p.request(it, level, sched::P_VISIBLE, Box::new(move |r| tx.send(r).unwrap()));
+    let path = rx.recv().map_err(|e| e.to_string())??;
+    eprintln!("{:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
+    println!("{}", path.display());
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_report(r: &[import::SourceReport]) -> bool {
+    let mut all_done = true;
+    for s in r {
+        all_done &= s.status == "done" && s.failed == 0 && s.remaining == 0;
+        println!(
+            "{:<13} klara {:>5}  dubbletter {:>3}  fel {:>3}  kvar {:>5}  {}{}",
+            s.status, s.committed, s.duplicate, s.failed, s.remaining, s.path,
+            s.last_error.as_deref().map(|e| format!("  ({e})")).unwrap_or_default()
+        );
+    }
+    all_done
+}
+
+fn run(args: &[String]) -> Result<ExitCode, String> {
+    let cmd = args.first().map(String::as_str).ok_or(USAGE)?;
+    let job = PathBuf::from(args.get(1).ok_or(USAGE)?);
+    let open = |job: &Path| db::open(job).map_err(|e| e.to_string());
+    match cmd {
+        "import" => {
+            let sources: Vec<PathBuf> = args[2..].iter().filter(|a| !a.starts_with("--")).map(PathBuf::from).collect();
+            if sources.is_empty() {
+                return Err(USAGE.into());
+            }
+            let r = import::run(&job, &sources, args.iter().any(|a| a == "--force"), &import::Faults::from_env())?;
+            Ok(if print_report(&r) { ExitCode::SUCCESS } else { ExitCode::from(2) })
+        }
+        "status" => {
+            let c = open(&job)?;
+            let ids: Vec<i64> = c.prepare("SELECT id FROM source ORDER BY id").and_then(|mut s| s.query_map([], |r| r.get(0))?.collect()).map_err(|e| e.to_string())?;
+            print_report(&import::report(&c, &ids)?);
+            Ok(ExitCode::SUCCESS)
+        }
+        "list" => {
+            for r in query::timeline(&open(&job)?).map_err(|e| e.to_string())? {
+                println!("{}{}\t{}\t{}\t{}\t{}", r.time, if r.estimated { " ~" } else { "" }, r.camera, r.name, r.state, r.dest.unwrap_or_default());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "cameras" => {
+            for (id, name, off, n) in query::cameras(&open(&job)?).map_err(|e| e.to_string())? {
+                println!("{id}\t{off:+} ms\t{n} filer\t{name}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "offset" => {
+            let cam: i64 = args.get(2).and_then(|s| s.parse().ok()).ok_or(USAGE)?;
+            let ms: i64 = args.get(3).and_then(|s| s.parse().ok()).ok_or(USAGE)?;
+            match query::set_offset(&open(&job)?, cam, ms).map_err(|e| e.to_string())? {
+                0 => Err(format!("kamera {cam} finns inte")),
+                _ => Ok(ExitCode::SUCCESS),
+            }
+        }
+        "verify" => {
+            let (n, bad) = query::verify(&open(&job)?, &job).map_err(|e| e.to_string())?;
+            println!("kontrollerade {n} filer, avvikelser {}", bad.len());
+            bad.iter().for_each(|b| println!("  {b}"));
+            Ok(if bad.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(3) })
+        }
+        "previews" => previews(&job, args),
+        "preview" => preview_one(&job, args),
+        _ => Err(USAGE.into()),
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    run(&args).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        ExitCode::from(1)
+    })
+}
