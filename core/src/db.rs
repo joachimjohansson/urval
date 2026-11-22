@@ -136,5 +136,5 @@ fn migrate(c: &Connection) -> rusqlite::Result<()> {
              PRIMARY KEY (file_id, field)
          );",
     )?;
-    Ok(())
+    crate::sharp::migrate(c)
 }

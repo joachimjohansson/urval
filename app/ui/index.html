@@ -20,6 +20,9 @@
       <option value="all">Alla</option><option value="red">Röd</option><option value="yellow">Gul</option>
       <option value="green">Grön</option><option value="blue">Blå</option><option value="">Ingen</option>
     </select></label>
+    <label>Skärpa <select id="f-sharp">
+      <option value="all">Alla</option><option value="flagged">Att granska</option><option value="ok">Inte flaggade</option>
+    </select></label>
     <input id="search" type="search" placeholder="Sök namn, kamera, bildtext, nyckelord" spellcheck="false" aria-label="Sök">
     <button id="cams-open">Kameror</button>
     <button id="ren-open">Byt namn</button>
@@ -33,6 +36,7 @@
       <div id="grid" tabindex="-1"><div id="spacer"></div></div>
       <div id="loupe" hidden>
         <div id="stage"></div>
+        <div id="sharp-region" hidden></div>
         <div id="badge"></div>
       </div>
     </main>
@@ -63,6 +67,7 @@
     <button id="xmp" class="link" title="XMP-status">XMP</button>
     <button id="queue" class="link" title="Uppladdning: kö och historik">Sändning</button>
     <button id="live-stat" class="link live" hidden title="Live: ta emot från kameran">Live</button>
+    <button id="sharp" class="link" title="Skärpebedömning: klicka för att slå på eller av">Skärpa: av</button>
     <span id="help">←→ bläddra · Enter storbild · Esc rutnät · Z 100 % · 1–5 betyg · 0 nollställ · 6–9 färg · P välj · X avvisa · U ta bort flagga · I metadata</span>
   </footer>
 

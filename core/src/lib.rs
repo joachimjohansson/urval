@@ -20,6 +20,7 @@ pub mod query;
 pub mod rename;
 pub mod queue;
 pub mod sched;
+pub mod sharp;
 pub mod transfer;
 pub mod video;
 pub mod volume;

@@ -16,7 +16,7 @@ let mode = 'grid';        // 'grid' | 'loupe'
 let zoomed = false;
 let dir = 1;              // senaste bläddringsriktning
 let cols = 1;
-const filt = { rating: 0, flag: 'all', color: 'all', text: '' };
+const filt = { rating: 0, flag: 'all', color: 'all', sharp: 'all', text: '' };
 const pre = new Map();    // id -> { ready, p: Promise<img> } för storbild
 const cells = new Map();  // id -> rutnätscell
 
@@ -47,6 +47,8 @@ function passes(p) {
   if (filt.flag === 'notreject' && p.flag === 'reject') return false;
   if (filt.flag === 'reject' && p.flag !== 'reject') return false;
   if (filt.color !== 'all' && p.color !== filt.color) return false;
+  if (filt.sharp === 'flagged' && !p.sharp?.flagged) return false;
+  if (filt.sharp === 'ok' && (!p.sharp || p.sharp.flagged)) return false;
   if (!filt.text) return true;
   const hay = `${p.name} ${p.camera} ${p.caption} ${p.keywords} ${p.creator}`.toLowerCase();
   return filt.text.split(/\s+/).every((w) => hay.includes(w));
@@ -84,7 +86,8 @@ function paint(el, p, i) {
   el.classList.toggle('reject', p.flag === 'reject');
   const b = el.lastChild;
   b.className = `badge ${p.color}`;
-  b.textContent = `${isVideo(p) ? `▶ ${fmtDur(p.duration_ms)} ` : ''}${'★'.repeat(p.rating)}${p.flag === 'pick' ? ' ⚑' : ''}${p.conflicts?.length ? ' ⚠ konflikt' : ''}`;
+  b.textContent = [isVideo(p) && `▶ ${fmtDur(p.duration_ms)}`, '★'.repeat(p.rating), p.flag === 'pick' && '⚑', p.conflicts?.length && '⚠ konflikt', p.sharp?.flagged && 'oskarp?'].filter(Boolean).join(' ');
+  b.title = p.sharp?.flagged ? `Skärpa att granska (${p.sharp.confidence} säkerhet): ${p.sharp.note}` : '';
 }
 
 function renderGrid() {
@@ -162,6 +165,7 @@ function load(id, prio) {
 
 async function show() {
   const p = view[cur];
+  $('sharp-region').hidden = true;
   if (!p) { $('stage').replaceChildren(); $('badge').textContent = ''; return; }
   const near = [];
   for (let k = 1; k <= AHEAD; k++) if (view[cur + dir * k]) near.push(view[cur + dir * k]);
@@ -179,8 +183,19 @@ async function show() {
   }
   if (view[cur]?.id !== p.id || mode !== 'loupe' || zoomed) return;
   $('stage').replaceChildren(img);
-  $('badge').textContent = '';
+  $('badge').textContent = p.sharp?.flagged ? `Skärpa att granska (${p.sharp.confidence} säkerhet): ${p.sharp.note}. Streckad ruta = skarpaste regionen.` : '';
+  showRegion();
 }
+
+/// Den skarpaste regionen i en flaggad bild, som en streckad ruta över bilden i storbild.
+function showRegion() {
+  const box = $('sharp-region'), p = view[cur], img = $('stage').querySelector(':scope > img');
+  if (!p?.sharp?.flagged || !img || mode !== 'loupe' || zoomed) { box.hidden = true; return; }
+  const r = img.getBoundingClientRect(), base = $('loupe').getBoundingClientRect(), [x, y, w, h] = p.sharp.region;
+  Object.assign(box.style, { left: `${r.left - base.left + x * r.width}px`, top: `${r.top - base.top + y * r.height}px`, width: `${w * r.width}px`, height: `${h * r.height}px` });
+  box.hidden = false;
+}
+new ResizeObserver(() => showRegion()).observe($('loupe'));
 
 // ---------- video (steg 7) ----------
 const VIDEO = /\.(mp4|mov|m4v|mts|m2ts|avi|mxf|mkv|webm|3gp)$/i;
@@ -243,6 +258,7 @@ async function toggleZoom() {
   const p = view[cur];
   if (mode !== 'loupe' || !p || isVideo(p)) return;
   zoomed = !zoomed;
+  showRegion();
   if (!zoomed) { show(); return; }
   $('badge').textContent = 'Laddar full upplösning…';
   const img = new Image();
@@ -265,6 +281,7 @@ function setMode(m) {
   zoomed = false;
   $('grid').hidden = m !== 'grid';
   $('loupe').hidden = m !== 'loupe';
+  showRegion();
   if (m === 'grid') { pre.clear(); layout(); ensureVisible(); renderGrid(); grid.focus(); }
   else show();
   status();
@@ -352,10 +369,11 @@ async function openJob(d) {
   if (view.length) sel = new Set([view[0].id]);
   renderGrid(); status();
   grid.focus();
+  sharpRefresh();
 }
 
 $('open').onclick = () => openJob($('dir').value);
-for (const [id, key] of [['f-rating', 'rating'], ['f-flag', 'flag'], ['f-color', 'color']]) {
+for (const [id, key] of [['f-rating', 'rating'], ['f-flag', 'flag'], ['f-color', 'color'], ['f-sharp', 'sharp']]) {
   $(id).onchange = (e) => { filt[key] = key === 'rating' ? +e.target.value : e.target.value; e.target.blur(); applyFilter(); };
 }
 
@@ -1033,6 +1051,41 @@ setInterval(async () => {
 window.__TAURI__.event.listen('live-imported', async () => {
   try { all = await invoke('photos'); } catch { return; }
   applyFilter();
+  sharpRefresh();
+});
+
+// ---------- skärpebedömning (steg 12) ----------
+// Bedömningen körs i bakgrunden med lägsta prioritet. Varje färdig bild kommer som en händelse och uppdateras på
+// plats; filtret räknas inte om (som vid märkning), så att ingen bild försvinner under markören.
+let sharpOn = false, sharpLeft = 0;
+function sharpShow() {
+  const b = $('sharp');
+  const flagged = all.filter((p) => p.sharp?.flagged).length;
+  b.textContent = !sharpOn ? 'Skärpa: av' : `Skärpa: ${sharpLeft ? `${sharpLeft} kvar · ` : ''}${flagged} att granska`;
+  b.classList.toggle('warn', sharpOn && flagged > 0);
+}
+async function sharpRefresh() {
+  try { ({ enabled: sharpOn, left: sharpLeft } = await invoke('sharp_status')); } catch { return; }
+  sharpShow();
+}
+$('sharp').onclick = async (e) => {
+  e.currentTarget.blur();
+  if (!all.length) return;
+  const on = !sharpOn;
+  if (on && !confirm('Slå på skärpebedömning för jobbet? Bilderna bedöms i bakgrunden när inget annat behöver datorn. Bedömningen flaggar bara bilder att granska; den ändrar aldrig betyg, val eller avvisning.')) return;
+  try { ({ enabled: sharpOn, left: sharpLeft } = await invoke('set_sharp', { on })); } catch (err) { toast(String(err)); }
+  sharpShow();
+};
+window.__TAURI__.event.listen('sharp-result', (e) => {
+  const [id, s, left] = e.payload;
+  sharpLeft = left;
+  const p = all.find((x) => x.id === id);
+  if (!p) return;
+  p.sharp = s;
+  const i = view.findIndex((x) => x.id === id), el = cells.get(id);
+  if (el && i >= 0) paint(el, p, i);
+  if (view[cur]?.id === id && mode === 'loupe') show();
+  sharpShow();
 });
 
 // ---------- mätning (R1) ----------

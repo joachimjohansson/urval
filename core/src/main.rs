@@ -11,6 +11,8 @@ const USAGE: &str = "Användning:
   fu cameras <jobbmapp>                      kamerahus och klockkorrigering
   fu offset <jobbmapp> <kamera-id> <ms>      sätt klockkorrigering för ett kamerahus
   fu verify <jobbmapp>                       läs om alla importerade filer och jämför kontrollsummor
+  fu sharpness <jobbmapp> [--on|--off] [--run] [--all]   skärpebedömning: slå på/av, bedöm, lista flaggade och
+            utvärdera mot dina val (andel flaggade bland valda och ≥3 stjärnor)
   fu previews <jobbmapp> [--screen <px>]     skapa miniatyrer (P2) och skärmbilder (P4) för hela jobbet
   fu preview <jobbmapp> <filnamn> [thumb|screen|full]   skriv ut sökvägen till en förhandsvisning (P0)
   fu mark <jobbmapp> <filnamn> [rating=0-5] [color=red|…|] [flag=pick|reject|] [<fält>=<värde eller mall>]…
@@ -570,6 +572,33 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 0 => Err(format!("kamera {cam} finns inte")),
                 _ => Ok(ExitCode::SUCCESS),
             }
+        }
+        "sharpness" => {
+            use fotourval_core::sharp;
+            let c = open(&job)?;
+            if flag(&args, "--on") || flag(&args, "--off") {
+                sharp::set_enabled(&c, flag(&args, "--on")).map_err(|e| e.to_string())?;
+            }
+            println!("skärpebedömning: {}", if sharp::enabled(&c) { "på" } else { "av" });
+            if flag(&args, "--run") {
+                let n = sharp::run(&job, &|i, n| if n > 0 { eprint!("\rbedömer {i}/{n}") })?;
+                eprintln!();
+                println!("bedömde {n} bilder");
+            }
+            for p in query::photos(&c).map_err(|e| e.to_string())? {
+                if let Some(s) = p.sharp.filter(|s| s.flagged || flag(&args, "--all")) {
+                    let r = s.region;
+                    println!("{}{}  {}  {}  region {:.0}%,{:.0}% {:.0}×{:.0}%", if s.flagged { "FLAGGA " } else { "       " }, p.name, s.confidence, s.note, r[0] * 100.0, r[1] * 100.0, r[2] * 100.0, r[3] * 100.0);
+                }
+            }
+            let e = sharp::evaluate(&c).map_err(|e| e.to_string())?;
+            let pct = |a: usize, b: usize| if b == 0 { "–".to_string() } else { format!("{:.0} %", a as f64 * 100.0 / b as f64) };
+            println!("flaggade bland valda och ≥3 stjärnor: {} av {} ({}; målet är högst 5 %)", e.kept_flagged, e.kept, pct(e.kept_flagged, e.kept));
+            println!("flaggade bland avvisade: {} av {} ({})", e.rejected_flagged, e.rejected, pct(e.rejected_flagged, e.rejected));
+            if e.unknown > 0 {
+                println!("kunde inte bedömas: {}", e.unknown);
+            }
+            Ok(ExitCode::SUCCESS)
         }
         "verify" => {
             let (n, bad) = query::verify(&open(&job)?, &job).map_err(|e| e.to_string())?;

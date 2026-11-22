@@ -14,6 +14,7 @@ pub const P_NEIGHBOR: Prio = 1;
 pub const P_THUMBS: Prio = 2;
 pub const P_IMPORT: Prio = 3;
 pub const P_BACKGROUND: Prio = 4;
+pub const P_SHARPNESS: Prio = 6;
 
 type Job = Box<dyn FnOnce(&Io) + Send>;
 

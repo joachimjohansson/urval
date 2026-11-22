@@ -85,7 +85,7 @@ button, input, select { font: inherit; color: var(--text); background: #222; bor
 button:hover { background: #2c2c2c; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-#bar { display: flex; gap: 10px; align-items: center; padding: 8px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+#bar { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 8px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
 #bar label { color: var(--muted); display: flex; gap: 6px; align-items: center; }
 #dir { flex: 1; min-width: 200px; }
 
@@ -118,3 +118,7 @@ main { flex: 1; position: relative; min-height: 0; }
 #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: #3a1d1d; border: 1px solid var(--red); padding: 8px 14px; border-radius: 6px; }
 
 @media (prefers-reduced-motion: no-preference) { #grid { scroll-behavior: auto; } }
+
+/* Skärpebedömning (steg 12): den skarpaste regionen i en flaggad bild. */
+#sharp-region { position: absolute; border: 2px dashed var(--yellow); border-radius: 2px; pointer-events: none; box-shadow: 0 0 0 1px #0008; }
+.badge .soft { color: var(--yellow); }

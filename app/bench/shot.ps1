@@ -1,4 +1,4 @@
-# Startar appen, skickar en följd av tangenter och tar en skärmbild av appens fönster efter varje steg.
+﻿# Startar appen, skickar en följd av tangenter och tar en skärmbild av appens fönster efter varje steg.
 # Rör inte tangentbord eller mus medan skriptet kör. Bilderna hamnar i $Out.
 param(
     [Parameter(Mandatory)] [string] $Job,
@@ -7,7 +7,9 @@ param(
     [string[]] $Steps = @('rutnat=', 'storbild={ENTER}', 'zoom=z', 'markerad=z3{6}p', 'rutnat-marker={ESC}'),
     # Knappar som appen själv trycker på efter start (`--click`), t.ex. "live-open,wait:2000,live-toggle".
     # Kräver ingen riktig inmatning; kombinera med steg som bara väntar ("namn=!Start-Sleep 3").
-    [string] $Click = ''
+    [string] $Click = '',
+    # Starta direkt i storbild (`--loupe`).
+    [switch] $Loupe
 )
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
@@ -24,7 +26,7 @@ public static class Win {
 [Win]::SetProcessDPIAware() | Out-Null
 New-Item -ItemType Directory -Force $Out | Out-Null
 $exe = Join-Path (Split-Path $PSScriptRoot) 'src-tauri\target\release\fotourval.exe'
-$argv = @("`"$Job`"") + $(if ($Click) { @('--click', $Click) } else { @() })
+$argv = @("`"$Job`"") + $(if ($Click) { @('--click', $Click) } else { @() }) + $(if ($Loupe) { @('--loupe') } else { @() })
 $p = Start-Process $exe -ArgumentList $argv -PassThru
 for ($i = 0; $i -lt 50 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 200; $p.Refresh() }
 Start-Sleep -Seconds 3

@@ -1,4 +1,4 @@
-# Fotourval – appen (steg 3–11)
+# Fotourval – appen (steg 3–12)
 
 Det här är en Tauri 2-app ovanpå `../core`. Gränssnittet ligger i `ui/` och är skrivet i ren HTML, CSS och JS. Allt tungt arbete görs i kärnan.
 
@@ -61,6 +61,12 @@ Profilerna ligger som JSON-filer i `%APPDATA%\Fotourval\profiles`. Getty och Nyh
 - **Stämpel:** fotograf, upphovsrätt, credit, stad, land och bildtext fylls i på varje mottagen bild om fälten är tomma.
 - **Vidaresänd:** valda bilder (och/eller ett minsta betyg) med bildtext köas automatiskt till en mottagare. Om mottagarprofilen saknar uppgifter väntar bilden, och statusraden visar hur många som väntar.
 - Windows frågar om brandväggen första gången appen tar emot.
+
+## Skärpebedömning
+- **Skärpa** i statusraden slår på bedömningen för jobbet. Bilderna bedöms i bakgrunden med lägsta prioritet, så att bläddringen aldrig blir långsammare, och statusraden visar hur många som är kvar och hur många som är att granska.
+- Filtret **Skärpa → Att granska** visar flaggade bilder. Rutnätet märker dem *oskarp?*, och storbilden visar en streckad ruta runt den skarpaste regionen med säkerhet och förklaring.
+- Bedömningen ändrar aldrig betyg, val eller avvisning. Kort skärpedjup och panorering med skarpt motiv flaggas inte; en lång slutartid sänker säkerheten.
+- `fu sharpness <jobb> --on --run` bedömer från kommandoraden och visar hur stor andel av dina valda bilder som flaggades.
 
 ## Skärmbildstester
 `bench/shot.ps1 -Job <jobb> -Out <mapp> -Click "live-open,wait:1500,live-toggle" -Steps @('bild=!Start-Sleep 3')` låter appen själv trycka på knappar (efter id) och tar skärmbilder utan riktiga mus- eller tangenttryck. Tangentsteg skickas bara när appen har fokus.

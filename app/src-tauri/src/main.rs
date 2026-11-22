@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{http::Response, Manager, State};
+use tauri::{http::Response, Emitter, Manager, State};
 
 struct Job {
     dir: PathBuf,
@@ -40,6 +40,79 @@ struct AppState {
     /// Pågående mottagning från kameran, om någon.
     live: Mutex<Option<live::Live>>,
     live_status: Arc<Mutex<LiveStatus>>,
+    /// Skärpebedömningar som väntar i schemaläggaren för det öppna jobbet.
+    sharp_left: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+// ---------- skärpebedömning (steg 12) ----------
+
+#[derive(Serialize)]
+struct SharpStatus {
+    enabled: bool,
+    left: usize,
+}
+
+/// Köar bedömning av jobbets obedömda bilder som P6: de körs bara när inget viktigare väntar i schemaläggaren.
+/// Varje färdig bild skickas till gränssnittet som `sharp-result`.
+fn start_sharp(app: &tauri::AppHandle, dir: &std::path::Path, gen: u64) -> Result<(), String> {
+    use fotourval_core::sharp;
+    let st = app.state::<AppState>();
+    let conn = db::open(dir).map_err(|e| e.to_string())?;
+    if !sharp::enabled(&conn) {
+        return Ok(());
+    }
+    let items: HashMap<i64, Item> = query::items(&conn, dir).map_err(|e| e.to_string())?.into_iter().map(|i| (i.id, i)).collect();
+    let todo = sharp::pending(&conn, dir).map_err(|e| e.to_string())?;
+    for (id, path) in todo {
+        let device = items.get(&id).map(|i| i.device.clone());
+        let (app2, dir2) = (app.clone(), dir.to_path_buf());
+        let queued = st.previews.sched.submit(&format!("sharp:{id}"), sched::P_SHARPNESS, device.as_deref(), move |io| {
+            let st = app2.state::<AppState>();
+            st.sharp_left.fetch_sub(1, Ordering::SeqCst);
+            if st.generation.load(Ordering::SeqCst) != gen {
+                return; // ett annat jobb har öppnats
+            }
+            let a = sharp::analyze_file(&path, io).unwrap_or_else(|e| sharp::Analysis { score: None, flagged: false, confidence: "", region: [0.0; 4], note: e });
+            if db::open(&dir2).and_then(|c| sharp::store(&c, id, &a)).is_ok() {
+                let r = a.region.map(f64::from);
+                let dto = query::Sharp { flagged: a.flagged, confidence: a.confidence.to_string(), region: r, note: a.note };
+                let _ = app2.emit("sharp-result", (id, dto, st.sharp_left.load(Ordering::SeqCst)));
+            }
+        });
+        if queued {
+            st.sharp_left.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    Ok(())
+}
+
+fn stop_sharp(st: &AppState) {
+    let n = st.previews.sched.cancel_where(|k, _| k.starts_with("sharp:"));
+    let _ = st.sharp_left.try_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(n)));
+}
+
+#[tauri::command]
+fn sharp_status(st: State<AppState>) -> Result<SharpStatus, String> {
+    let g = st.job.lock().unwrap();
+    let job = g.as_ref().ok_or("inget jobb öppet")?;
+    Ok(SharpStatus { enabled: fotourval_core::sharp::enabled(&job.conn), left: st.sharp_left.load(Ordering::SeqCst) })
+}
+
+/// Slår på eller av skärpebedömningen för jobbet. Påslagen köas alla obedömda bilder.
+#[tauri::command]
+fn set_sharp(on: bool, st: State<AppState>, app: tauri::AppHandle) -> Result<SharpStatus, String> {
+    let dir = {
+        let g = st.job.lock().unwrap();
+        let job = g.as_ref().ok_or("inget jobb öppet")?;
+        fotourval_core::sharp::set_enabled(&job.conn, on).map_err(|e| e.to_string())?;
+        job.dir.clone()
+    };
+    if on {
+        start_sharp(&app, &dir, st.generation.load(Ordering::SeqCst))?;
+    } else {
+        stop_sharp(&st);
+    }
+    sharp_status(st)
 }
 
 #[derive(Serialize)]
@@ -59,6 +132,7 @@ struct PhotoDto {
     conflicts: Vec<String>,
     duration_ms: i64,
     codec: String,
+    sharp: Option<query::Sharp>,
     #[serde(flatten)]
     news: std::collections::BTreeMap<String, String>,
 }
@@ -83,6 +157,7 @@ fn dtos(c: &Connection) -> Result<Vec<PhotoDto>, String> {
             conflicts: p.conflicts,
             duration_ms: p.duration_ms,
             codec: p.codec,
+            sharp: p.sharp,
             news: p.news,
         })
         .collect())
@@ -392,6 +467,10 @@ fn open_job(dir: String, st: State<AppState>, app: tauri::AppHandle) -> Result<V
     start_xmp_sync(dir.clone(), gen, st.generation.clone(), st.xmp.clone());
     *st.queue_error.lock().unwrap() = None;
     start_queue(dir.clone(), gen, st.generation.clone(), st.queue_error.clone());
+    stop_sharp(&st);
+    if let Err(e) = start_sharp(&app, &dir, gen) {
+        eprintln!("skärpebedömningen startade inte: {e}");
+    }
     *st.job.lock().unwrap() = Some(Job { dir, conn, items });
     Ok(photos)
 }
@@ -744,7 +823,7 @@ fn main() {
             }
             Ok(())
         })
-        .manage(AppState { job: Mutex::new(None), previews, generation: Arc::default(), xmp: Arc::default(), meta_et: Mutex::new(None), queue_error: Arc::default(), live: Mutex::new(None), live_status: Arc::default() })
+        .manage(AppState { job: Mutex::new(None), previews, generation: Arc::default(), xmp: Arc::default(), meta_et: Mutex::new(None), queue_error: Arc::default(), live: Mutex::new(None), live_status: Arc::default(), sharp_left: Arc::default() })
         .register_asynchronous_uri_scheme_protocol("fu", |ctx, req, responder| {
             let app = ctx.app_handle().clone();
             let st = app.state::<AppState>();
@@ -765,7 +844,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
-            save_destination, remove_destination, cloud_login, share_link, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
+            save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit
         ])
         .run(tauri::generate_context!())

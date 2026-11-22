@@ -58,6 +58,18 @@ pub struct Photo {
     /// Video: längd i ms (0 för bilder) och kodek.
     pub duration_ms: i64,
     pub codec: String,
+    /// Skärpebedömningen, om bilden är bedömd med aktuell version.
+    pub sharp: Option<Sharp>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Sharp {
+    pub flagged: bool,
+    /// "hög", "medel", "låg" eller tom när bilden inte kunde bedömas.
+    pub confidence: String,
+    /// Den skarpaste regionen (x, y, bredd, höjd) i andelar av bilden.
+    pub region: [f64; 4],
+    pub note: String,
 }
 
 /// Importerade bilder med märkning, i tidslinjens ordning (samma ordning som `items`).
@@ -67,11 +79,15 @@ pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
         "SELECT f.id, f.dest_rel, f.capture_ns + c.clock_offset_ms * 1000000 AS t, f.capture_estimated,
                 CASE WHEN c.model LIKE c.make || '%' THEN c.model ELSE trim(c.make || ' ' || c.model) END,
                 f.rating, f.color, f.flag, f.caption, f.keywords, f.creator, f.rights,
-                (SELECT group_concat(field) FROM xmp_conflict x WHERE x.file_id = f.id), f.duration_ms, f.codec, {}
+                (SELECT group_concat(field) FROM xmp_conflict x WHERE x.file_id = f.id), f.duration_ms, f.codec, {},
+                s.flagged, s.confidence, s.rx, s.ry, s.rw, s.rh, s.note
          FROM file f JOIN camera c ON c.id = f.camera_id
+         LEFT JOIN sharpness s ON s.file_id = f.id AND s.version = {}
          WHERE f.state = 'committed' ORDER BY t, c.serial, f.name, f.id",
-        news.iter().map(|f| format!("f.{}", f.key)).collect::<Vec<_>>().join(", ")
+        news.iter().map(|f| format!("f.{}", f.key)).collect::<Vec<_>>().join(", "),
+        crate::sharp::VERSION
     ))?;
+    let sc = 15 + news.len();
     let rows = s.query_map([], |r| {
         Ok(Photo {
             id: r.get(0)?,
@@ -90,6 +106,10 @@ pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
             conflicts: r.get::<_, Option<String>>(12)?.map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default(),
             duration_ms: r.get(13)?,
             codec: r.get(14)?,
+            sharp: match r.get::<_, Option<bool>>(sc)? {
+                Some(flagged) => Some(Sharp { flagged, confidence: r.get(sc + 1)?, region: [r.get(sc + 2)?, r.get(sc + 3)?, r.get(sc + 4)?, r.get(sc + 5)?], note: r.get(sc + 6)? }),
+                None => None,
+            },
         })
     })?;
     rows.collect()

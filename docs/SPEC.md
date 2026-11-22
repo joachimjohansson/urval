@@ -422,7 +422,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 9. **Uppladdning med FTP, FTPS, SFTP och SCP** (6.2): spik för biblioteken, kö i katalogen, nyckelring, verifiering, återupptagning, ingen dubbelsändning och historik. Tester mot lokala FTP- och SFTP-servrar. *Klart, se status steg 9.*
 10. **Live-flöde** (6.3): inbyggd FTP-mottagare för kameran och automatisk vidaresändning av valda bilder. Provas mot riktiga kameror. *Byggt, se status steg 10; inte provat mot riktiga kameror än.*
 11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2** *S3, WebDAV, Google Drive, Dropbox och Box byggda, se status steg 11; OneDrive återstår.*
-12. Galleri- och kundplattformar och överföringstjänster efter verifiering (6.5). Skärpebedömning (9). **→ v3**
+12. Galleri- och kundplattformar och överföringstjänster efter verifiering (6.5). Skärpebedömning (9). **→ v3** *Plattformarna är kontrollerade och skärpebedömningen byggd, se status steg 12; ingen plattform är byggd än.*
 
 **Att göra (inte schemalagt):**
 - Publicering till Instagram, Threads och Facebook (6.6).
@@ -869,6 +869,48 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Box: filer över 50 MB (t.ex. video) kräver uppladdning i delar med SHA-1 per del, som inte är byggd.
   - Uppladdningssessionerna sparas inte i kön, så ett nytt försök från kön börjar om filen.
   - Porten 53682 måste vara ledig vid inloggning.
+
+### Status steg 12 – galleriplattformar och skärpebedömning (2026-11-23, `core/` och `app/`)
+- **Galleri- och kundplattformar (6.5), kontrollerade 2026-11-23.** Ingen är byggd: varje tjänst med API kräver ett konto eller en nyckel från dig, och SPEC säger att de byggs bara vid tydligt behov.
+
+  | Tjänst | Officiellt API | Vad som krävs | Bedömning |
+  |---|---|---|---|
+  | PhotoShelter | Tar emot via FTP | Ingenting nytt | Fungerar redan genom steg 9 |
+  | SmugMug | Ja, API v2 med uppladdning ([dokumentation](https://api.smugmug.com/api/v2/doc/reference/upload.html)) | API-nyckel, som alla prenumeranter kan skapa; OAuth 1.0a | Går att bygga |
+  | ShootProof | Ja, nytt API med OAuth 2.0 ([dokumentation](https://developer.shootproof.com/)) | Registrerad app hos ShootProof | Går att bygga |
+  | MASV | Ja, API med nycklar per team ([dokumentation](https://developer.masv.io/api/getting-started/)) | MASV-konto och API-nyckel; betalt per GB | Går att bygga |
+  | Pixieset | Nej, inget publikt API eller utvecklarprogram | – | Går inte |
+  | Pic-Time | Nej, bara egen uppladdare och Lightroom-tillägg | – | Går inte |
+  | WeTransfer | Nej, det publika API:et lades ner 2022 | – | Går inte |
+
+- **Skärpebedömning (avsnitt 9)** i `sharp.rs`:
+  - Kamerans inbäddade bild i full storlek, roterad som den visas, skalas till ungefär 3000 px långsida, så att tröskeln betyder samma sak för alla kameror. Den delas i 16 rutor längs långsidan.
+  - För varje ruta och riktning (x och y) jämförs fin detalj (varians av andraderivatan på halv upplösning) med grov kontrast (gradientenergi på kvarts upplösning). Kvoten beror på kantbredden, inte på kontrasten. Brusnivån skattas ur de slätaste rutorna och dras av, så att brusiga men oskarpa bilder inte ser skarpa ut.
+  - Bedömningen gäller den **skarpaste rutan**, räknad efter sin sämsta riktning. Kort skärpedjup och panorering med skarpt motiv flaggas inte, men skakning åt ett håll gör det. Visar rutorna med struktur åt båda hållen att en riktning genomgående är oskarpare, räknas inte rutor som saknar den riktningen. Annars skulle kanter parallellt med rörelsen få en skakad bild att se skarp ut.
+  - Tröskeln 0,55 är kalibrerad på syntetiska motiv med tre brusnivåer: oskärpa σ ≤ 1 px flaggas aldrig och σ ≥ 2 px alltid, vid arbetsstorleken. Säkerheten (låg, medel, hög) följer avståndet till tröskeln och sänks ett steg vid slutartid 1/15 s eller längre (EXIF). Bilder under 2000 px långsida och bilder nästan utan kontrast bedöms inte.
+  - Resultatet sparas i katalogen (tabellen `sharpness`, med version) och är bara en flagga att granska: betyg, val och avvisning ändras aldrig.
+- **I bakgrunden:** bedömningen är avstängd tills du slår på den per jobb. Den körs som P6, lägst prioritet i schemaläggaren, så att bläddring och förhandsvisningar alltid går först, och fortsätter när jobbet öppnas nästa gång.
+- **Appen:**
+  - *Skärpa* i statusraden slår på och av och visar *n kvar · n att granska*.
+  - Filtret *Skärpa* har lägena *Att granska* och *Inte flaggade*.
+  - Rutnätet märker *oskarp?*, och storbilden visar en streckad ruta runt den skarpaste regionen samt säkerhet och förklaring.
+  - Verktygsraden radbryts när fönstret är för smalt; med det nya filtret hamnade annars *Live* och *Metadata* utanför.
+- **CLI:** `fu sharpness <jobb> [--on|--off] [--run] [--all]` listar flaggade bilder och utvärderar mot dina val: andelen flaggade bland valda och bilder med minst tre stjärnor (målet är högst 5 %) och bland avvisade.
+- **Testat** (enhetstester i `sharp.rs`):
+  - skarp och oskarp vid tre brusnivåer, och skarp bild med låg kontrast
+  - kort skärpedjup med regionen på rätt ställe
+  - panorering med skarpt motiv, skakning i sidled och i höjdled, och skarpa vågräta linjer som inte flaggas
+  - lång slutartid som sänker säkerheten, bilder utan kontrast och för små bilder
+  - samma bedömning vid dubbel upplösning
+  - hela vägen genom katalogen: import, bedömning, inget görs om, resultatet per bild, märkningen orörd och utvärderingen mot val
+  - Core har nu **93 gröna tester**.
+- **Tid:** 0,25 s per bild på 24 MP (6000×4000 JPEG, läsning och avkodning inräknade) på en kärna, alltså ungefär fyra minuter för 1 000 bilder i bakgrunden.
+- **Kontrollerat i appen** med JPEG-filer från ffmpeg (skarpa och oskarpa med σ 3, 5 och 6): bedömningen kördes i bakgrunden när jobbet öppnades och märkte de tre oskarpa (σ 3 med medelsäkerhet). Rutan och förklaringen syns i storbilden. Kontrollerat med skärmbilder.
+- **Luckor:**
+  - **Inte utvärderat mot riktiga bilder.** Tröskeln är kalibrerad på syntetiska motiv. Kamerans egen uppskärpning av den inbäddade bilden höjer värdena, och verklig objektivmjukhet kan skilja sig. Kör `fu sharpness <jobb> --on --run` på ett jobb du redan gallrat; andelen flaggade bland dina val visar om tröskeln behöver justeras.
+  - Autofokuspunkten från MakerNotes används inte än. Den skulle kunna säga att fokus hamnat bakom motivet, men bedömningen bygger bara på den skarpaste regionen.
+  - Små inbäddade bilder (äldre Canon, Fuji) bedöms inte, eftersom RAW-avkodning (L2) saknas.
+  - Video bedöms inte.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 
