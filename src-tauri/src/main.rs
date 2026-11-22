@@ -123,11 +123,10 @@ fn save_report(json: String) -> Result<String, String> {
     Ok(path.canonicalize().unwrap_or(path).display().to_string())
 }
 
-/// `spike-viewer [mapp] [--bench]`: öppnar mappen direkt, och med --bench körs mätningen och appen avslutas.
+/// `spike-viewer [mapp] [--bench] [--mode=full|screen]`, tolkas i ui/main.js.
 #[tauri::command]
-fn startup_args() -> (Option<String>, bool) {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    (args.iter().find(|a| !a.starts_with("--")).cloned(), args.iter().any(|a| a == "--bench"))
+fn startup_args() -> Vec<String> {
+    std::env::args().skip(1).collect()
 }
 
 #[tauri::command]
@@ -145,7 +144,11 @@ fn main() {
             std::thread::spawn(move || {
                 let res = id.map_err(|e| e.to_string()).and_then(|id| preview(&app.state::<Spike>(), id));
                 let resp = match res {
-                    Ok(b) => Response::builder().header("Content-Type", "image/jpeg").body(b.to_vec()),
+                    // CORS: skärmläget hämtar med fetch() från appens eget ursprung.
+                    Ok(b) => Response::builder()
+                        .header("Content-Type", "image/jpeg")
+                        .header("Access-Control-Allow-Origin", "*")
+                        .body(b.to_vec()),
                     Err(e) => Response::builder().status(500).header("Content-Type", "text/plain").body(e.into_bytes()),
                 };
                 responder.respond(resp.unwrap());

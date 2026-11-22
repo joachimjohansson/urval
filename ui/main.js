@@ -7,12 +7,34 @@ let folder = '', files = [], cur = 0, dir = 1, gen = 0;
 let pre = new Map();            // index -> { ready, p: Promise<HTMLImageElement> }
 let samples = [], scan = null, lastStat = null, msg = '';
 
+// full: <img> med hela den inbäddade JPEG:en. screen: nedskalad till fönstret i förväg och ritad på en canvas,
+// så att grafikkortet bara behöver ta emot en bild i skärmstorlek (test av hypotesen bakom 48 ms-topparna).
+let mode = 'full';
+
+async function loadScreen(url) {
+  const blob = await (await fetch(url)).blob();
+  const full = await createImageBitmap(blob);
+  const dpr = devicePixelRatio, st = $('stage');
+  const s = Math.min((st.clientWidth * dpr) / full.width, (st.clientHeight * dpr) / full.height, 1);
+  const w = Math.round(full.width * s), h = Math.round(full.height * s);
+  const bmp = await createImageBitmap(full, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' });
+  full.close();
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.style.width = `${w / dpr}px`; c.style.height = `${h / dpr}px`;
+  c.getContext('2d').drawImage(bmp, 0, 0);
+  bmp.close();
+  return c;
+}
+
 function load(i) {
   let e = pre.get(i);
   if (!e) {
-    const img = new Image();
-    img.src = `${BASE}/preview/${i}?g=${gen}`;
-    e = { ready: false, p: img.decode().then(() => img) };
+    const url = `${BASE}/preview/${i}?g=${gen}`;
+    let p;
+    if (mode === 'screen') p = loadScreen(url);
+    else { const img = new Image(); img.src = url; p = img.decode().then(() => img); }
+    e = { ready: false, p };
     e.p.then(() => (e.ready = true), () => pre.delete(i));
     pre.set(i, e);
   }
@@ -148,7 +170,7 @@ async function runBench() {
 
 async function save() {
   const report = {
-    when: new Date().toISOString(), folder, files: files.length,
+    when: new Date().toISOString(), folder, files: files.length, mode,
     ua: navigator.userAgent, screen: [screen.width, screen.height, devicePixelRatio],
     frame_period_ms: await framePeriod(), focused: document.hasFocus(), visibility: document.visibilityState,
     settings: { AHEAD, BEHIND, BENCH_STEPS, BENCH_PAUSE_MS },
@@ -174,6 +196,7 @@ document.addEventListener('keydown', (e) => {
   if (e.target === $('dir')) { if (e.key === 'Enter') open($('dir').value); return; }
   if (e.key === 'ArrowRight') step(1, e.timeStamp);
   if (e.key === 'ArrowLeft') step(-1, e.timeStamp);
+  if (e.key === 's') save();
 });
 $('open').onclick = () => open($('dir').value);
 $('scan').onclick = runScan;
@@ -181,7 +204,10 @@ $('bench').onclick = runBench;
 $('save').onclick = save;
 
 (async () => {
-  const [d, bench] = await invoke('startup_args');
+  const args = await invoke('startup_args');
+  const d = args.find((a) => !a.startsWith('--')), bench = args.includes('--bench');
+  mode = (args.find((a) => a.startsWith('--mode=')) || '--mode=full').slice(7);
+  document.title = `Fotourval – spik (${mode})`;
   if (!d) return;
   $('dir').value = d;
   await open(d);
