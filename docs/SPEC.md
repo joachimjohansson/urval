@@ -1,0 +1,410 @@
+# Fotourval – specifikation och plan för första prototypen
+
+Arbetsnamn: **Fotourval**. Ett lokalt först-verktyg för Windows, macOS och Linux som tar fotografen från flera fulla minneskort till ett sorterat, betygsatt och märkt urval, redo för leverans eller publicering. Ingen bild- eller videoredigering.
+
+Status: utkast v0.1, 2026-11-22. Alla prestandasiffror är **mål** tills de är uppmätta enligt avsnitt 7.
+
+---
+
+## 0. Uttryckliga antaganden
+
+Dessa styr planen. Säg till om något är fel, särskilt A1–A3.
+
+| # | Antagande | Vad som ändras om det är fel |
+|---|---|---|
+| A1 | Appen används av dig och kanske säljs senare som **stängd källkod**. | Vid öppen källkod (GPL) kan Exiv2 och GPL-FFmpeg länkas in direkt. Det förenklar metadata och video. |
+| A2 | Du fotograferar med 2–3 kamerahus, minst två från samma tillverkare, och 20–60 MP RAW. | Vilka RAW-format och förhandsvisningsstorlekar som testas först (risk R2). |
+| A3 | Efter urvalet går bilderna vidare till Lightroom Classic, Capture One eller Photo Mechanic. | Konventioner för XMP: namn på sidecar-filer, strängar för färgmärkning och hur avvisning lagras. |
+| A4 | Ett typiskt jobb har 1 000–8 000 bilder. Det största jobbet har 20 000. | Dimensionering av katalog, cache och rutnät. |
+| A5 | Destinationen är oftast en intern NVMe- eller extern USB-SSD. En NAS är sekundär. | Prioritering av nätverksfunktioner. |
+| A6 | Molnkällor är i praktiken lokalt synkade mappar (OneDrive, Dropbox, iCloud, Google Drive). Direkt API-åtkomst är sällsynt vid inläsning. | API-integration läggs i en senare etapp. |
+| A7 | En användare och en dator per jobb. Ingen samtidig fleranvändarredigering. | Katalogen kan vara en lokal SQLite-databas. |
+
+---
+
+## 1. Konkret arbetsflöde: två kort till publicering
+
+**Scenario:** ett bröllop. Kort A är CFexpress från huvudkameran (2 400 RAW+JPEG). Kort B är SD från reservhuset (1 100 RAW och 12 videoklipp). Huvudkamerans klocka går 47 sekunder före.
+
+1. **Skapa jobb.** *Nytt jobb → "2026-06-14 Andersson bröllop"*. Välj destination `D:\Jobb\2026-06-14 Andersson\`. Appen visar ledigt utrymme.
+2. **Sätt i båda korten.** Appen känner igen DCIM-strukturen och visar korten som källor med volymnamn, kapacitet, antal filer och kamerahus (från EXIF, inklusive serienummer).
+3. **Upptäckt** (sekunder per kort). Appen listar filerna och läser huvudena med tid, kamera och orientering. Den läser också ut de inbäddade miniatyrerna. Rutnätet fylls i **slutlig tidsordning** innan något har kopierats.
+4. **Granska direkt eller kopiera.** Du trycker *Importera båda*. Kopieringen går parallellt, med en läsare per kort. Varje kort har en egen statusrad: filer, MB/s, verifierade, fel. Samtidigt bläddrar du med piltangenterna. Bilderna du tittar på läses från de data som redan är kopierade, eller från kortet om de inte är kopierade än.
+5. **Klockskillnad.** Du ser att huvudkamerans bilder från ringväxlingen ligger efter reservhusets. Under *Jobb → Kameror → Huvudhus* sätter du −47 s, och tidslinjen ordnas om direkt. Originalfilerna ändras inte.
+6. **Kort B dras ut av misstag.** Källa B får status *Frånkopplad – 612 av 1 112 klara*. Kort A fortsätter. När kortet sätts tillbaka känner appen igen det och fortsätter där det slutade. Inget kopieras två gånger och inget skrivs över.
+7. **Verifiering.** Varje fil räknas som klar först när kopian har lästs tillbaka från disk och kontrollsumman stämmer. Korten kan sedan matas ut. Appen formaterar eller raderar aldrig ett kort.
+8. **Gallring, första varvet.** Helskärm. `→` nästa, `X` avvisa, `P` välj, `1–5` stjärnor, `6–9` färg. `Z` zoomar till 100 % på fokuspunkten. Ett märke visar om du ser *kamerans inbäddade JPEG (6000×4000)* eller *RAW-avkodad*.
+9. **Andra varvet.** Filter: *valda + ≥ 3 stjärnor*. Du jämför liknande bilder sida vid sida och sätter betyg på flera bilder samtidigt.
+10. **Metadata.** Du markerar urvalet och anger en mall med upphovsrätt, kreatör, plats, taggar och bildtext. Ändringarna sparas direkt i katalogen och skrivs i bakgrunden till XMP-sidecar-filer.
+11. **Namnbyte.** Mallen är `{datum:YYYYMMDD}_{jobb}_{löpnr:4}`. Förhandsgranskningen visar alla nya namn och eventuella konflikter. RAW, JPEG och XMP följer med som en enhet. Löpnumren följer tidsordningen efter klockkorrigeringen.
+12. **Leverans.** Du exporterar urvalet som JPEG, med långsida 3000 px och sRGB, till en leveransmapp.
+13. **Publicering** (senare etapp). Du väljer 8 bilder till ett Instagram-karusellinlägg, ändrar ordningen, förhandsgranskar beskärningen, skriver bildtext och alt-text och bekräftar. Publiceringen fungerar inte dubbelt även om nätverket försvinner mitt i.
+
+---
+
+## 2. Omfattning per etapp
+
+### v1 – första användbara versionen (etapp 1–6 i byggordningen)
+- Källor: minneskort, interna och externa diskar, lokalt synkade molnmappar (med varning för platshållarfiler). Nätverksmappar som destination och enkel källa.
+- Parallell import från flera kort till ett jobb, med status och fel per källa, verifierad kopiering, återupptagning och skydd mot överskrivning.
+- Stabil tidsordning, klockkorrigering per kamerahus, regel för lika och saknade tidsstämplar.
+- Rutnät, storbild, zoom till 100 %, tangentbordsstyrning, betyg, färg, val och avvisning, filter, sortering och massmärkning.
+- RAW: inbäddad förhandsvisning och RAW-avkodning i bakgrunden. DNG, JPEG, TIFF, PNG, HEIF/HEIC och WebP.
+- Metadata: visa och söka i EXIF/IPTC/XMP, skriva till XMP-sidecar, upptäcka externa ändringar och konflikter.
+- Namnbyte med mall, förhandsgranskning och journalföring. RAW+JPEG+XMP hålls ihop.
+- Export av urval till mapp (JPEG/original). Video: igenkänning, miniatyr och märkning.
+
+### v2
+- Videouppspelning med verifierad kodekmatris per OS och proxy vid behov.
+- Publicering till Instagram, Threads och Facebook via officiella API:er, plus manuell exportväg.
+- Inbäddning av metadata i exporterade kopior (aldrig i original som standard).
+- Sparade filter, sammanslagning av jobb, enkel import från NAS som källa.
+
+### v3
+- Valfri skärpebedömning (avsnitt 9).
+- Direkt åtkomst till molntjänsters API:er (till exempel Dropbox eller Google Drive), om det efterfrågas.
+- Fler publiceringsplattformar via samma integrationsgränssnitt.
+
+### Utanför omfattningen
+Redigering av bild eller video, framkallning med reglage, ansiktsigenkänning, fleranvändarkatalog och radering eller formatering av kort.
+
+---
+
+## 3. Teknikstack
+
+### Rekommendation
+| Lager | Val | Licens |
+|---|---|---|
+| Appskal | **Tauri 2** (Rust + systemets WebView) | MIT/Apache-2.0 |
+| Kärna | **Rust**: katalog, import, schemaläggare, cache, metadata | – |
+| Gränssnitt | TypeScript + Solid eller React, virtualiserat rutnät | MIT |
+| Katalog | **SQLite** i WAL-läge (rusqlite) | Public domain |
+| RAW | **LibRaw** (C++, via tunn FFI) för inbäddade förhandsvisningar och fullständig avkodning | LGPL-2.1 eller CDDL-1.0 |
+| HEIF/HEIC | **libheif + libde265** (endast avkodning), på macOS i första hand ImageIO | LGPL-3.0 |
+| JPEG/TIFF/PNG/WebP | libjpeg-turbo, libtiff, Rust-craten `image`/`zune` | BSD/MIT-liknande |
+| Färghantering | lcms2 (skärmprofil och export till sRGB) | MIT |
+| Metadata | **ExifTool** som separat process i `-stay_open`-läge, för läsning och skrivning av XMP | Perl Artistic/GPL, separat process |
+| Video | **FFmpeg/ffprobe, LGPL-build**, som separat process för miniatyrer och probing. Uppspelning i WebView med systemets avkodare. | LGPL-2.1 |
+
+### Motivering
+- **RAW-prestanda.** Det tunga arbetet görs i Rust/C++ utanför gränssnittstråden och på flera kärnor. LibRaw har den bredaste kamerakatalogen bland bibliotek som får länkas in i stängd källkod och läser ut inbäddade JPEG utan full avkodning. Gränssnittet får färdiga JPEG-bufferter via ett eget URI-protokoll, och JPEG-avkodning i WebView är hårdvaruaccelererad.
+- **Formatstöd.** LibRaw, libheif och de vanliga biblioteken täcker samma format på alla tre OS, så formatmatrisen blir nästan identisk. Undantaget är video, som beror på operativsystemets kodekar. Därför har video en egen matris.
+- **Metadata.** ExifTool är referensen för hur korrekt EXIF/IPTC/XMP läses och skrivs över tillverkarnas MakerNotes. Det bevarar okänd metadata och okända namnrymder. Som separat process kraschar det inte appen och skapar inga licensproblem. Nackdelen är att det är långsammare än Exiv2 i processen, vilket mäts i R3.
+- **Paketering.** Tauri ger små paket (MSI/NSIS, DMG med notarisering, AppImage/deb/rpm) med inbyggd uppdatering. LGPL-biblioteken länkas dynamiskt och skickas med, vilket uppfyller LGPL.
+- **Licenser.** Inget GPL-bibliotek länkas in i appen, så stängd källkod är möjlig (A1). Patentfrågor kring HEVC/H.264 undviks genom att operativsystemets avkodare används för uppspelning.
+
+### Alternativ som övervägts
+- **Electron + samma Rust-kärna (napi).** Ger samma Chromium på alla OS, vilket löser skillnaderna mellan WebView-motorerna och ger jämnare videostöd. Kostnaden är ungefär 150 MB mer per installation och högre minnesanvändning. **Det är reservplanen om R1 eller R5 faller på Linux.** Kärnan hålls därför fristående från skalet.
+- **Qt 6/C++ (QML).** Inbyggd rendering och mogen bildhantering, men långsammare att utveckla gränssnittet i och krångligare att paketera och licensiera med LGPL. Det är reservplanen om WebView-renderingen inte når målen överhuvudtaget.
+- **Exiv2 i processen.** Snabbare än ExifTool men GPL. Väljs om A1 inte gäller.
+- **rawler (dnglab, Rust, LGPL).** Ett intressant alternativ till LibRaw för vissa format. Det jämförs i R2.
+
+### Avgörande antaganden som testas innan stacken låses
+| # | Antagande | Test | Godkänt om |
+|---|---|---|---|
+| R1 | WebView klarar att byta 24 MP-förhandsvisningar snabbt på alla tre OS, även WebKitGTK på Linux | Spik-app (avsnitt 10) | Bildbyte varm cache ≤ 50 ms p95 på alla OS |
+| R2 | Dina kamerors inbäddade JPEG räcker för skärpebedömning, och LibRaw läser ut dem snabbt | Mät storlek och tid per kameramodell | Inbäddad bild ≥ 90 % av sensorns långsida för huvudhusen, utläsning ≤ 15 ms |
+| R3 | ExifTool med `-stay_open` är tillräckligt snabbt | Läs 5 000 filer, skriv 1 000 XMP | Läsning ≥ 300 filer/s, skrivning ≥ 50 filer/s |
+| R4 | Parallell kopiering med verifiering når nära hårdvarans hastighet | Jämför med robocopy/rsync på samma kort | ≥ 90 % av referensens MB/s |
+| R5 | HEIF och vanliga videoformat visas i WebView på varje OS | Formatmatris (avsnitt 5) | Dokumenterad matris, reservväg finns för varje lucka |
+| R6 | Paketet med LGPL-bibliotek och ExifTool kan signeras och notariseras | Testbygge på varje OS | Installerar och startar rent på en nyinstallerad dator |
+
+---
+
+## 4. Arkitektur
+
+```
+ ┌──────────── Gränssnitt (WebView) ────────────┐
+ │ rutnät · storbild · lupp · filter · paneler  │
+ └───────▲──────────────────────────┬───────────┘
+   bilder via fotourval://          │ kommandon/händelser (IPC)
+ ┌───────┴──────────────────────────▼───────────┐
+ │ Rust-kärna                                   │
+ │  Jobbschemaläggare (prioritetsköer)          │
+ │   ├─ I/O-köer: en per fysisk enhet           │
+ │   └─ CPU-pool: kärnor − 1                    │
+ │  Importmotor · Förhandsvisningar · Metadata  │
+ │  Katalog (SQLite, WAL)  · Cache (disk + RAM) │
+ └──┬───────────┬───────────┬──────────┬────────┘
+  LibRaw     libheif     ExifTool    FFmpeg
+  (FFI)      (FFI)       (process)   (process)
+```
+
+### 4.1 Katalog
+En SQLite-fil per jobb, i jobbmappen under `.fotourval/`. Jobbet går då att flytta och arkivera tillsammans med bilderna. Cachen ligger i stället lokalt i appdata, aldrig i en molnsynkad mapp.
+
+De viktigaste tabellerna:
+- `source`: kort eller mapp, volym-id (serienummer/UUID + fingeravtryck av DCIM), status, senaste fel.
+- `file`: källsökväg, storlek, mtime, `hash` (xxh3-128), destinationssökväg, `state`, `asset_id`.
+- `asset`: en bild-enhet som grupperar RAW, JPEG och XMP med samma basnamn från samma kamera och tid. Innehåller betyg, färg, val/avvisning, taggar och `sort_key`.
+- `camera`: modell + serienummer, `clock_offset_ms` för jobbet.
+- `meta_field`: värden som ändrats i katalogen, med `base_value` (senast skrivet till disk) för trevägssammanslagning.
+- `op_journal`: namnbyten och massoperationer med plan, steg och status, så att de kan återupptas och ångras.
+
+### 4.2 Import – tillståndsmaskin per fil
+```
+discovered → queued → copying → copied → verified → committed
+                 ↘ failed(orsak) ↗  (nytt försök)      ↘ conflict
+```
+- **Upptäckt.** Appen listar filerna och läser huvudena (tid, kamera, serienummer, bildnummer) från källan. Sorteringsnyckeln är därmed känd innan kopieringen börjar.
+- **Genomkopiering.** Varje fil läses en gång från kortet in i en buffert. Samma buffert skrivs till `namn.ext.fotourval-part`, används för att räkna kontrollsumman och för att läsa ut den inbäddade förhandsvisningen. Korten slipper på så sätt extra läsningar.
+- **Verifiering.** Filen synkas till disk (fsync), läses tillbaka **förbi operativsystemets cache** (`FILE_FLAG_NO_BUFFERING` på Windows, `F_NOCACHE` på macOS, `posix_fadvise(DONTNEED)`/`O_DIRECT` på Linux) och kontrollsumman jämförs. Den delvisa filen byter sedan namn atomärt till det slutliga namnet, och tillståndet sparas i samma transaktion.
+- **Ingen överskrivning.** Destinationsfilen öppnas med `create_new` (O_EXCL). En befintlig fil med samma kontrollsumma betyder *redan importerad* och hoppas över. En befintlig fil med annan kontrollsumma betyder *konflikt*: filen får ett nytt namn med suffix och användaren ser det. Destinationssökvägar har en unik begränsning i katalogen.
+- **Återupptagning.** Vid start eller när ett kort sätts i igen matchas filerna på volym-id + relativ sökväg + storlek + mtime, och kontrollsumman bekräftar. Filer i `copying` återställs till `queued` och delvisa filer tas bort. Filer i `committed` rörs inte. Nya filer på samma kort läggs till som `discovered`.
+- **Fel per källa.** När ett kort dras ut pausas bara den källan, och övriga källor fortsätter. Vid full disk (ENOSPC) pausas alla källor mot den disken och tillståndet sparas. Appen kontrollerar dessutom ledigt utrymme innan importen börjar. Läsfel på enskilda filer gör om läsningen 3 gånger, markeras sedan `failed` med orsak och stoppar aldrig resten av importen.
+
+### 4.3 Stabil tidsordning
+`sort_key` = (korrigerad tid, delsekunder, kamerans serienummer, kamerans bildnummer, originalfilnamn, file_id)
+
+- **Korrigerad tid** = `DateTimeOriginal` + `SubSecTimeOriginal`, omräknad med `OffsetTimeOriginal` om den finns, plus kamerans `clock_offset_ms` i jobbet.
+- **Lika tid** (till exempel en serie i 20 bilder/s utan delsekunder): kamerans bildnummer och sedan filnamnet bestämmer ordningen. Det ger samma ordning varje gång.
+- **Saknad tid:** i tur och ordning `CreateDate` → QuickTime `CreationDate` (video) → filens mtime på källan. Bilden märks *uppskattad tid* och kan filtreras fram.
+- **Saknad tidszon:** alla kameror utan offset antas ligga i samma lokala tidszon. Det kan ändras per kamera.
+- Ordningen beror bara på metadata, aldrig på i vilken ordning kopieringen blir klar. Gränssnittet håller fokus på det aktuella `asset_id`, inte på positionen, så att bilden du tittar på står kvar när nya bilder läggs in.
+- Klockkorrigering och ändrad sortering räknar om `sort_key` i en enda transaktion och ändrar inga filer.
+
+### 4.4 Namnbyte och löpnummer
+- Importen behåller originalnamnen, i undermappar per källa om det behövs för att undvika krockar. **Namnbytet är ett separat, uttryckligt steg.** Löpnummer bestäms därför först när alla källor är klara, utifrån den valda ordningen. Parallell import och återupptagning kan inte flytta dem.
+- Startar du ett namnbyte medan en import fortfarande pågår varnar appen och erbjuder att vänta.
+- Förhandsgranskningen visar alla nya namn, krockar (med befintliga filer och inom planen), ogiltiga tecken och för långa sökvägar på Windows.
+- Körningen skrivs först som en plan i `op_journal`. Varje steg (RAW, JPEG, XMP för samma asset) journalförs. Krockar inom planen löses med tillfälliga namn i två faser. Efter en krasch fortsätter eller rullas planen tillbaka. Ångra = journalen baklänges.
+
+### 4.5 Förhandsvisningar
+| Nivå | Källa | Användning |
+|---|---|---|
+| T | Miniatyr i EXIF (160–320 px) eller nedskalad L1 | Rutnät |
+| L1s | L1f nedskalad till skärmens storlek | Storbild (helbildsvy). Mätt: p95 32 ms mot 72–80 ms i full storlek |
+| L1f | Inbäddad JPEG i RAW-filen, eller själva bilden för JPEG/HEIF | 100 % om den är i full upplösning |
+| L2 | LibRaw-avkodning (sRGB, 8 bit) | 100 % när L1 är mindre än 90 % av sensorns långsida |
+
+- Märket i 100 %-vyn visar alltid källan: *Kamerans JPEG 6000×4000*, *RAW-avkodad* eller *Inbäddad 1616×1080 – avkodar RAW…*. När avkodningen är klar byts bilden utan att vyn hoppar.
+- Diskcachen ligger i appdata, med nyckel = filens kontrollsumma, LRU-rensning och ett tak (standard 20 GB). RAM-cachen håller avkodade bilder för den aktuella bilden ±N.
+
+### 4.6 Schemaläggare och prioriteter
+| Prio | Uppgift |
+|---|---|
+| P0 | Bilden som visas nu (L1, sedan L2 vid zoom) |
+| P1 | Närmaste bilderna i bläddringsriktningen (+3/−1) |
+| P2 | Synliga miniatyrer |
+| P3 | Kopiering och verifiering |
+| P4 | Förhandsvisningar i bakgrunden |
+| P5 | Skrivning av XMP |
+| P6 | Skärpeanalys (v3) |
+
+- Varje fysisk enhet har en egen I/O-kö, så att kortläsare läser sekventiellt. CPU-poolen använder kärnor − 1.
+- Uppgifter delas upp i små bitar och kan avbrytas. När du bläddrar vidare avbryts P0/P1-uppgifter för bilder du har lämnat.
+- En P0-läsning från en källa där en import pågår går före i den enhetens kö, men en filkopiering som redan har börjat avbryts inte.
+
+### 4.7 Metadata: lagring, skrivning och konflikter
+- **Katalogen är sanningen** under arbetet. Ändringar syns direkt och skrivs till disk i bakgrunden, samlade och med fördröjning.
+- **Standard:** XMP-sidecar för RAW (`IMG_0001.xmp`, Adobe-konventionen). `IMG_0001.CR3.xmp` (darktable) läses också. **Original ändras aldrig som standard.** Metadata bäddas bara in i exporterade kopior. Att bädda in i original-JPEG/TIFF/DNG går att välja per jobb, och appen säkerhetskopierar då filen först.
+- **Bevarande:** ExifTool skriver bara de fält som ändrats och behåller övrig XMP, okända namnrymder och verktygsspecifika block.
+- **Mappning** (verifieras mot A3): stjärnor → `xmp:Rating`, avvisad → `xmp:Rating = -1` (Lightroom), färg → `xmp:Label` med strängar som går att konfigurera, taggar → `dc:subject` + `lr:hierarchicalSubject`, bildtext → `dc:description`, upphovsrätt → `dc:rights` + `photoshop:Credit`/IPTC Core. Valt (pick) finns inte i XMP-standarden. Det lagras i katalogen och kan om du vill mappas till en etikett.
+- **Externa ändringar:** appen sparar mtime, storlek och kontrollsumma för varje sidecar vid senaste skrivningen. En filbevakare och en kontroll vid åtkomst upptäcker ändringar. Sammanslagningen sker per fält i tre vägar (bas = senast skrivet, vår = katalogen, deras = filen). Fält som bara ändrats på ett ställe slås ihop automatiskt. När samma fält ändrats på båda ställena blir det en **konflikt** som du löser, och inget skrivs över under tiden.
+
+### 4.8 Källor
+| Källa | v1 | Kommentar |
+|---|---|---|
+| Minneskort (SD, CFexpress, CFast, XQD) | Ja | Känns igen som borttagbar volym med DCIM |
+| Interna och externa diskar | Ja | Valfri mapp |
+| Lokalt synkade molnmappar | Ja | Platshållarfiler upptäcks (OneDrive/iCloud "endast online"). Appen varnar för att läsningen laddar ner filen och laddar aldrig ner tyst. |
+| Nätverksmappar (SMB/NFS) | Destination: ja. Källa: grundläggande | Lägre parallellitet, längre tidsgränser |
+| Molntjänsters API:er | v3 | Bara om det behövs. Separat adapter per tjänst. |
+
+---
+
+## 5. Formatmatris
+
+Ska publiceras som verifierad tabell per OS. Kolumner: **igenkänning · miniatyr · högupplöst visning · metadata läs · metadata skriv**. Planerad motor:
+
+| Format | Igenkänning | Miniatyr / högupplöst | Metadata läs | Metadata skriv |
+|---|---|---|---|---|
+| RAW (CR2, CR3, NEF, NRW, ARW, RAF, ORF, RW2, PEF, SRW, 3FR, IIQ, X3F …) | Filändelse + magiska byte | LibRaw (inbäddad / avkodad) | ExifTool | XMP-sidecar |
+| DNG | Ja | LibRaw | ExifTool | Sidecar (inbäddning valbar) |
+| JPEG | Ja | libjpeg-turbo / WebView | ExifTool | Sidecar (inbäddning valbar) |
+| TIFF | Ja | libtiff | ExifTool | Sidecar (inbäddning valbar) |
+| PNG | Ja | image-crate | ExifTool | Sidecar |
+| HEIF/HEIC | Ja | libheif (Win/Linux), ImageIO (macOS) | ExifTool | Sidecar |
+| WebP | Ja | libwebp | ExifTool | Sidecar |
+| AVIF, JPEG XL | Ja | libavif/libjxl (v2) | ExifTool | Sidecar |
+| Video: MP4/MOV (H.264, HEVC), MXF, AVI, MTS | Ja | ffmpeg-miniatyr; uppspelning: se nedan | ExifTool/ffprobe | XMP-sidecar |
+
+**Video verifieras med container och kodek var för sig, per OS.** Förväntat läge innan mätning: H.264/MP4 spelas på alla tre. HEVC på Windows kräver systemets HEVC-tillägg, och på Linux beror det på GStreamer-plugins. ProRes och XAVC-varianter är osäkra. Reservvägen är en proxyfil i H.264 som skapas med ffmpeg i bakgrunden.
+
+Varje cell i matrisen fylls av ett automatiskt test på ett testbibliotek med minst en fil per kameramodell och format (avsnitt 7.2). En cell är *verifierad* först när testet går igenom på det OS:et.
+
+---
+
+## 6. Publicering (v2)
+
+- **Integration per plattform** bakom ett gemensamt gränssnitt: `capabilities()` (medietyper, max antal i karusell, bildförhållanden, bildtext/alt-text, max storlek), `prepare(media) → renditions`, `publish(post, idempotency_key)`, `status(post)`. Gränssnittet visar bara de funktioner som `capabilities()` anger.
+- **Plattformarna:** Instagram (Graph API, kräver professionellt konto), Threads (Threads API), Facebook (sidor, inte privata profiler). Kontokrav, behörigheter, medieformat, karusellgränser, alt-text och dagliga tak **verifieras mot Metas aktuella officiella dokumentation när etappen börjar**. De ändras ofta och tas inte med som fakta här. För eget bruk räcker troligen en Meta-app i utvecklingsläge med ditt konto som testare. Granskning av appen behövs först om andra ska använda den.
+- **Ingen dubbelpublicering:** publiceringen är en tillståndsmaskin i katalogen (`draft → uploading → container_created → published`). Container- eller medie-id sparas så fort det kommer tillbaka. Före ett nytt försök frågar appen plattformen om status och tittar på de senaste inläggen. Ett nytt försök publicerar aldrig en ny container om den förra kan ha publicerats. Osäkra fall visas för dig.
+- **Kontouppgifter:** OAuth-token lagras i operativsystemets nyckelring (Windows Credential Manager, macOS Keychain, Secret Service), aldrig i katalogen eller i loggar.
+- **Manuell väg:** *Exportera för plattform*. Plattformens storlekar och format skrivs till en mapp, med en textfil som innehåller bildtext och alt-text.
+
+---
+
+## 7. Prestandamål och testplan
+
+### 7.1 Mål (ej uppmätta)
+Referensdator Windows: se 7.3. "p95" = 95:e percentilen över minst 500 mätningar.
+
+| Mätpunkt | Varm cache | Kall cache |
+|---|---|---|
+| Tid till första bild: kortet isatt → första miniatyren i rutnätet | ≤ 1,5 s | ≤ 3 s |
+| Bildbyte i storbild (tangent → bild på skärmen), ingen import | ≤ 50 ms p95 | ≤ 250 ms p95 |
+| Bildbyte medan 2 kort importeras | ≤ 100 ms p95 | ≤ 400 ms p95 |
+| Zoom till 100 %, inbäddad bild i full upplösning | ≤ 80 ms p95 | ≤ 200 ms p95 |
+| Zoom till 100 %, RAW-avkodning behövs (45 MP) | Förhandsvisning direkt, avkodad ≤ 1,5 s | ≤ 2,5 s |
+| Massbetyg på 1 000 bilder | Gränssnittet ≤ 150 ms, katalogen ≤ 1 s | – |
+| XMP-skrivning i bakgrunden | ≥ 50 filer/s | – |
+| Rullning i rutnät med 10 000 bilder | 60 fps, ≤ 2 % tappade bildrutor | – |
+| Samtidig import, 2 kort till NVMe | ≥ 90 % av summan av kortens hastighet enligt referenskopiering | – |
+| Appstart med jobb på 10 000 bilder | ≤ 2 s | ≤ 4 s |
+| Minne, jobb på 10 000 bilder | ≤ 2 GB | – |
+
+### 7.2 Bildmaterial
+- **Standardjobb** med checksummefil och versionshantering:
+  - 3 000 RAW från dina huvudhus (2 hus av samma modell).
+  - 1 000 RAW+JPEG från ett tredje hus.
+  - 200 HEIC från telefon.
+  - 50 videoklipp (H.264, HEVC, 4K).
+- **Täckningsbibliotek:** minst en fil per kameramodell från raw.pixls.us (CC0), plus DNG, TIFF 16 bit, PNG, WebP, AVIF och varianter av HEIC. Det används för formatmatrisen.
+- **Kantfall:**
+  - En serie på 20 bilder/s utan delsekunder.
+  - Saknade tider och fel klocka.
+  - Samma filnamn från två kort.
+  - Trasiga och avkortade filer.
+  - Filer på 0 byte och filer över 200 MB.
+  - Sökvägar med å/ä/ö och emoji, och sökvägar över 260 tecken.
+  - Befintliga XMP-filer från Lightroom och Capture One.
+- **Virtuella kort:** testerna monterar korten som disk-avbilder (VHDX på Windows med `Mount-DiskImage`, DMG via `hdiutil` på macOS, loop-enhet på Linux). Att dra ut ett kort simuleras genom att avbilden avmonteras mitt i en import. Det gör testet med *utdraget kort* reproducerbart.
+
+### 7.3 Testmaskiner
+| OS | Maskin | Roll |
+|---|---|---|
+| Windows 11 | Din dator (specifikation antecknas) | Referens |
+| Windows 11 | Mellanklass-laptop, 16 GB RAM, NVMe | Golv |
+| macOS | Apple Silicon M1 med 16 GB (golv), plus nyare M-maskin om sådan finns | Referens Mac |
+| Linux | Ubuntu 24.04 LTS på samma hårdvara som referensdatorn (dual boot), testas under både Wayland och X11 | Referens Linux |
+
+Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer: intern NVMe, extern USB-SSD, HDD och NAS via SMB på 1 GbE.
+
+### 7.4 Metod
+- **Kall cache:** omstart av datorn (Windows), eller `sudo purge` (macOS), eller `echo 3 > /proc/sys/vm/drop_caches` (Linux), plus tömd app-cache. **Varm cache:** samma körning upprepas direkt.
+- **Mätning:** appen loggar tidsstämplar från tangenttryckning till `requestAnimationFrame` efter att bilden har avkodats (`img.decode()`) och skriver dem som JSON. Varje release valideras dessutom stickprovsvis med en mobilkamera i 240 bilder/s mot skärmen.
+- **Körning:** ett testskript (`bench/`) som monterar virtuella kort, startar appen i testläge, spelar upp tangentsekvenser, avmonterar kort enligt schema och sammanställer p50/p95/p99. Det körs på varje referensmaskin före varje release, och resultaten checkas in.
+- **Referenskopiering:** robocopy `/J` (Windows), `rsync` (macOS/Linux) och `fio` för rå bandbredd.
+
+---
+
+## 8. Acceptanskriterier (v1)
+
+1. Import av två virtuella kort till samma jobb parallellt, där det ena avmonteras vid 50 % och monteras igen: alla filer på plats, kontrollsummorna stämmer mot källan och ingen fil har kopierats två gånger (verifieras med loggen och checksummefilen).
+2. Döda appens process (kill -9 / Aktivitetshanteraren) vid tio slumpmässiga tidpunkter under importen och starta om: importen fortsätter, inga `.fotourval-part`-filer blir kvar och ingen fil är markerad klar utan att vara verifierad.
+3. Full disk: importen pausas med ett tydligt meddelande. Ingen delvis fil räknas som klar. Importen fortsätter när utrymme frigjorts.
+4. En befintlig fil med samma namn och annat innehåll i destinationen skrivs aldrig över (testat med 100 krockar).
+5. Rutnätets ordning är identisk efter tre importer med olika ordning mellan korten och efter en återupptagen import.
+6. En ändrad klockkorrigering ordnar om tidslinjen utan att något original ändras (kontrollsummor före och efter).
+7. Namnbyte på 5 000 assets med RAW+JPEG+XMP: förhandsgranskningen visar alla konflikter. En krasch mitt i körningen leder antingen till fullständig plan eller fullständig återställning. Ångra återställer alla namn.
+8. Betyg, färg och taggar skrivna av appen läses korrekt av de program som anges i A3 (manuell kontroll av 20 filer, automatisk kontroll med ExifTool av alla).
+9. En sidecar som ändrats utanför appen upptäcks. Fält som inte krockar slås ihop och fält som krockar visas som konflikt.
+10. Original-RAW har samma kontrollsumma före och efter en full arbetsdag i appen.
+11. 100 %-vyn visar alltid källan (inbäddad eller RAW-avkodad) och upplösningen.
+12. Formatmatrisen är publicerad och varje cell märkt *verifierad*, *ej stöd* eller *reservväg*, med testresultat per OS.
+13. Alla prestandamål i 7.1 är uppmätta på referensmaskinerna. De mål som inte nås är dokumenterade med orsak och åtgärd.
+
+---
+
+## 9. Skärpebedömning (v3, valfri)
+
+- Den körs som P6 i bakgrunden och bara när du har slagit på den.
+- Analysen görs på L1/L2 i flera skalor: Laplace-varians och gradientenergi per ruta, med autofokuspunkten från MakerNotes när den finns. Bedömningen gäller den **skarpaste regionen**, inte medelvärdet. Det tar höjd för kort skärpedjup, eftersom en bild med skarpa ögon och oskarp bakgrund är skarp.
+- Avsiktlig rörelseoskärpa: riktad oskärpa i en del av bilden med skarp motivregion flaggas inte. Långa slutartider (enligt EXIF) sänker flaggans säkerhet.
+- Resultatet är en **flagga att granska** med säkerhetsnivå och en markering av den skarpaste regionen. Den kan filtreras fram men raderar, avvisar eller betygsätter aldrig något.
+- Den utvärderas mot ditt eget handbetygsatta material: andelen falska flaggor på bilder du valt ska vara ≤ 5 %.
+
+---
+
+## 10. Byggordning och första utvecklingssteget
+
+### Prioriterad byggordning
+0. **Teknikspik (1–2 veckor):** R1, R2, R3 och R4. Stacken låses först efter den.
+1. **Katalog och importmotor som kommandoradsverktyg:** tillståndsmaskin, verifiering, återupptagning, virtuella kort och krasch-tester (kriterium 1–5). Inget gränssnitt i det här steget.
+2. **Förhandsvisningar och schemaläggare:** T, L1 och L2, cache och prioriteter.
+3. **Granskningsgränssnitt:** rutnät, storbild, lupp, tangentbord, betyg och filter. Prestandamätningar körs i CI.
+4. **Metadata:** visning, sökning, XMP-skrivning, konflikthantering, klockkorrigering.
+5. **Namnbyte** med journal och ångra.
+6. **Export och paketering** för alla tre OS. **→ v1**
+7. Video med kodekmatris och proxyfiler.
+8. Publicering: först Instagram, sedan Threads och Facebook, plus manuell väg. **→ v2**
+9. Skärpebedömning och molntjänsters API:er. **→ v3**
+
+### Första utvecklingssteget: spik R1 + R2
+En minimal Tauri-app, `spike-viewer`, som:
+1. öppnar en mapp med RAW-filer från dina kameror,
+2. läser ut inbäddade JPEG med LibRaw (vcpkg, tunn `bindgen`-FFI) i en Rust-trådpool,
+3. levererar dem till WebView via ett eget protokoll, `fotourval://preview/{id}`,
+4. bläddrar med `←/→` och förladdar ±3 bilder,
+5. visar ett mätlager med tid från tangent till bild (p50/p95), bildens storlek och utläsningstid per fil, och exporterar till JSON.
+
+Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. Resultatet avgör om stacken låses eller om vi går över till reservplanen Electron eller Qt.
+
+### Spikresultat 2026-11-22 (Windows, 60 Hz, 245 RAW, `spike-windows-1795306870.json`)
+- **R2, utläsning:** godkänd för alla kameror. LibRaw tar 1,4–3,1 ms p95, medan läsningen av filen tar 11–39 ms. Det är disken som sätter gränsen.
+- **R2, storlek:** godkänd för Canon 6D CR2 (5472×3648, 98 %) och iPhone-DNG (100 %). **Ej godkänd** för Fuji X100S RAF (1920×1280, 39 %), Canon 1Ds Mark II CR2 (1536×1024, 30 %) och DNG-filer som Lightroom skapat, till exempel sammanslagningar på 60–285 MB (1024×683). För dem är RAW-avkodning (L2) nödvändig för 100 %-vyn, och den vägen är inte mätt än.
+- **L2, RAW-avkodning** (`reports/decode-*.txt`, Ryzen 5 PRO 6650U, 6 kärnor, filen redan i minnet). Tid från öppning till RGB per bild:
+
+  | Grupp | AHD | AHD + OpenMP | Linjär + OpenMP |
+  |---|---|---|---|
+  | Canon 6D CR2, 20 MP | 4,4 s | 2,4 s | 1,8 s |
+  | Canon 1Ds II CR2, 17 MP | 3,7 s | 2,1 s | 1,6 s |
+  | Fuji X100S RAF, 16 MP (X-Trans) | 13,3 s | 5,8 s | 0,8 s |
+  | iPhone DNG, 12 MP | 3,0 s | 1,6 s | 1,2 s |
+
+  Uppackningen av CR2 tar ensam 0,6–0,85 s, på en tråd. I bakgrunden med 11 trådar hinns 0,52 bilder/s med AHD. **Målet ≤ 1,5 s för 45 MP nås inte** med LibRaw på CPU. Uppskattningsvis 5 s med AHD och 4 s med linjär på den här datorn. Bygg alltid LibRaw med `openmp` och `dng-lossy`. Utan `dng-lossy` avvisas DNG-filer från Lightroom Mobile.
+  Följder att pröva härnäst: (1) avkoda bara det inzoomade området med LibRaws `cropbox`, (2) skapa L2 i förväg i bakgrunden, men bara för kameror med liten inbäddad bild och med de närmaste bilderna först, (3) jämföra med rawler eller en egen demosaicing på GPU. Målet i 7.1 behöver formuleras om när (1) är mätt.
+- **L2 med cropbox** (`reports/decode-cropbox.txt`, AHD + OpenMP, centrerat område):
+
+  | Grupp | Full bild | 1920×1200 | 960×600 | 1920×1200, redan uppackad |
+  |---|---|---|---|---|
+  | Canon 6D CR2 | 2,4 s | 1,0 s | 0,9 s | **0,35 s** |
+  | Canon 1Ds II CR2 | 2,1 s | 0,9 s | 0,8 s | **0,36 s** |
+  | iPhone DNG | 1,6 s | 0,76 s | 0,59 s | **0,36 s** |
+  | Fuji X100S RAF | 5,8 s | 1,5 s | 0,59 s | **1,3 s** |
+
+  Med cropbox tar avkodningen av ett område bara 26–53 % av tiden för hela bilden. Öppning och uppackning (0,4–0,95 s, på en tråd) är kvar som golv. Samma handtag kan avkoda nya områden utan att packa upp igen, vilket mättes med två olika områden ur ett handtag.
+  **Följd för arkitekturen:** schemaläggaren packar upp den aktuella bilden och de närmaste bilderna i förväg (P1), men bara för kameror med liten inbäddad bild. Den uppackade rådatan behåller den i RAM: cirka 2 byte per pixel, alltså cirka 40 MB för 20 MP och cirka 90 MB för 45 MP. Vid zoom avkodas bara det synliga området, och vid panorering avkodas nya områden ur samma handtag. Nytt mål i 7.1 att verifiera: **zoom till RAW-avkodad 100 % ≤ 0,5 s för Bayer-sensorer, ≤ 1,5 s för X-Trans, med inbäddad bild som visas direkt.** Det som är kvar: X-Trans med färre pass, plus tiden för att koda om till visningsformat och skicka till WebView.
+- **R1, bildbyte i WebView2** (`spike-windows-1795308760.json`, manuell bläddring, 690 byten, 245 bilder, 60 Hz, ingen import igång). Webbläsarens Event Timing mäter från tangent till nästa ritade bildruta:
+  - **78 % av bytena hinns inom en bildruta (< 16 ms).** p50 ≤ 16 ms, p90 48 ms, **p95 48 ms**, p99 80 ms. 4,1 % tar mer än 50 ms.
+  - Målet *≤ 50 ms p95 utan import* nås därmed precis på Windows. JS-hanteraren tar högst 1,5 ms, så det är inte vår kod som tar tid.
+  - **Verifierat med skriptade tangenttryck** (`bench/keys.ps1`, SendKeys, 240 byten framåt, varje bild ny, körningarna växelvis full/skärm/full/skärm):
+
+    | Läge | p50 | p90 | p95 | p99 | max | > 50 ms |
+    |---|---|---|---|---|---|---|
+    | full (hela inbäddade JPEG:en i `<img>`) | 48–56 | 72 | **72–80** | 88 | 120 ms | 39–58 % |
+    | skärm (nedskalad till fönstret i förväg, canvas) | 16 | 32 | **32** | 48–64 | 72 ms | 0,8–1,7 % |
+
+    Den manuella mätningen ovan (p95 48 ms) var för optimistisk. Där bläddrade du fram och tillbaka och fick därmed bilder som grafikkortet redan hade fått. När varje bild är ny klarar **läget full inte målet**, medan **läget skärm klarar det med marginal**. Följd: L1 delas upp i **L1s** (skärmstorlek, används i helbildsvyn) och **L1f** (full upplösning, bara vid zoom). I spiken skalar webbläsaren ner bilden. I produkten görs det i kärnan (libjpeg-turbo med DCT-skalning) och cachas på disk, så att kall cache också går fort.
+  - **Under pågående import** (`--import-load`, skärmläge, körningarna växelvis utan/med import). Två trådar läser var sin halva av mappen, skriver, synkar till disk, läser tillbaka, jämför kontrollsumma och raderar kopian. Det sker på samma NVMe som bilderna och i samma process som gränssnittet:
+
+    | | p50 | p90 | p95 | p99 | max | > 50 ms | Import |
+    |---|---|---|---|---|---|---|---|
+    | utan import | 16 | 32 | **32** | 40–48 | 48 ms | 0 % | – |
+    | med import | 16 | 48 | **56–64** | 80–88 | 104–432 ms | 6,6–9,5 % | 139–140 MB/s, 0 fel |
+
+    Målet *≤ 100 ms p95 under import* nås. Det finns dock en enstaka topp på 432 ms som måste förklaras innan v1 och som ska få ett eget acceptanskriterium, till exempel *max ≤ 250 ms*. Begränsningar: källan är en NVMe och inte ett kort, testfilerna låg delvis i OS-cachen, och tillbakaläsningen gick via OS-cachen. Testet behöver göras om med riktiga kortläsare och med tillbakaläsning förbi cachen.
+  - Bilder som inte var förladdade: bara 1 mätning per körning (128–333 ms). Event Timing fångar inte de bytena, eftersom bilden ritas efter nästa bildruta. De behöver en egen mätning med avstängd förladdning.
+  - Dubbel rAF ger fel värden i WebView2 (p50 5 ms) och används inte för R1.
+  - **Inte testat:** bildbyte medan en import pågår, samt macOS (WKWebView) och Linux (WebKitGTK).
+
+**Projektets placering:** källkoden bör ligga utanför OneDrive, till exempel i `C:\dev\fotourval`. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk. Den här specifikationen kan ligga kvar här eller flyttas in i repot.
+
+---
+
+## 11. Öppna frågor som påverkar prioriteringen
+
+1. **Licens (A1):** Ska appen kunna distribueras med stängd källkod, eller räcker privat bruk eller öppen källkod? Det avgör ExifTool eller Exiv2 och vilken FFmpeg-build som används.
+2. **Kameror (A2):** Vilka kamerahus och vilka RAW-format använder du? Det avgör testmaterialet till spik R2.
+3. **Nästa program (A3):** Vilket program öppnar urvalet efteråt? Det avgör XMP-konventionerna.

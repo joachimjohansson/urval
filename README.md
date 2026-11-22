@@ -1,6 +1,6 @@
 ﻿# spike-viewer – Fotourval spik R1/R2
 
-Minimal Tauri 2-app som mäter två antaganden ur SPEC.md innan stacken låses:
+Minimal Tauri 2-app som mäter två antaganden ur [docs/SPEC.md](docs/SPEC.md) innan stacken låses:
 
 - **R1** – hur snabbt WebView byter mellan stora förhandsvisningar.
 - **R2** – hur stora kamerans inbäddade JPEG är och hur snabbt LibRaw läser ut dem.
