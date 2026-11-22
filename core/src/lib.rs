@@ -7,6 +7,7 @@ pub mod exiftool;
 pub mod export;
 pub mod fields;
 pub mod import;
+pub mod live;
 pub mod meta;
 pub mod preview;
 pub mod profile;

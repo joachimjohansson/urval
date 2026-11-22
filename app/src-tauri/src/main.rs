@@ -5,7 +5,7 @@
 use fotourval_core::exiftool::ExifTool;
 use fotourval_core::preview::{Item, Level, Previews};
 use fotourval_core::rusqlite::Connection;
-use fotourval_core::{cache, db, dest, export, fields, preview, profile, query, queue, rename, sched, xmp};
+use fotourval_core::{cache, db, dest, export, fields, live, preview, profile, query, queue, rename, sched, xmp};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -37,6 +37,9 @@ struct AppState {
     meta_et: Mutex<Option<ExifTool>>,
     /// Senaste fel från uppladdningskön som inte gäller en enskild fil.
     queue_error: Arc<Mutex<Option<String>>>,
+    /// Pågående mottagning från kameran, om någon.
+    live: Mutex<Option<live::Live>>,
+    live_status: Arc<Mutex<LiveStatus>>,
 }
 
 #[derive(Serialize)]
@@ -234,6 +237,102 @@ fn remove_destination(name: String) -> Result<(), String> {
     dest::remove(&name)
 }
 
+// ---------- live-flöde ----------
+
+#[derive(Serialize, Clone, Default)]
+struct LiveStatus {
+    running: bool,
+    port: u16,
+    received: usize,
+    imported: usize,
+    forwarded: usize,
+    /// Bilder som uppfyller vidaresändningsregeln men saknar uppgifter som profilen kräver.
+    waiting: usize,
+    last: String,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct LiveSettings {
+    config: live::Config,
+    has_password: bool,
+    ips: Vec<String>,
+    passive: String,
+}
+
+#[tauri::command]
+fn live_settings(st: State<AppState>) -> Result<LiveSettings, String> {
+    let g = st.job.lock().unwrap();
+    let job = g.as_ref().ok_or("inget jobb öppet")?;
+    Ok(LiveSettings { config: live::load_config(&job.dir), has_password: live::password()?.is_some(), ips: live::local_ips(), passive: format!("{}–{}", live::PASSIVE_PORTS.start(), live::PASSIVE_PORTS.end()) })
+}
+
+/// `password`: None = behåll det sparade.
+#[tauri::command]
+fn save_live_settings(config: live::Config, password: Option<String>, st: State<AppState>) -> Result<(), String> {
+    let g = st.job.lock().unwrap();
+    let job = g.as_ref().ok_or("inget jobb öppet")?;
+    live::save_config(&job.dir, &config)?;
+    match password.filter(|p| !p.is_empty()) {
+        Some(p) => live::set_password(&p),
+        None => Ok(()),
+    }
+}
+
+#[tauri::command]
+fn live_start(st: State<AppState>, app: tauri::AppHandle) -> Result<LiveStatus, String> {
+    use tauri::Emitter;
+    let dir = st.job.lock().unwrap().as_ref().ok_or("inget jobb öppet")?.dir.clone();
+    let cfg = live::load_config(&dir);
+    let pw = live::password()?.ok_or("ange ett lösenord för kameran först")?;
+    *st.live.lock().unwrap() = None; // en tidigare mottagning stoppas innan porten tas igen
+    let status = st.live_status.clone();
+    let handle = app.clone();
+    let l = live::start(&dir, &cfg, &pw, Arc::new(move |e| {
+        let st = handle.state::<AppState>();
+        {
+            let mut s = status.lock().unwrap();
+            match &e {
+                live::Event::Received { name, .. } => {
+                    s.received += 1;
+                    s.last = name.clone();
+                }
+                live::Event::Incomplete { name } => s.last = format!("{name} (ofullständig, väntar på ny sändning)"),
+                live::Event::Imported { ids, .. } => s.imported += ids.len(),
+                live::Event::Forwarded { queued, waiting } => {
+                    s.forwarded += queued;
+                    s.waiting = *waiting;
+                }
+                live::Event::Error { message } => s.error = Some(message.clone()),
+            }
+        }
+        if let live::Event::Imported { .. } = e {
+            // Förhandsvisningarna hämtas via jobbets lista över filer, så den måste känna till de nya bilderna.
+            if let Some(job) = st.job.lock().unwrap().as_mut() {
+                if let Ok(items) = query::items(&job.conn, &job.dir) {
+                    job.items = items.into_iter().map(|i| (i.id, i)).collect();
+                }
+            }
+            let _ = handle.emit("live-imported", ());
+        }
+    }))?;
+    let mut s = st.live_status.lock().unwrap();
+    *s = LiveStatus { running: true, port: l.port, ..Default::default() };
+    *st.live.lock().unwrap() = Some(l);
+    Ok(s.clone())
+}
+
+#[tauri::command]
+fn live_stop(st: State<AppState>) {
+    *st.live.lock().unwrap() = None;
+    st.live_status.lock().unwrap().running = false;
+}
+
+#[tauri::command]
+fn live_status(st: State<AppState>) -> LiveStatus {
+    st.live_status.lock().unwrap().clone()
+}
+
 #[tauri::command]
 fn open_job(dir: String, st: State<AppState>, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
     let dir = PathBuf::from(dir.trim());
@@ -247,6 +346,9 @@ fn open_job(dir: String, st: State<AppState>, app: tauri::AppHandle) -> Result<V
     let conn = db::open(&dir).map_err(|e| e.to_string())?;
     let items = query::items(&conn, &dir).map_err(|e| e.to_string())?.into_iter().map(|i| (i.id, i)).collect();
     let photos = dtos(&conn)?;
+    // Ett annat jobb: mottagningen till det förra stoppas.
+    *st.live.lock().unwrap() = None;
+    *st.live_status.lock().unwrap() = LiveStatus::default();
     let gen = st.generation.fetch_add(1, Ordering::SeqCst) + 1;
     *st.xmp.lock().unwrap() = XmpStatus::default();
     start_xmp_sync(dir.clone(), gen, st.generation.clone(), st.xmp.clone());
@@ -604,7 +706,7 @@ fn main() {
             }
             Ok(())
         })
-        .manage(AppState { job: Mutex::new(None), previews, generation: Arc::default(), xmp: Arc::default(), meta_et: Mutex::new(None), queue_error: Arc::default() })
+        .manage(AppState { job: Mutex::new(None), previews, generation: Arc::default(), xmp: Arc::default(), meta_et: Mutex::new(None), queue_error: Arc::default(), live: Mutex::new(None), live_status: Arc::default() })
         .register_asynchronous_uri_scheme_protocol("fu", |ctx, req, responder| {
             let app = ctx.app_handle().clone();
             let st = app.state::<AppState>();
@@ -625,7 +727,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
-            save_destination, remove_destination, video_src, matrix_files, focus,
+            save_destination, remove_destination, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit
         ])
         .run(tauri::generate_context!())

@@ -59,9 +59,13 @@ legend { color: var(--muted); padding: 0 4px; }
 .problems:empty { display: none; }
 .problems li.warn { color: var(--yellow); }
 button.end { align-self: end; }
+button.link.live { color: var(--green); }
+#live-open[aria-pressed="true"] { border-color: var(--green); color: var(--green); }
+#live h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 12px 0 4px; }
 label.check { display: flex; flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
 .grid2 > label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
+.grid2 > label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
 .checks { display: flex; flex-direction: column; justify-content: end; gap: 6px; }
 #q-list { max-height: 50vh; overflow: auto; display: grid; grid-template-columns: auto auto auto 1fr; gap: 2px 12px; font-size: 13px; }
 #q-list .h { color: var(--muted); }

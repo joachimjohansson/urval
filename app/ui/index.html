@@ -24,6 +24,7 @@
     <button id="cams-open">Kameror</button>
     <button id="ren-open">Byt namn</button>
     <button id="exp-open">Exportera</button>
+    <button id="live-open" aria-pressed="false" title="Ta emot bilder från kameran med FTP">Live</button>
     <button id="panel-toggle" aria-pressed="false" title="Metadata (I)">Metadata</button>
   </header>
 
@@ -61,8 +62,41 @@
     <span id="current"></span>
     <button id="xmp" class="link" title="XMP-status">XMP</button>
     <button id="queue" class="link" title="Uppladdning: kö och historik">Sändning</button>
+    <button id="live-stat" class="link live" hidden title="Live: ta emot från kameran">Live</button>
     <span id="help">←→ bläddra · Enter storbild · Esc rutnät · Z 100 % · 1–5 betyg · 0 nollställ · 6–9 färg · P välj · X avvisa · U ta bort flagga · I metadata</span>
   </footer>
+
+  <dialog id="live" class="wide">
+    <form method="dialog" id="live-form">
+      <h2>Live från kameran</h2>
+      <p id="live-info"></p>
+      <div class="grid2">
+        <label>Port <input name="port" type="number" min="1" max="65535"></label>
+        <label>Användare i kameran <input name="user" spellcheck="false" autocomplete="off"></label>
+        <label>Lösenord i kameran <input name="password" type="password" autocomplete="new-password"></label>
+        <span></span>
+      </div>
+      <h3>Stämpla på varje mottagen bild (bara tomma fält, mallar går bra)</h3>
+      <div class="grid2" id="live-stamp"></div>
+      <h3>Vidaresänd</h3>
+      <div class="grid2">
+        <label class="check"><input type="checkbox" name="fw_enabled"> Skicka vidare automatiskt</label>
+        <label>Till <select name="fw_dest"></select></label>
+        <label class="check"><input type="checkbox" name="fw_picks"> Bara valda (P)</label>
+        <label>Minst betyg <select name="fw_min_rating"><option value="0">Inget krav</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+        <label class="check"><input type="checkbox" name="fw_caption"> Bara med bildtext</label>
+        <label>Mottagarprofil <select name="fw_profile"></select></label>
+      </div>
+      <p class="muted">Bara bilder som tagits emot live skickas vidare, och var och en bara en gång. En bild som profilen inte godkänner än (t.ex. saknad rubrik) väntar tills uppgifterna är ifyllda.</p>
+      <p id="live-msg" class="problems"></p>
+      <div class="row">
+        <span class="grow"></span>
+        <button value="cancel" id="live-close">Stäng</button>
+        <button type="button" id="live-save">Spara</button>
+        <button type="button" id="live-toggle">Starta</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="ren" class="wide">
     <form method="dialog">

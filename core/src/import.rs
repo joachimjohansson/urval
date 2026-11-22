@@ -95,6 +95,11 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
+/// Filtyper som importen tar med.
+pub fn is_media(p: &Path) -> bool {
+    p.extension().and_then(|x| x.to_str()).is_some_and(|x| MEDIA_EXT.contains(&x.to_ascii_lowercase().as_str()))
+}
+
 fn set_status(c: &Connection, source: i64, status: &str, err: Option<&str>) -> rusqlite::Result<()> {
     c.execute("UPDATE source SET status = ?1, last_error = ?2 WHERE id = ?3", params![status, err, source]).map(|_| ())
 }

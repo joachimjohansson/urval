@@ -7,8 +7,8 @@ Specifikation, mätresultat och byggordning finns i [docs/SPEC.md](docs/SPEC.md)
 ## Innehåll
 | Mapp | Vad | Status |
 |---|---|---|
-| [`core/`](core) | Kärnan i Rust: katalog (SQLite), verifierad import från flera kort, metadata och XMP, förhandsvisningar, namnbyte, export, video, nyhetsfält, mottagarprofiler och uppladdning (FTP, FTPS, SFTP, SCP). Kommandot `fu`. | Steg 1–9 |
-| [`app/`](app) | Granskningsappen (Tauri 2): rutnät, storbild, 100 %, märkning, metadata och nyhetsfält, namnbyte, export och sändning med mottagarprofil, och video. | Steg 3–9 |
+| [`core/`](core) | Kärnan i Rust: katalog (SQLite), verifierad import från flera kort, metadata och XMP, förhandsvisningar, namnbyte, export, video, nyhetsfält, mottagarprofiler, uppladdning (FTP, FTPS, SFTP, SCP) och live-mottagning från kameran. Kommandot `fu`. | Steg 1–10 |
+| [`app/`](app) | Granskningsappen (Tauri 2): rutnät, storbild, 100 %, märkning, metadata och nyhetsfält, namnbyte, export och sändning med mottagarprofil, live från kameran och video. | Steg 3–10 |
 | [`spike/`](spike) | Teknikspiken som mätte R1–R4 innan stacken låstes. Den sparas som referens och för mätningarna. | Klar |
 
 ## Bygga (Windows)

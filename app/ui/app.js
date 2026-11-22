@@ -27,6 +27,10 @@ function toast(msg) {
   clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.hidden = true), 4000);
 }
 
+// Fel som annars bara skulle synas i konsolen (t.ex. i en async-knapp) visas för användaren.
+window.addEventListener('error', (e) => toast(`Fel i gränssnittet: ${e.message} (rad ${e.lineno})`));
+window.addEventListener('unhandledrejection', (e) => toast(`Fel i gränssnittet: ${e.reason?.message ?? e.reason}`));
+
 function status() {
   const p = view[cur];
   $('count').textContent = all.length ? `${view.length} av ${all.length} bilder${sel.size > 1 ? ` · ${sel.size} markerade` : ''}` : 'Inget jobb öppet';
@@ -856,6 +860,106 @@ $('dst-remove').onclick = async () => {
   await dstOpen('');
 };
 
+// ---------- live från kameran (steg 10) ----------
+const STAMP_FIELDS = [['creator', 'Fotograf'], ['rights', 'Upphovsrätt'], ['credit', 'Credit'], ['city', 'Stad'], ['country', 'Land'], ['caption', 'Bildtext']];
+let liveRunning = false;
+{
+  const box = $('live-stamp');
+  for (const [k, label] of STAMP_FIELDS) {
+    const l = el('label', '', `${label} `);
+    const i = el('input');
+    Object.assign(i, { name: `stamp_${k}`, spellcheck: false });
+    l.append(i);
+    box.append(l);
+  }
+}
+
+function liveConfig() {
+  const f = $('live-form').elements;
+  const stamp = {};
+  for (const [k] of STAMP_FIELDS) if (f[`stamp_${k}`].value.trim()) stamp[k] = f[`stamp_${k}`].value.trim();
+  return {
+    port: parseInt(f.port.value || '2121', 10) || 2121,
+    user: f.user.value.trim() || 'kamera',
+    stamp,
+    forward: {
+      enabled: f.fw_enabled.checked, dest: f.fw_dest.value, profile: f.fw_profile.value, picks: f.fw_picks.checked,
+      min_rating: +f.fw_min_rating.value, require_caption: f.fw_caption.checked, max_edge: 0, quality: 90,
+    },
+  };
+}
+
+function liveShowStatus(s) {
+  liveRunning = s.running;
+  $('live-toggle').textContent = s.running ? 'Stoppa' : 'Starta';
+  $('live-open').setAttribute('aria-pressed', String(s.running));
+  const b = $('live-stat');
+  b.hidden = !s.running && !s.error;
+  b.className = `link${s.error ? ' err' : ' live'}`;
+  b.textContent = s.running ? `Live: ${s.imported} mottagna${s.forwarded ? ` · ${s.forwarded} vidaresända` : ''}${s.waiting ? ` · ${s.waiting} väntar på uppgifter` : ''}` : 'Live: fel';
+  b.title = s.error ?? (s.last ? `Senast: ${s.last}` : '');
+}
+
+async function liveOpen() {
+  if (!all.length) return toast('Öppna ett jobb först');
+  let s, ds, ps;
+  try { [s, ds, ps] = await Promise.all([invoke('live_settings'), invoke('destinations'), invoke('profiles')]); } catch (e) { toast(String(e)); return; }
+  const f = $('live-form').elements, c = s.config;
+  f.port.value = c.port;
+  f.user.value = c.user;
+  f.password.value = '';
+  f.password.placeholder = s.has_password ? 'sparat – lämna tomt för att behålla' : 'krävs';
+  for (const [k] of STAMP_FIELDS) f[`stamp_${k}`].value = c.stamp[k] ?? '';
+  f.fw_dest.replaceChildren(...ds.map((d) => new Option(d.name, d.name)));
+  f.fw_dest.value = c.forward.dest;
+  f.fw_profile.replaceChildren(new Option('Mottagarens standard', ''), ...ps.map((p) => new Option(p.name, p.name)));
+  f.fw_profile.value = c.forward.profile;
+  f.fw_enabled.checked = c.forward.enabled && ds.length > 0;
+  f.fw_enabled.disabled = ds.length === 0;
+  f.fw_picks.checked = c.forward.picks;
+  f.fw_min_rating.value = String(c.forward.min_rating);
+  f.fw_caption.checked = c.forward.require_caption;
+  $('live-info').textContent = `Ställ in kamerans FTP-överföring på server ${s.ips.join(' eller ') || '(ingen nätverksadress hittades)'}, port ${c.port}, passivt läge, användare ${c.user}. Passiva portar ${s.passive}. Windows kan fråga om brandväggen första gången.${ds.length ? '' : ' Lägg till en mottagare under Exportera → Mottagare för att kunna skicka vidare.'}`;
+  $('live-msg').textContent = '';
+  try { liveShowStatus(await invoke('live_status')); } catch { /* visas vid nästa uppdatering */ }
+  $('live').showModal();
+}
+
+async function liveSave() {
+  const f = $('live-form').elements;
+  await invoke('save_live_settings', { config: liveConfig(), password: f.password.value || null });
+  f.password.value = '';
+}
+
+$('live-open').onclick = (e) => { e.currentTarget.blur(); liveOpen(); };
+$('live-stat').onclick = (e) => { e.currentTarget.blur(); liveOpen(); };
+$('live-save').onclick = async () => {
+  try { await liveSave(); $('live-msg').textContent = ''; } catch (e) { $('live-msg').textContent = String(e); }
+};
+$('live-toggle').onclick = async () => {
+  try {
+    if (liveRunning) {
+      await invoke('live_stop');
+    } else {
+      await liveSave();
+      liveShowStatus(await invoke('live_start'));
+    }
+    liveShowStatus(await invoke('live_status'));
+    $('live-msg').textContent = '';
+  } catch (e) { $('live-msg').textContent = String(e); }
+};
+
+setInterval(async () => {
+  if (!all.length) return;
+  try { liveShowStatus(await invoke('live_status')); } catch { /* inget jobb */ }
+}, 2000);
+
+// Nya bilder från kameran: läs om listan; markören står kvar på samma bild.
+window.__TAURI__.event.listen('live-imported', async () => {
+  try { all = await invoke('photos'); } catch { return; }
+  applyFilter();
+});
+
 // ---------- mätning (R1) ----------
 // Event Timing: webbläsarens egen tid från riktig tangent till nästa ritade bildruta (≥ 16 ms registreras).
 const timings = [];
@@ -885,4 +989,13 @@ async function saveReport() {
   if (!d) return;
   await openJob(d);
   if (args.includes('--loupe') && view.length) setMode('loupe');
+  // För skärmbildstester (bench/shot.ps1 -Click): `--click id,wait:2000,id` trycker på knappar i appen själv,
+  // så att inga riktiga mus- eller tangenttryck behövs.
+  const c = args.indexOf('--click');
+  if (c >= 0 && args[c + 1]) {
+    for (const step of args[c + 1].split(',')) {
+      await new Promise((r) => setTimeout(r, step.startsWith('wait:') ? +step.slice(5) : 1200));
+      if (!step.startsWith('wait:')) $(step)?.click();
+    }
+  }
 })();

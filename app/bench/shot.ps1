@@ -4,7 +4,10 @@ param(
     [Parameter(Mandatory)] [string] $Job,
     [Parameter(Mandatory)] [string] $Out,
     # Varje steg: "namn=tangenter" (SendKeys-syntax), t.ex. "storbild={ENTER}"
-    [string[]] $Steps = @('rutnat=', 'storbild={ENTER}', 'zoom=z', 'markerad=z3{6}p', 'rutnat-marker={ESC}')
+    [string[]] $Steps = @('rutnat=', 'storbild={ENTER}', 'zoom=z', 'markerad=z3{6}p', 'rutnat-marker={ESC}'),
+    # Knappar som appen själv trycker på efter start (`--click`), t.ex. "live-open,wait:2000,live-toggle".
+    # Kräver ingen riktig inmatning; kombinera med steg som bara väntar ("namn=!Start-Sleep 3").
+    [string] $Click = ''
 )
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
@@ -13,6 +16,7 @@ public static class Win {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
 }
@@ -20,7 +24,8 @@ public static class Win {
 [Win]::SetProcessDPIAware() | Out-Null
 New-Item -ItemType Directory -Force $Out | Out-Null
 $exe = Join-Path (Split-Path $PSScriptRoot) 'src-tauri\target\release\fotourval.exe'
-$p = Start-Process $exe -ArgumentList "`"$Job`"" -PassThru
+$argv = @("`"$Job`"") + $(if ($Click) { @('--click', $Click) } else { @() })
+$p = Start-Process $exe -ArgumentList $argv -PassThru
 for ($i = 0; $i -lt 50 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 200; $p.Refresh() }
 Start-Sleep -Seconds 3
 $h = $p.MainWindowHandle
@@ -30,7 +35,11 @@ foreach ($s in $Steps) {
     Start-Sleep -Milliseconds 300
     # "namn=!kommando" kör ett PowerShell-kommando i stället för tangenter (t.ex. vänta eller ändra en fil utifrån).
     if ($keys -and $keys.StartsWith('!')) { Invoke-Expression $keys.Substring(1) }
-    elseif ($keys) { [System.Windows.Forms.SendKeys]::SendWait($keys) }
+    elseif ($keys) {
+        # Tangenter går till det fönster som har fokus; skicka dem bara om det verkligen är appen.
+        if ([Win]::GetForegroundWindow() -ne $h) { Write-Warning "appen har inte fokus; tangenterna för steget $name skickas inte"; continue }
+        [System.Windows.Forms.SendKeys]::SendWait($keys)
+    }
     Start-Sleep -Milliseconds 1500
     $r = New-Object Win+RECT
     [Win]::GetWindowRect($h, [ref]$r) | Out-Null

@@ -420,7 +420,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 
 8. **Nyhetsmetadata och mottagarprofiler** (6.1): IPTC-fälten i katalogen, bildtextmallar och stationär mall, profiler med kontroll före sändning, förinställningar för Getty och nyhetsbyrå (AP-stil), omsändning med rättad bildtext. *Klart, se status steg 8.*
 9. **Uppladdning med FTP, FTPS, SFTP och SCP** (6.2): spik för biblioteken, kö i katalogen, nyckelring, verifiering, återupptagning, ingen dubbelsändning och historik. Tester mot lokala FTP- och SFTP-servrar. *Klart, se status steg 9.*
-10. **Live-flöde** (6.3): inbyggd FTP-mottagare för kameran och automatisk vidaresändning av valda bilder. Provas mot riktiga kameror.
+10. **Live-flöde** (6.3): inbyggd FTP-mottagare för kameran och automatisk vidaresändning av valda bilder. Provas mot riktiga kameror. *Byggt, se status steg 10; inte provat mot riktiga kameror än.*
 11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2**
 12. Galleri- och kundplattformar och överföringstjänster efter verifiering (6.5). Skärpebedömning (9). **→ v3**
 
@@ -754,6 +754,48 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Uppladdningen går utanför schemaläggaren. Läsningen av filer från utkorgen konkurrerar inte med förhandsvisningarna eftersom utkorgen normalt ligger på en annan disk, men det är inte mätt.
   - Inte provat mot en riktig byråserver eller över ett långsamt nät.
   - Statusen per bild syns i dialogen men inte som märke i rutnätet.
+
+### Status steg 10 – live-flöde från kameran (2026-11-22, `core/` och `app/`)
+- **Mottagaren (`live.rs`):**
+  - En FTP-server (libunftp) på alla nätverkskort, standardport 2121 och passiva portar 50100–50199.
+  - Användare och lösenord krävs. Lösenordet ligger i nyckelringen och är gemensamt för alla jobb.
+  - Inställningarna (port, användare, stämpel, vidaresändning) ligger per jobb i `.fotourval/live/live.json`.
+- **Från kameran in i jobbet:**
+  - Kameran laddar upp till `.fotourval/live/inkommande`.
+  - Först när servern rapporterar att en överföring är klar (STOR eller ett namnbyte från ett tillfälligt namn) flyttas filen till `klar`. En JPEG flyttas bara om den slutar med EOI.
+  - Därifrån tas filerna in med samma verifierade import som från ett minneskort (kontrollsumma, katalog, tidsordning, dubbletter). Det som tagits in tas sedan bort ur `klar`.
+  - En avbruten överföring blir aldrig en bild i jobbet. Kameran skickar om filen, och samma bild två gånger blir en dubblett.
+- **Stämpel:** valda fält, som fotograf, upphovsrätt, credit, stad, land och bildtext, fylls i på varje mottagen bild om de är tomma. Mallar går bra, t.ex. `{datum:YYYY}`.
+- **Vidaresändning:**
+  - Bilder som tagits emot live och uppfyller regeln köas till en mottagare i kön från steg 9. Regeln kan vara bara valda, ett minsta betyg och att bildtext krävs.
+  - Bilder som mottagarprofilen inte godkänner än väntar tills uppgifterna är ifyllda.
+  - Varje bild skickas bara en gång.
+  - Bara live-mottagna bilder räknas, så att jobbets äldre val inte skickas när regeln slås på.
+- **CLI:** `fu live <jobb> [--port] [--user] [--stamp fält=mall]… [--forward <mottagare> …] [--save]`, som även skickar kön. `fu live <jobb> --password` sparar lösenordet.
+- **Testat** (`tests/live.rs`, 3 tester, plus enhetstest för EOI-kontrollen), med en FTP-klient som spelar kamera:
+  - STOR och uppladdning under tillfälligt namn som sedan döps om
+  - en avbruten JPEG tas inte in, och den hela omsändningen gör det
+  - samma bild igen blir en dubblett
+  - stämpeln med mall
+  - fel lösenord och fel användare nekas
+  - vidaresändning bara av vald bild med bildtext, till en riktig FTP-server
+  - Core har nu **68 gröna tester**.
+- **Appen:**
+  - Knappen *Live* öppnar en dialog med serverns adress för kameran, port, användare, lösenord, stämpel och regel för vidaresändning, samt *Starta* och *Stoppa*.
+  - Statusraden visar *Live: n mottagna · n vidaresända · n väntar på uppgifter*.
+  - Nya bilder dyker upp i rutnätet med förhandsvisning medan man arbetar, och markören står kvar.
+  - Mottagningen stoppas när ett annat jobb öppnas.
+  - Kontrollerat med skärmbilder: Python `ftplib` spelade kamera, och bilderna syntes i rutnätet inom några sekunder.
+- **Rättat under kontrollen:**
+  - Kryssrutorna i dialogen låg i kolumn.
+  - Fel i knappar som körs asynkront syntes ingenstans. Nu visas de som en notis.
+- **Testverktyg:** `bench/shot.ps1 -Click id,wait:ms,id` låter appen själv trycka på knappar. Skriptet skickar inte längre tangenter om appen saknar fokus, eftersom de då hamnar i fel fönster; det hände under kontrollen, men utan skada.
+- **Luckor:**
+  - Inte provat mot riktiga kameror (Canon, Nikon, Sony). Kamerornas FTP-inställningar, tillfälliga namn och omsändningar är antaganden från deras dokumenterade beteende.
+  - Bara FTP, inte FTPS. Kameror som kräver FTPS eller SFTP stöds inte än.
+  - Ofullständiga RAW-filer kan inte upptäckas som JPEG kan; där litar mottagaren på att servern rapporterar en klar överföring.
+  - Windows brandvägg frågar första gången, och det har inte provats från en annan enhet i nätet.
+  - Två filer med olika namn men samma innehåll blir två bilder, precis som vid kortimport.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

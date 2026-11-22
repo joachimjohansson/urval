@@ -36,6 +36,10 @@ const USAGE: &str = "Användning:
   fu send <jobbmapp> <mottagare> [urval som för export] [--profile <namn>] [--correct <text>] [--resend]
             förbered och skicka; väntar på nya försök i upp till två minuter
   fu queue <jobbmapp> [--run] [--retry]      kön och historiken; --run skickar det som är dags, --retry köar om fel
+  fu live <jobbmapp> [--port <n>] [--user <namn>] [--stamp <fält>=<mall>]... [--forward <mottagare>
+            [--min-rating <n>] [--all] [--no-caption] [--profile <namn>]] [--save]
+            ta emot bilder från kameran med FTP tills Ctrl+C; lösenordet: fu live --password (läser stdin).
+            Utan flaggor används jobbets sparade inställningar; --save sparar de angivna.
   fu video <jobbmapp> <filnamn> [--proxy]   klippets längd, kodek och upplösning; --proxy skapar uppspelningskopia";
 
 fn video_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
@@ -210,6 +214,50 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
         _ => return Err(USAGE.into()),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn live_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
+    use fotourval_core::{dest, live, queue};
+    let mut cfg = live::load_config(job);
+    if let Some(p) = value(args, "--port") {
+        cfg.port = p.parse().map_err(|_| "--port måste vara ett tal")?;
+    }
+    if let Some(u) = value(args, "--user") {
+        cfg.user = u;
+    }
+    for (i, a) in args.iter().enumerate() {
+        if a == "--stamp" {
+            let (k, v) = args.get(i + 1).and_then(|s| s.split_once('=')).ok_or("--stamp <fält>=<mall>")?;
+            cfg.stamp.insert(k.to_string(), v.to_string());
+        }
+    }
+    if let Some(d) = value(args, "--forward") {
+        cfg.forward = live::Forward { enabled: true, dest: d, picks: !flag(args, "--all"), require_caption: !flag(args, "--no-caption"), min_rating: num(args, "--min-rating", 0)?, profile: value(args, "--profile").unwrap_or_default(), ..cfg.forward };
+    }
+    if flag(args, "--save") {
+        live::save_config(job, &cfg)?;
+    }
+    let pw = live::password()?.ok_or("inget lösenord för kameran; sätt det med: fu live <jobbmapp> --password (läser från stdin)")?;
+    let l = live::start(job, &cfg, &pw, std::sync::Arc::new(|e| match e {
+        live::Event::Received { name, bytes } => println!("tog emot {name} ({:.1} MB)", bytes as f64 / 1e6),
+        live::Event::Incomplete { name } => println!("ofullständig: {name} (väntar på att kameran skickar om den)"),
+        live::Event::Imported { names, .. } => println!("i jobbet: {}", names.join(", ")),
+        live::Event::Forwarded { queued, waiting } => println!("vidaresänd: {queued} köade{}", if waiting > 0 { format!(", {waiting} väntar på uppgifter som profilen kräver") } else { String::new() }),
+        live::Event::Error { message } => println!("FEL: {message}"),
+    }))?;
+    println!("Tar emot på port {} som användare \"{}\". Ange i kameran en av: {}", l.port, cfg.user, live::local_ips().join(", "));
+    println!("Passiva portar {}–{}. Windows kan fråga om brandväggen första gången. Ctrl+C avslutar.", live::PASSIVE_PORTS.start(), live::PASSIVE_PORTS.end());
+    if cfg.forward.enabled {
+        println!("Vidaresänder till {} ({}{}{})", cfg.forward.dest, if cfg.forward.picks { "valda" } else { "alla" }, if cfg.forward.min_rating > 0 { format!(", minst {} stjärnor", cfg.forward.min_rating) } else { String::new() }, if cfg.forward.require_caption { ", med bildtext" } else { "" });
+    }
+    loop {
+        // Kön skickas här, eftersom fu live körs utan appen.
+        let rep = queue::run(job, &|d: &dest::Destination| dest::secret(&d.name))?;
+        if rep.sent > 0 || !rep.errors.is_empty() {
+            println!("skickade {}{}", rep.sent, rep.errors.first().map(|e| format!(", fel: {e}")).unwrap_or_default());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
 }
 
 fn export_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
@@ -473,6 +521,18 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "export" => export_cmd(&job, args),
         "send" => send_cmd(&job, args),
         "queue" => queue_cmd(&job, args),
+        "live" if flag(args, "--password") => {
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).map_err(|e| e.to_string())?;
+            let pw = line.trim_start_matches('\u{feff}').trim_end_matches(['\r', '\n']);
+            if pw.is_empty() {
+                return Err("tomt lösenord".into());
+            }
+            fotourval_core::live::set_password(pw)?;
+            println!("kamerans lösenord sparat i nyckelringen");
+            Ok(ExitCode::SUCCESS)
+        }
+        "live" => live_cmd(&job, args),
         "video" => video_cmd(&job, args),
         _ => Err(USAGE.into()),
     }

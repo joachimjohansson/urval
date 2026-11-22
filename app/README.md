@@ -1,4 +1,4 @@
-# Fotourval – appen (steg 3–9)
+# Fotourval – appen (steg 3–10)
 
 Det här är en Tauri 2-app ovanpå `../core`. Gränssnittet ligger i `ui/` och är skrivet i ren HTML, CSS och JS. Allt tungt arbete görs i kärnan.
 
@@ -52,6 +52,16 @@ Profilerna ligger som JSON-filer i `%APPDATA%\Fotourval\profiles`. Getty och Nyh
 - **Skicka:** välj mottagaren under *Leverera till* i exportdialogen (Ctrl+E). Filerna förbereds med profilen och läggs i kön, och appen skickar dem i bakgrunden så länge jobbet är öppet. Bilder som redan skickats dit hoppas över, utom med *Skicka igen*.
 - **Sändning** i statusraden visar kön och historiken: status per bild, fel och nästa försök. *Försök igen nu* prövar direkt. En ny SSH-server visar sitt fingeravtryck, och inget skickas förrän du har valt *Lita på servern*.
 - **Prova lokalt:** `cargo run --example ftpserver -- 2121 C:\temp\ftp` i `core/` startar en FTP-server som tar emot alla användare.
+
+## Live från kameran
+- **Live** i verktygsraden: ange port, användare och lösenord (lösenordet sparas i nyckelringen) och tryck *Starta*. Dialogen visar datorns adress att skriva in i kamerans FTP-inställning, med passivt läge.
+- Bilderna kommer in i jobbet med samma verifiering som från ett kort och syns i rutnätet inom några sekunder. En avbruten överföring tas inte in; kameran skickar om den.
+- **Stämpel:** fotograf, upphovsrätt, credit, stad, land och bildtext fylls i på varje mottagen bild om fälten är tomma.
+- **Vidaresänd:** valda bilder (och/eller ett minsta betyg) med bildtext köas automatiskt till en mottagare. Om mottagarprofilen saknar uppgifter väntar bilden, och statusraden visar hur många som väntar.
+- Windows frågar om brandväggen första gången appen tar emot.
+
+## Skärmbildstester
+`bench/shot.ps1 -Job <jobb> -Out <mapp> -Click "live-open,wait:1500,live-toggle" -Steps @('bild=!Start-Sleep 3')` låter appen själv trycka på knappar (efter id) och tar skärmbilder utan riktiga mus- eller tangenttryck. Tangentsteg skickas bara när appen har fokus.
 
 ## Hur bilderna levereras
 Bilderna hämtas via protokollet `fu://` (på Windows `http://fu.localhost`) som `/t|s|f/<id>?p=<prioritet>`. Rutnätet använder T med P2 och storbilden S med P0 för aktuell bild och P1 för tre bilder framåt och en bakåt. Vid varje bildbyte avbryter `focus` köade P0/P1 för bilder man har lämnat, och varje avbruten begäran får ett svar, så att inga bilder blir hängande.
