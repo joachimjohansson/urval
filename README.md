@@ -9,7 +9,7 @@ Minimal Tauri 2-app som mäter två antaganden ur SPEC.md innan stacken låses:
 Kräver Rust, VS Build Tools (C++) och vcpkg med `VCPKG_ROOT` satt.
 
 ```powershell
-& $env:VCPKG_ROOT\vcpkg.exe install libraw:x64-windows-static-md
+& $env:VCPKG_ROOT\vcpkg.exe install "libraw[openmp,dng-lossy]:x64-windows-static-md"
 cd src-tauri; cargo build --release
 ```
 
@@ -21,6 +21,12 @@ Bläddra med ← →. Knapparna kör R2-analysen, ett automatiskt mätvarv (500 
 Med `--bench` efter mappen körs allt automatiskt och appen stänger sig.
 
 Mappen måste ligga lokalt. Molnfiler som bara finns online laddas annars ner.
+
+## RAW-avkodning (L2)
+```powershell
+.\src-tauri\target\release\decode_bench.exe "D:\Foto\mapp-med-raw" 3
+```
+Mäter full avkodning, cropbox och upprepad områdesavkodning per kamera och format.
 
 ## Kända begränsningar (spik, inte produkt)
 - Bara Windows-bygget är uppsatt. macOS och Linux behöver en egen vcpkg-triplet i `build.rs`.
