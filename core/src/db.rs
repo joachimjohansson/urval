@@ -83,6 +83,24 @@ fn migrate(c: &Connection) -> rusqlite::Result<()> {
              seen     TEXT NOT NULL,     -- JSON: fältens värden i filen då
              base     TEXT NOT NULL      -- JSON: senast överenskomna värden, basen för trevägssammanslagning
          );
+         CREATE TABLE IF NOT EXISTS rename_op (
+             id       INTEGER PRIMARY KEY,
+             template TEXT NOT NULL,
+             state    TEXT NOT NULL,     -- running, done, rolled_back, undone
+             phase    INTEGER NOT NULL DEFAULT 1, -- 1: filerna på väg till tillfälliga namn, 2: på väg till nya namn
+             created  INTEGER NOT NULL,
+             undo_of  INTEGER REFERENCES rename_op(id)
+         );
+         CREATE TABLE IF NOT EXISTS rename_step (
+             op_id   INTEGER NOT NULL REFERENCES rename_op(id),
+             seq     INTEGER NOT NULL,
+             file_id INTEGER NOT NULL REFERENCES file(id),
+             sidecar INTEGER NOT NULL,   -- 1 = XMP-sidecar som följer filen
+             from_rel TEXT NOT NULL,
+             tmp_rel  TEXT NOT NULL,
+             to_rel   TEXT NOT NULL,
+             PRIMARY KEY (op_id, seq)
+         );
          CREATE TABLE IF NOT EXISTS xmp_conflict (
              file_id INTEGER NOT NULL REFERENCES file(id),
              field   TEXT NOT NULL,

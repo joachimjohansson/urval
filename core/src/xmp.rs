@@ -187,6 +187,10 @@ fn save_state(c: &Connection, id: i64, rel: &str, p: &Path, seen: &Fields, base:
 /// Synkar alla importerade filer mot sina sidecars. Säker att köra ofta: gör bara något för filer som är
 /// ändrade i katalogen eller vars sidecar ändrats utanför appen.
 pub fn sync(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Report, String> {
+    // Under ett namnbyte flyttas filerna; en sidecar får inte skrivas till ett namn som håller på att ändras.
+    if crate::rename::lock_path(job).exists() {
+        return Ok(Report::default());
+    }
     let rows = load(c).map_err(|e| e.to_string())?;
     let mut rep = Report::default();
     // (rad, relativ sökväg, full sökväg, finns, ändrad utanför appen)

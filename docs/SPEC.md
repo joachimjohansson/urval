@@ -497,6 +497,30 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Lightroom läser inte `IMG.JPG.xmp`, så inbäddning i exporterade kopior återstår.
   - XMP har inte testats mot Lightroom, Capture One eller Photo Mechanic (A3).
 
+### Status steg 5 – namnbyte (2026-11-22, `core/` och `app/`)
+- **Kärnan (`rename.rs`):**
+  - Mall med `{datum}`, `{tid}`, `{jobb}`, `{kamera}`, `{original}` och `{löpnr}`, med valfritt format.
+  - Löpnumren följer jobbets ordning efter klockkorrigering, och bild-enheter (RAW+JPEG) delar nummer. XMP-sidecars följer med.
+  - Planen kontrolleras före körning: krockar (utan hänsyn till versaler), förbjudna tecken, reserverade namn, sökvägar över 259 tecken och oavslutad import.
+  - Körningen journalförs i två faser via unika tillfälliga namn med `MoveFileExW` utan ersättning. Fasen sparas i journalen, och efter en krasch avgör den tillsammans med namnen på disken var varje fil ligger. Efter krasch går det att slutföra eller rulla tillbaka, och det senaste namnbytet kan ångras.
+  - XMP-synken pausas av en låsfil medan namnbytet pågår.
+- **Fynd under bygget:** den första återhämtningen avgjorde läget bara utifrån vilka namn som fanns. I en namnkedja (`IMG_0002 → IMG_0001` medan `IMG_0001 → IMG_0000`) är `IMG_0001` då tvetydigt efter en krasch i fas 2, och fel fil kunde ha flyttats. Lösningen är att journalen sparar fasen. Testet kontrollerar innehållet per namn.
+- **Kriterium 7 är testat automatiskt** (`tests/rename.rs`, 6 tester):
+  - ordning, par och sidecars, med kontrollsumma per namn
+  - fyra typer av problem som stoppar körningen utan att något ändras
+  - krasch i fas 1, i fas 2 och före katalogen i en namnkedja, både återupptagen och tillbakarullad (10 fall), där varje fils innehåll hamnar under rätt namn och `fu verify` är grönt
+  - ångra och ångra ångringen
+  - byte av bara versaler
+  - vägran under oavslutad import
+
+  Core har nu **39 gröna tester**.
+- **Appen:** dialogen **Byt namn** (F2) med mall, startnummer, förhandsgranskning av alla nya namn och problem, Ctrl+Enter för att köra, och *Ångra senaste namnbyte*. Efter ett avbrott visas en ruta med **Slutför** och **Rulla tillbaka**. Efter körningen läses bilderna och förhandsvisningarnas sökvägar om.
+- **Kontrollerat med riktiga data** (en kopia av testjobbet med hårdlänkar): appen bytte namn på 247 bilder och 1 XMP-fil (248 flyttar) med `{datum}_{jobb}_{löpnr:4}`, och `fu verify` gav 0 avvikelser. Ångra återställde alla 248 namn med 0 avvikelser, och originaljobbet var orört. Skärmbilderna visade tre fel som är rättade: rutan om avbrutet namnbyte syntes alltid (`hidden` togs över av `display: flex`), Esc stängde inte dialogen, och verktygsraden var för trång.
+- **Luckor:**
+  - Bara filer direkt i jobbmappen.
+  - På macOS/Linux används hårdlänk + radering i stället för atomär `RENAME_NOREPLACE`.
+  - Dialogens knapp *Ångra* är inte klickad i appen (ångra är testat via `fu`).
+
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 
 ---

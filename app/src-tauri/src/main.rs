@@ -5,7 +5,7 @@
 use fotourval_core::exiftool::ExifTool;
 use fotourval_core::preview::{Item, Level, Previews};
 use fotourval_core::rusqlite::Connection;
-use fotourval_core::{cache, db, preview, query, sched, xmp};
+use fotourval_core::{cache, db, preview, query, rename, sched, xmp};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{http::Response, Manager, State};
 
 struct Job {
+    dir: PathBuf,
     conn: Connection,
     items: HashMap<i64, Item>,
 }
@@ -128,7 +129,7 @@ fn open_job(dir: String, st: State<AppState>) -> Result<Vec<PhotoDto>, String> {
     let gen = st.generation.fetch_add(1, Ordering::SeqCst) + 1;
     *st.xmp.lock().unwrap() = XmpStatus::default();
     start_xmp_sync(dir.clone(), gen, st.generation.clone(), st.xmp.clone());
-    *st.job.lock().unwrap() = Some(Job { conn, items });
+    *st.job.lock().unwrap() = Some(Job { dir, conn, items });
     Ok(photos)
 }
 
@@ -223,6 +224,77 @@ fn set_offset(camera: i64, ms: i64, st: State<AppState>) -> Result<Vec<PhotoDto>
     dtos(&job.conn) // förhandsvisningarna beror inte på tiden, bara listans ordning ändras
 }
 
+#[derive(Serialize)]
+struct RenamePreview {
+    /// (nuvarande namn, nytt namn, är sidecar), högst 500 rader
+    moves: Vec<(String, String, bool)>,
+    total: usize,
+    unchanged: usize,
+    assets: usize,
+    problems: Vec<String>,
+    /// Ett tidigare namnbyte avbröts och måste slutföras eller rullas tillbaka först.
+    interrupted: bool,
+    can_undo: bool,
+}
+
+fn rename_flags(c: &Connection) -> (bool, bool) {
+    let one = |sql: &str| c.query_row(sql, [], |_| Ok(())).is_ok();
+    (one("SELECT 1 FROM rename_op WHERE state = 'running'"), one("SELECT 1 FROM rename_op WHERE state = 'done'"))
+}
+
+#[tauri::command]
+fn rename_preview(template: String, start: u64, st: State<AppState>) -> Result<RenamePreview, String> {
+    let g = st.job.lock().unwrap();
+    let job = g.as_ref().ok_or("inget jobb öppet")?;
+    let (interrupted, can_undo) = rename_flags(&job.conn);
+    let p = match rename::plan(&job.conn, &job.dir, &template, start) {
+        Ok(p) => p,
+        Err(e) => rename::Plan { problems: vec![e], ..Default::default() }, // t.ex. okänt fält i mallen
+    };
+    Ok(RenamePreview {
+        moves: p.moves.iter().take(500).map(|m| (m.from.clone(), m.to.clone(), m.sidecar)).collect(),
+        total: p.moves.len(),
+        unchanged: p.unchanged,
+        assets: p.assets,
+        problems: p.problems,
+        interrupted,
+        can_undo,
+    })
+}
+
+/// Läser om förhandsvisningsobjekten (sökvägarna) och bilderna efter ett namnbyte.
+fn reload(job: &mut Job) -> Result<Vec<PhotoDto>, String> {
+    job.items = query::items(&job.conn, &job.dir).map_err(|e| e.to_string())?.into_iter().map(|i| (i.id, i)).collect();
+    dtos(&job.conn)
+}
+
+/// `action`: "run" (med mall), "undo", "resume" eller "rollback". Körs utanför huvudtråden.
+#[tauri::command]
+async fn rename_apply(action: String, template: String, start: u64, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        let mut g = st.job.lock().unwrap();
+        let job = g.as_mut().ok_or("inget jobb öppet")?;
+        let dir = job.dir.clone();
+        match action.as_str() {
+            "run" => {
+                let plan = rename::plan(&job.conn, &dir, &template, start)?;
+                rename::execute(&mut job.conn, &dir, &template, &plan)?;
+            }
+            "undo" => {
+                rename::undo(&mut job.conn, &dir)?;
+            }
+            "resume" | "rollback" => {
+                rename::recover(&mut job.conn, &dir, action == "resume")?;
+            }
+            _ => return Err(format!("okänd åtgärd {action}")),
+        }
+        reload(job)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Användaren tittar på `current`: P0 för den, P1 för grannarna; köade P0/P1 för andra bilder avbryts.
 #[tauri::command]
 fn focus(current: i64, neighbors: Vec<i64>, st: State<AppState>) {
@@ -282,7 +354,8 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, focus, startup_args, save_report, quit
+            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, focus,
+            startup_args, save_report, quit
         ])
         .run(tauri::generate_context!())
         .expect("kunde inte starta Fotourval");

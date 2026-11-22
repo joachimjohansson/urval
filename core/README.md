@@ -18,7 +18,17 @@ cargo build --release
 .\target\release\fu.exe conflicts D:\Jobb\2026-06-14
 .\target\release\fu.exe resolve D:\Jobb\2026-06-14 IMG_0001.CR2 rating theirs
 .\target\release\fu.exe meta D:\Jobb\2026-06-14 IMG_0001.CR2  # all EXIF/IPTC/XMP
+.\target\release\fu.exe rename D:\Jobb\2026-06-14 "{datum}_{jobb}_{löpnr:4}"         # förhandsgranska
+.\target\release\fu.exe rename D:\Jobb\2026-06-14 "{datum}_{jobb}_{löpnr:4}" --run   # genomför
+.\target\release\fu.exe rename D:\Jobb\2026-06-14 --undo      # ångra senaste (--resume / --rollback efter avbrott)
 ```
+
+## Namnbyte (steg 5, `src/rename.rs`, testat i `tests/rename.rs`)
+- **Mall:** text och `{datum[:YYYYMMDD]}`, `{tid[:hhmmss]}`, `{jobb}`, `{kamera}`, `{original}` och `{löpnr[:4]}`. Värden från metadata rensas från tecken som inte är tillåtna i filnamn.
+- **Löpnumren följer jobbets ordning** (tid efter klockkorrigering), inte importordningen. En bild-enhet (samma kamera, tid och originalnamn, t.ex. RAW+JPEG) får ett gemensamt nummer, och XMP-filerna följer med (`IMG.xmp` → `nytt.xmp`, `IMG.JPG.xmp` → `nytt.JPG.xmp`).
+- **Inget körs om planen har problem:** krockar inom planen eller med befintliga filer (utan hänsyn till versaler), förbjudna tecken, reserverade namn i Windows, sökvägar över 259 tecken, eller en import som inte är klar.
+- **Journal och två faser:** varje fil flyttas först till ett unikt tillfälligt namn och sedan till sitt nya namn. Varje flytt vägrar att skriva över något (`MoveFileExW` utan ersättningsflagga). Journalen sparar fasen, och det gör läget entydigt också i namnkedjor (`IMG_0002 → IMG_0001` medan `IMG_0001 → IMG_0000`). Efter en krasch slutför `--resume` och `--rollback` rullar tillbaka, båda utifrån var filerna faktiskt ligger. XMP-synken pausas medan låsfilen `.fotourval/rename.lock` finns.
+- **Testat:** ordning, par och sidecars, att problem stoppar körningen, krasch i båda faserna och före katalogen (återupptaget och tillbakarullat, med innehållet kontrollerat per namn), ångra och ångra ångringen, byte av bara versaler, och att namnbytet vägrar köra under en oavslutad import.
 
 ## XMP (steg 4, `src/xmp.rs`, testat i `tests/xmp.rs`)
 - Katalogen är sanningen medan man arbetar. `xmp::sync` skriver ändrade bilder till sidecars med ExifTool (`-stay_open`) och hämtar in sidecars som ändrats av andra program.

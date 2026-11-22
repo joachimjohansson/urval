@@ -16,7 +16,45 @@ const USAGE: &str = "Användning:
   fu xmp <jobbmapp>                          skriv ändringar till XMP-sidecars och hämta in ändringar från andra program
   fu conflicts <jobbmapp>                    olösta XMP-konflikter
   fu resolve <jobbmapp> <filnamn> <fält> ours|theirs   lös en konflikt
-  fu meta <jobbmapp> <filnamn>               all metadata i filen (EXIF, IPTC, XMP)";
+  fu meta <jobbmapp> <filnamn>               all metadata i filen (EXIF, IPTC, XMP)
+  fu rename <jobbmapp> <mall> [--start <n>] [--run]   förhandsgranska namnbyte; --run genomför det
+       mall: text och {datum[:YYYYMMDD]} {tid[:hhmmss]} {jobb} {kamera} {original} {löpnr[:4]}
+  fu rename <jobbmapp> --resume | --rollback | --undo   avbrutet namnbyte: slutför / rulla tillbaka; ångra senaste";
+
+fn rename_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
+    use fotourval_core::rename;
+    let mut c = db::open(job).map_err(|e| e.to_string())?;
+    let flag = |f: &str| args.iter().any(|a| a == f);
+    for (f, what) in [("--resume", "slutförde"), ("--rollback", "rullade tillbaka")] {
+        if flag(f) {
+            let n = rename::recover(&mut c, job, f == "--resume")?;
+            println!("{}", if n == 0 { "inget avbrutet namnbyte".to_string() } else { format!("{what} {n} flyttar") });
+            return Ok(ExitCode::SUCCESS);
+        }
+    }
+    if flag("--undo") {
+        println!("ångrade {} flyttar", rename::undo(&mut c, job)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    let template = args.get(2).filter(|a| !a.starts_with("--")).ok_or(USAGE)?;
+    let start = args.iter().position(|a| a == "--start").and_then(|i| args.get(i + 1)).map(|s| s.parse::<u64>().map_err(|_| "--start måste vara ett tal")).transpose()?.unwrap_or(1);
+    let plan = rename::plan(&c, job, template, start)?;
+    for m in plan.moves.iter().take(20) {
+        println!("{}{} → {}", if m.sidecar { "  " } else { "" }, m.from, m.to);
+    }
+    if plan.moves.len() > 20 {
+        println!("… och {} flyttar till", plan.moves.len() - 20);
+    }
+    println!("{} bild-enheter, {} flyttar, {} redan rätt namn, {} problem", plan.assets, plan.moves.len(), plan.unchanged, plan.problems.len());
+    plan.problems.iter().take(10).for_each(|p| println!("  PROBLEM: {p}"));
+    if !plan.problems.is_empty() {
+        return Ok(ExitCode::from(2));
+    }
+    if flag("--run") {
+        println!("bytte namn på {} filer", rename::execute(&mut c, job, template, &plan)?);
+    }
+    Ok(ExitCode::SUCCESS)
+}
 
 fn file_id(c: &fotourval_core::rusqlite::Connection, name: &str) -> Result<i64, String> {
     c.query_row("SELECT id FROM file WHERE dest_rel = ?1 AND state = 'committed'", [name], |r| r.get(0)).map_err(|_| format!("{name} finns inte bland importerade filer"))
@@ -195,6 +233,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "previews" => previews(&job, args),
         "preview" => preview_one(&job, args),
         "mark" | "xmp" | "conflicts" | "resolve" | "meta" => metadata_cmd(cmd, &job, args),
+        "rename" => rename_cmd(&job, args),
         _ => Err(USAGE.into()),
     }
 }

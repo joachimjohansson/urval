@@ -242,7 +242,8 @@ async function mark(change) {
 
 document.addEventListener('keydown', (e) => {
   const tag = e.target.tagName;
-  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.target.closest('dialog')) {
+  if (document.querySelector('dialog[open]')) return; // dialogen sköter sina egna tangenter, Esc stänger den
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
     if (e.key === 'Enter' && e.target.id === 'dir') openJob(e.target.value);
     if (e.key === 'Escape') e.target.blur();
     return;
@@ -264,6 +265,7 @@ document.addEventListener('keydown', (e) => {
   else if ((k === 'a' || k === 'A') && (e.ctrlKey || e.metaKey) && mode === 'grid') { sel = new Set(view.map((p) => p.id)); renderGrid(); status(); }
   else if (k === 'i' || k === 'I') togglePanel();
   else if ((k === 'f' || k === 'F') && (e.ctrlKey || e.metaKey)) $('search').focus();
+  else if (k === 'F2') $('ren-open').click();
   else if (k === 'F9') saveReport();
   else return;
   e.preventDefault();
@@ -469,6 +471,62 @@ $('cams').addEventListener('close', async () => {
   }
   if (latest) { all = latest; applyFilter(); } // ny ordning; markören står kvar på samma bild
 });
+
+// ---------- namnbyte (steg 5) ----------
+let renTimer = 0, renOk = false;
+const renArgs = () => ({ template: $('ren-template').value, start: Math.max(0, parseInt($('ren-start').value || '1', 10) || 0) });
+
+async function renPreview() {
+  let p;
+  try { p = await invoke('rename_preview', renArgs()); } catch (e) { $('ren-summary').textContent = String(e); return; }
+  $('ren-interrupted').hidden = !p.interrupted;
+  $('ren-undo').disabled = !p.can_undo || p.interrupted;
+  renOk = p.problems.length === 0 && p.total > 0 && !p.interrupted;
+  $('ren-run').disabled = !renOk;
+  $('ren-summary').textContent = `${p.assets} bilder, ${p.total} filer får nytt namn${p.unchanged ? `, ${p.unchanged} heter redan så` : ''}${p.total > p.moves.length ? ` (visar de första ${p.moves.length})` : ''}.`;
+  $('ren-problems').replaceChildren(...p.problems.slice(0, 20).map((x) => el('li', '', x)));
+  $('ren-list').replaceChildren(...p.moves.map(([from, to, sidecar]) => {
+    const row = el('div', sidecar ? 'sidecar' : '');
+    row.append(el('span', '', from), el('span', '', '→'), el('span', '', to));
+    return row;
+  }));
+}
+
+for (const id of ['ren-template', 'ren-start']) {
+  $(id).addEventListener('input', () => { clearTimeout(renTimer); renTimer = setTimeout(renPreview, 200); });
+}
+
+$('ren-open').onclick = (e) => {
+  e.currentTarget.blur();
+  if (!all.length) return toast('Öppna ett jobb först');
+  $('ren').showModal();
+  renPreview();
+};
+
+async function renApply(action) {
+  for (const b of $('ren').querySelectorAll('button')) b.disabled = true;
+  $('ren-summary').textContent = action === 'run' ? 'Byter namn…' : 'Arbetar…';
+  try {
+    const keep = view[cur]?.id;
+    all = await invoke('rename_apply', { action, ...renArgs() });
+    pre.clear();
+    metaCache.clear();
+    applyFilter();
+    const i = view.findIndex((p) => p.id === keep);
+    if (i >= 0) { cur = i; status(); }
+    toast(action === 'run' ? 'Namnbytet är klart' : action === 'undo' ? 'Namnbytet är ångrat' : action === 'resume' ? 'Det avbrutna namnbytet är slutfört' : 'Det avbrutna namnbytet är tillbakarullat');
+  } catch (err) {
+    toast(`Namnbytet: ${err}`);
+  }
+  for (const b of $('ren').querySelectorAll('button')) b.disabled = false;
+  await renPreview();
+}
+
+$('ren-run').onclick = () => renOk && renApply('run');
+$('ren').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && renOk) { e.preventDefault(); renApply('run'); } });
+$('ren-undo').onclick = () => renApply('undo');
+$('ren-resume').onclick = () => renApply('resume');
+$('ren-rollback').onclick = () => renApply('rollback');
 
 // ---------- mätning (R1) ----------
 // Event Timing: webbläsarens egen tid från riktig tangent till nästa ritade bildruta (≥ 16 ms registreras).

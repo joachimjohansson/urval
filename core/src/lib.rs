@@ -7,6 +7,7 @@ pub mod import;
 pub mod meta;
 pub mod preview;
 pub mod query;
+pub mod rename;
 pub mod sched;
 pub mod volume;
 pub mod xmp;

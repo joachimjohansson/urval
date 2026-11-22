@@ -22,6 +22,7 @@
     </select></label>
     <input id="search" type="search" placeholder="Sök namn, kamera, bildtext, nyckelord" spellcheck="false" aria-label="Sök">
     <button id="cams-open">Kameror</button>
+    <button id="ren-open">Byt namn</button>
     <button id="panel-toggle" aria-pressed="false" title="Metadata (I)">Metadata</button>
   </header>
 
@@ -55,6 +56,31 @@
     <button id="xmp" class="link" title="XMP-status">XMP</button>
     <span id="help">←→ bläddra · Enter storbild · Esc rutnät · Z 100 % · 1–5 betyg · 0 nollställ · 6–9 färg · P välj · X avvisa · U ta bort flagga · I metadata</span>
   </footer>
+
+  <dialog id="ren" class="wide">
+    <form method="dialog">
+      <h2>Byt namn</h2>
+      <div id="ren-interrupted" class="conflict" hidden>
+        <b>Ett namnbyte avbröts</b>
+        <span>Slutför det eller rulla tillbaka det innan du gör något nytt. Inga filer har gått förlorade.</span>
+        <div class="row"><button type="button" id="ren-resume">Slutför</button><button type="button" id="ren-rollback">Rulla tillbaka</button></div>
+      </div>
+      <div class="row ren-inputs">
+        <label class="grow">Mall <input id="ren-template" value="{datum}_{jobb}_{löpnr:4}" spellcheck="false"></label>
+        <label>Första nummer <input id="ren-start" type="number" min="0" value="1"></label>
+      </div>
+      <p class="muted">Fält: {datum} {datum:YYYY-MM-DD} {tid} {jobb} {kamera} {original} {löpnr:4}. Numren följer jobbets ordning. RAW och JPEG från samma tagning får samma nummer, och XMP-filerna följer med.</p>
+      <p id="ren-summary"></p>
+      <ul id="ren-problems"></ul>
+      <div id="ren-list"></div>
+      <div class="row">
+        <button type="button" id="ren-undo">Ångra senaste namnbyte</button>
+        <span class="grow"></span>
+        <button value="cancel">Stäng</button>
+        <button type="button" id="ren-run">Byt namn</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="cams">
     <form method="dialog">

@@ -170,8 +170,8 @@ pub fn civil_ns(y: i64, mo: i64, d: i64, h: i64, mi: i64, s: i64) -> i64 {
     ((days_from_civil(y, mo, d) * 86400) + h * 3600 + mi * 60 + s) * 1_000_000_000
 }
 
-/// ns → "ÅÅÅÅ-MM-DD hh:mm:ss.mmm" (omvänt mot civil_ns).
-pub fn format_ns(ns: i64) -> String {
+/// ns → (år, månad, dag, timme, minut, sekund, millisekund); omvänt mot civil_ns (Howard Hinnant, civil_from_days).
+pub fn civil(ns: i64) -> (i64, i64, i64, i64, i64, i64, i64) {
     let (secs, frac) = (ns.div_euclid(1_000_000_000), ns.rem_euclid(1_000_000_000));
     let (days, sod) = (secs.div_euclid(86400), secs.rem_euclid(86400));
     let z = days + 719468;
@@ -183,7 +183,13 @@ pub fn format_ns(ns: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}.{:03}", sod / 3600, sod % 3600 / 60, sod % 60, frac / 1_000_000)
+    (y, m, d, sod / 3600, sod % 3600 / 60, sod % 60, frac / 1_000_000)
+}
+
+/// ns → "ÅÅÅÅ-MM-DD hh:mm:ss.mmm".
+pub fn format_ns(ns: i64) -> String {
+    let (y, m, d, h, mi, s, ms) = civil(ns);
+    format!("{y:04}-{m:02}-{d:02} {h:02}:{mi:02}:{s:02}.{ms:03}")
 }
 
 #[cfg(test)]

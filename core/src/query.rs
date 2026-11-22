@@ -57,7 +57,7 @@ pub struct Photo {
 /// Importerade bilder med märkning, i tidslinjens ordning (samma ordning som `items`).
 pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
     let mut s = c.prepare(
-        "SELECT f.id, f.name, f.capture_ns + c.clock_offset_ms * 1000000 AS t, f.capture_estimated,
+        "SELECT f.id, f.dest_rel, f.capture_ns + c.clock_offset_ms * 1000000 AS t, f.capture_estimated,
                 CASE WHEN c.model LIKE c.make || '%' THEN c.model ELSE trim(c.make || ' ' || c.model) END,
                 f.rating, f.color, f.flag, f.caption, f.keywords, f.creator, f.rights,
                 (SELECT group_concat(field) FROM xmp_conflict x WHERE x.file_id = f.id)

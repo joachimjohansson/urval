@@ -22,6 +22,7 @@ Jobbet måste vara importerat först med `fu import` (se `core`). Det kräver sa
 | Ctrl+A, Ctrl-klick, Shift-klick | flerval i rutnätet; märkning gäller alla markerade |
 | I | metadatapanelen: bildtext, nyckelord, kreatör och upphovsrätt (gäller alla markerade), konflikter och all EXIF/IPTC/XMP med filter |
 | Ctrl+F | sök i namn, kamera, bildtext, nyckelord och kreatör |
+| F2 | byt namn: mall, förhandsgranskning av alla nya namn och problem, Ctrl+Enter kör, *Ångra senaste namnbyte* |
 | F9 | spara mätrapport (Event Timing) i `reports/` |
 
 Filtret tillämpas när det ändras, inte när en bild märks, så en bild man just avvisat försvinner inte under markören.
