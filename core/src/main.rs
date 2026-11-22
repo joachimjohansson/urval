@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "Användning:
   fu import <jobbmapp> <källa>... [--force]   importera, verifiera och återuppta
-  fu import <jobbmapp> --from <mottagare>[:/<mapp>]   hämta nya bilder från en S3- eller WebDAV-mottagare och importera dem
+  fu import <jobbmapp> --from <mottagare>[:/<mapp>]   hämta nya bilder från en S3-, WebDAV-, Dropbox- eller Box-mottagare och importera dem
   fu status <jobbmapp>                       status per källa
   fu list <jobbmapp>                         tidslinjen i jobbets ordning
   fu cameras <jobbmapp>                      kamerahus och klockkorrigering
@@ -34,7 +34,10 @@ const USAGE: &str = "Användning:
   fu dest password <namn>                    läs lösenordet (eller nyckelns lösenord) från stdin till nyckelringen
   fu dest google <namn> <client_secret.json> [--dir <mall>] [--profile <profil>]
             Google Drive: logga in i webbläsaren (klientfilen från Google Cloud Console, typen Desktop app)
-  fu dest link <namn> <mapp>                 delningslänk (alla med länken kan se) till en mapp i Google Drive
+  fu dest dropbox <namn> <appnyckel> [--dir <mall>] [--profile <profil>]
+  fu dest box <namn> <klient-id> [--dir <mall>] [--profile <profil>]   klienthemligheten läses från stdin
+            Dropbox och Box: logga in i webbläsaren; omdirigeringen http://localhost:53682/callback ska vara registrerad
+  fu dest link <namn> <mapp>                 delningslänk (alla med länken kan se) till en mapp i Google Drive, Dropbox eller Box
   fu dest trust <namn> <SHA256:…>            lita på serverns värdnyckel
   fu dest remove <namn>
   fu send <jobbmapp> <mottagare> [urval som för export] [--profile <namn>] [--correct <text>] [--resend]
@@ -208,12 +211,13 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
             dest::set_secret(&d.name, (!pw.is_empty()).then_some(pw))?;
             println!("{}", if pw.is_empty() { "lösenordet borttaget" } else { "lösenordet sparat i nyckelringen" });
         }
-        Some("google") => {
-            use fotourval_core::gdrive;
+        Some(svc @ ("google" | "dropbox" | "box")) => {
+            use fotourval_core::{boxcom, dropbox, gdrive, oauth};
             let n = name()?;
-            let client = gdrive::read_client_file(Path::new(args.get(3).ok_or(USAGE)?))?;
-            let mut d = dest::load(&n).unwrap_or(Destination { name: n.clone(), protocol: "gdrive".into(), ..Default::default() });
-            d.protocol = "gdrive".into();
+            let key = args.get(3).ok_or(USAGE)?;
+            let protocol = if svc == "google" { "gdrive" } else { svc };
+            let mut d = dest::load(&n).unwrap_or(Destination { name: n.clone(), protocol: protocol.into(), ..Default::default() });
+            d.protocol = protocol.into();
             if let Some(v) = value(args, "--dir") {
                 d.remote_dir = v;
             }
@@ -221,18 +225,32 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
                 fotourval_core::profile::load(&v)?;
                 d.profile = v;
             }
-            println!("webbläsaren öppnas för inloggning hos Google (väntar i fem minuter)…");
-            let secret = gdrive::login(&client, &|u| {
+            // Box klienthemlighet läses från stdin, så att den inte hamnar i skalets historik.
+            let box_secret = if svc == "box" {
+                println!("klienthemligheten (Client secret) från Box:");
+                let mut line = String::new();
+                std::io::stdin().read_line(&mut line).map_err(|e| e.to_string())?;
+                line.trim_start_matches('\u{feff}').trim().to_string()
+            } else {
+                String::new()
+            };
+            println!("webbläsaren öppnas för inloggning (väntar i fem minuter)…");
+            let open = |u: &str| {
                 println!("om inget öppnas, gå till:\n{u}");
-                gdrive::open_browser(u);
-            })?;
+                oauth::open_browser(u);
+            };
+            let secret = match svc {
+                "google" => gdrive::login(&gdrive::read_client_file(Path::new(key))?, &open)?,
+                "dropbox" => dropbox::login(key, &open)?,
+                _ => boxcom::login(key, &box_secret, &open)?,
+            };
             dest::save(&d)?;
             dest::set_secret(&d.name, Some(&secret))?;
             println!("inloggad; {} sparad, inloggningen ligger i nyckelringen", d.name);
         }
         Some("link") => {
             let d = dest::load(&name()?)?;
-            println!("{}", fotourval_core::gdrive::share_link(&d, dest::secret(&d.name)?.as_deref(), args.get(3).ok_or(USAGE)?)?);
+            println!("{}", fotourval_core::transfer::share_link(&d, dest::secret(&d.name)?.as_deref(), args.get(3).ok_or(USAGE)?)?);
         }
         Some("trust") => {
             let d = dest::load(&name()?)?;

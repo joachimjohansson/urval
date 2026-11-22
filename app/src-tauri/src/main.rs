@@ -237,12 +237,27 @@ fn remove_destination(name: String) -> Result<(), String> {
     dest::remove(&name)
 }
 
-/// Sparar mottagaren och loggar in hos Google i webbläsaren; inloggningen hamnar i nyckelringen.
+/// Sparar mottagaren och loggar in i webbläsaren; inloggningen hamnar i nyckelringen. `key` är klientfilen
+/// (Google), appnyckeln (Dropbox) eller klient-id (Box); `client_secret` behövs bara för Box.
 #[tauri::command]
-async fn google_login(d: dest::Destination, client_file: String, old_name: String) -> Result<(), String> {
+async fn cloud_login(d: dest::Destination, key: String, client_secret: String, old_name: String) -> Result<(), String> {
+    use fotourval_core::{boxcom, dropbox, gdrive, oauth};
     tauri::async_runtime::spawn_blocking(move || {
-        let client = fotourval_core::gdrive::read_client_file(std::path::Path::new(client_file.trim().trim_matches('"')))?;
-        let secret = fotourval_core::gdrive::login(&client, &fotourval_core::gdrive::open_browser)?;
+        let key = key.trim().trim_matches('"').to_string();
+        if key.is_empty() {
+            return Err("fyll i uppgifterna från tjänsten först".to_string());
+        }
+        let secret = match d.protocol.as_str() {
+            "gdrive" => gdrive::login(&gdrive::read_client_file(std::path::Path::new(&key))?, &oauth::open_browser)?,
+            "dropbox" => dropbox::login(&key, &oauth::open_browser)?,
+            "box" => {
+                // Tomt fält: behåll klienthemligheten från en tidigare inloggning.
+                let old = dest::secret(&old_name).ok().flatten().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()).and_then(|v| v["client_secret"].as_str().map(str::to_string));
+                let cs = if client_secret.trim().is_empty() { old.ok_or("ange klienthemligheten (Client secret)")? } else { client_secret };
+                boxcom::login(&key, &cs, &oauth::open_browser)?
+            }
+            p => return Err(format!("{p} loggar inte in i webbläsaren")),
+        };
         save_destination(d, Some(secret), old_name)
     })
     .await
@@ -254,7 +269,7 @@ async fn google_login(d: dest::Destination, client_file: String, old_name: Strin
 async fn share_link(dest: String, dir: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let d = dest::load(&dest)?;
-        fotourval_core::gdrive::share_link(&d, dest::secret(&d.name)?.as_deref(), &dir)
+        fotourval_core::transfer::share_link(&d, dest::secret(&d.name)?.as_deref(), &dir)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -750,7 +765,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
-            save_destination, remove_destination, google_login, share_link, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
+            save_destination, remove_destination, cloud_login, share_link, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit
         ])
         .run(tauri::generate_context!())

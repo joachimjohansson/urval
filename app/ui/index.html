@@ -148,16 +148,17 @@
       </div>
       <div class="grid2">
         <label>Namn <input name="name" required spellcheck="false"></label>
-        <label>Protokoll <select name="protocol"><option value="sftp">SFTP</option><option value="ftps">FTPS (FTP med TLS)</option><option value="ftp">FTP (okrypterat)</option><option value="scp">SCP</option><option value="s3">S3 (AWS, R2, B2, Wasabi)</option><option value="webdav">WebDAV (Nextcloud, ownCloud)</option><option value="gdrive">Google Drive</option></select></label>
-        <label data-p="ftp ftps sftp scp s3 webdav"><span data-t="Server|Adress|Adress till mappen|">Server</span> <input name="host" spellcheck="false" placeholder="ftp.exempel.se"></label>
+        <label>Protokoll <select name="protocol"><option value="sftp">SFTP</option><option value="ftps">FTPS (FTP med TLS)</option><option value="ftp">FTP (okrypterat)</option><option value="scp">SCP</option><option value="s3">S3 (AWS, R2, B2, Wasabi)</option><option value="webdav">WebDAV (Nextcloud, ownCloud)</option><option value="gdrive">Google Drive</option><option value="dropbox">Dropbox</option><option value="box">Box</option></select></label>
+        <label data-p="ftp ftps sftp scp s3 webdav"><span data-t="Server|Adress|Adress till mappen|||">Server</span> <input name="host" spellcheck="false" placeholder="ftp.exempel.se"></label>
         <label data-p="s3">Bucket <input name="bucket" spellcheck="false"></label>
         <label data-p="s3">Region <input name="region" spellcheck="false" placeholder="t.ex. eu-north-1, auto för R2"></label>
         <label data-p="ftp ftps sftp scp">Port <input name="port" type="number" min="0" max="65535" placeholder="standard"></label>
-        <label data-p="ftp ftps sftp scp s3 webdav"><span data-t="Användare|Åtkomstnyckel (Access key ID)|Användare|">Användare</span> <input name="user" spellcheck="false" autocomplete="off"></label>
-        <label data-p="ftp ftps sftp scp s3 webdav"><span data-t="Lösenord|Hemlig nyckel (Secret)|Lösenord eller applösenord|">Lösenord</span> <input name="password" type="password" autocomplete="new-password"></label>
-        <label><span data-t="Katalog på servern|Mapp (prefix) i bucketen|Mapp under adressen|Mapp i Min enhet">Katalog på servern</span> <input name="remote_dir" spellcheck="false" placeholder="/inkommande/{jobb}"></label>
-        <label data-p="gdrive">Klientfil från Google (JSON) <input name="client_file" spellcheck="false" placeholder="C:\Users\…\Downloads\client_secret_….json"></label>
-        <div data-p="gdrive" class="google"><button type="button" id="dst-google">Logga in hos Google…</button> <span id="dst-google-state" class="muted"></span></div>
+        <label data-p="ftp ftps sftp scp s3 webdav"><span data-t="Användare|Åtkomstnyckel (Access key ID)|Användare|||">Användare</span> <input name="user" spellcheck="false" autocomplete="off"></label>
+        <label data-p="ftp ftps sftp scp s3 webdav"><span data-t="Lösenord|Hemlig nyckel (Secret)|Lösenord eller applösenord|||">Lösenord</span> <input name="password" type="password" autocomplete="new-password"></label>
+        <label><span data-t="Katalog på servern|Mapp (prefix) i bucketen|Mapp under adressen|Mapp i Min enhet|Mapp i Dropbox|Mapp i Box">Katalog på servern</span> <input name="remote_dir" spellcheck="false" placeholder="/inkommande/{jobb}"></label>
+        <label data-p="gdrive dropbox box"><span data-t="|||Klientfil från Google (JSON)|Appnyckel (App key)|Klient-id (Client ID)">Nyckel</span> <input name="client_key" spellcheck="false" autocomplete="off"></label>
+        <label data-p="box">Klienthemlighet (Client secret) <input name="client_secret" type="password" autocomplete="new-password"></label>
+        <div data-p="gdrive dropbox box" class="google"><button type="button" id="dst-login">Logga in…</button> <span id="dst-login-state" class="muted"></span></div>
         <label>Mottagarprofil <select name="profile"><option value="">Ingen</option></select></label>
         <label data-p="sftp scp">Privat nyckel (SSH) <input name="key_file" spellcheck="false" placeholder="tom = lösenord; lösenordet ovan låser upp nyckeln"></label>
         <label data-p="ftps s3 webdav">Eget rotcertifikat <input name="ca_cert" spellcheck="false" placeholder="PEM-fil, bara för servrar med egen CA"></label>

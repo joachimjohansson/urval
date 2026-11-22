@@ -1,8 +1,10 @@
 //! Fotourvals kärna: katalog och importmotor (se docs/SPEC.md i repots rot).
+pub mod boxcom;
 pub mod cache;
 pub mod copy;
 pub mod db;
 pub mod dest;
+pub mod dropbox;
 pub mod exiftool;
 pub mod export;
 pub mod fetch;
@@ -11,6 +13,7 @@ pub mod gdrive;
 pub mod import;
 pub mod live;
 pub mod meta;
+pub mod oauth;
 pub mod preview;
 pub mod profile;
 pub mod query;

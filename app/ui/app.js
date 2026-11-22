@@ -775,7 +775,7 @@ async function renderQueue() {
   }));
   // Delningslänk per Drive-mapp som det här jobbet har skickat till.
   let drives = new Set();
-  try { drives = new Set((await invoke('destinations')).filter((d) => d.protocol === 'gdrive').map((d) => d.name)); } catch { /* bara länkarna saknas */ }
+  try { drives = new Set((await invoke('destinations')).filter((d) => ['gdrive', 'dropbox', 'box'].includes(d.protocol)).map((d) => d.name)); } catch { /* bara länkarna saknas */ }
   const folders = new Map();
   for (const e of es) if (e.state === 'sent' && drives.has(e.dest)) folders.set(`${e.dest}\n${e.remote.split('/').slice(0, -1).join('/')}`, e);
   $('q-links').replaceChildren(...[...folders.keys()].map((k) => {
@@ -843,18 +843,31 @@ function dstFill(d) {
   f.password.placeholder = d?.has_password ? 'sparat – lämna tomt för att behålla' : '';
   $('dst-remove').disabled = !d;
   $('dst-msg').textContent = '';
-  f.client_file.value = '';
-  $('dst-google-state').textContent = d?.protocol === 'gdrive' && d.has_password ? 'Inloggad.' : 'Inte inloggad än. Välj klientfilen du laddade ner från Google Cloud Console.';
+  f.client_key.value = '';
+  f.client_secret.value = '';
   dstProtocol();
 }
+
+const CLOUD = {
+  gdrive: { name: 'Google', hint: 'C:\\Users\\…\\Downloads\\client_secret_….json', todo: 'Ange klientfilen du laddade ner från Google Cloud Console.' },
+  dropbox: { name: 'Dropbox', hint: 'från appens sida hos Dropbox', todo: 'Ange appnyckeln. Omdirigeringen http://localhost:53682/callback ska vara registrerad hos Dropbox.' },
+  box: { name: 'Box', hint: 'från appens Configuration hos Box', todo: 'Ange klient-id och klienthemlighet. Omdirigeringen http://localhost:53682/callback ska vara registrerad hos Box.' },
+};
 
 // Fälten och deras namn följer protokollet: S3 har bucket och nycklar, WebDAV en adress, FTP/SSH server och port.
 const HOST_HINT = { s3: 'https://s3.eu-north-1.amazonaws.com', webdav: 'https://moln.exempel.se/remote.php/dav/files/anna' };
 function dstProtocol() {
-  const f = $('dst-form'), p = f.elements.protocol.value, i = { s3: 1, webdav: 2, gdrive: 3 }[p] ?? 0;
+  const f = $('dst-form'), p = f.elements.protocol.value, i = { s3: 1, webdav: 2, gdrive: 3, dropbox: 4, box: 5 }[p] ?? 0;
   for (const el of f.querySelectorAll('[data-p]')) el.hidden = !el.dataset.p.split(' ').includes(p);
   for (const el of f.querySelectorAll('[data-t]')) el.textContent = el.dataset.t.split('|')[i];
   f.elements.host.placeholder = HOST_HINT[p] ?? 'ftp.exempel.se';
+  const c = CLOUD[p];
+  if (c) {
+    const d = dstList.find((x) => x.name === dstCurrent);
+    f.elements.client_key.placeholder = c.hint;
+    $('dst-login').textContent = `Logga in hos ${c.name}…`;
+    $('dst-login-state').textContent = d?.protocol === p && d.has_password ? 'Inloggad. Logga in igen bara om inloggningen har gått ut.' : `Inte inloggad än. ${c.todo}`;
+  }
 }
 $('dst-form').elements.protocol.onchange = dstProtocol;
 
@@ -891,16 +904,17 @@ $('dst-save').onclick = async () => {
   await dstOpen(d.name);
 };
 
-$('dst-google').onclick = async () => {
-  const d = dstForm(), file = $('dst-form').elements.client_file.value.trim();
-  if (!file) { $('dst-msg').textContent = 'Ange klientfilen från Google först.'; return; }
-  $('dst-google').disabled = true;
-  $('dst-google-state').textContent = 'Logga in i webbläsaren som öppnades och kom sedan tillbaka hit…';
+$('dst-login').onclick = async () => {
+  const f = $('dst-form').elements, d = dstForm(), key = f.client_key.value.trim();
+  if (!key) { $('dst-msg').textContent = CLOUD[d.protocol]?.todo ?? ''; return; }
+  $('dst-login').disabled = true;
+  $('dst-msg').textContent = '';
+  $('dst-login-state').textContent = 'Logga in i webbläsaren som öppnades och kom sedan tillbaka hit…';
   try {
-    await invoke('google_login', { d, clientFile: file, oldName: dstCurrent });
+    await invoke('cloud_login', { d, key, clientSecret: f.client_secret.value, oldName: dstCurrent });
     await dstOpen(d.name);
-  } catch (e) { $('dst-msg').textContent = String(e); $('dst-google-state').textContent = ''; }
-  $('dst-google').disabled = false;
+  } catch (e) { $('dst-msg').textContent = String(e); dstProtocol(); }
+  $('dst-login').disabled = false;
 };
 
 $('exp-dests').onclick = () => dstOpen(expTarget());

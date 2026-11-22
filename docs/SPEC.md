@@ -421,7 +421,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 8. **Nyhetsmetadata och mottagarprofiler** (6.1): IPTC-fälten i katalogen, bildtextmallar och stationär mall, profiler med kontroll före sändning, förinställningar för Getty och nyhetsbyrå (AP-stil), omsändning med rättad bildtext. *Klart, se status steg 8.*
 9. **Uppladdning med FTP, FTPS, SFTP och SCP** (6.2): spik för biblioteken, kö i katalogen, nyckelring, verifiering, återupptagning, ingen dubbelsändning och historik. Tester mot lokala FTP- och SFTP-servrar. *Klart, se status steg 9.*
 10. **Live-flöde** (6.3): inbyggd FTP-mottagare för kameran och automatisk vidaresändning av valda bilder. Provas mot riktiga kameror. *Byggt, se status steg 10; inte provat mot riktiga kameror än.*
-11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2** *S3, WebDAV och Google Drive byggda, se status steg 11; Dropbox, OneDrive och Box återstår.*
+11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2** *S3, WebDAV, Google Drive, Dropbox och Box byggda, se status steg 11; OneDrive återstår.*
 12. Galleri- och kundplattformar och överföringstjänster efter verifiering (6.5). Skärpebedömning (9). **→ v3**
 
 **Att göra (inte schemalagt):**
@@ -817,7 +817,7 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - S3 skickar hela filen i en förfrågan: ingen fortsättning efter avbrott och en gräns på 5 GB per fil, tills multipart byggs.
   - Ingen delningslänk än. S3 kan bara ge länkar per fil (förhandssignerade, högst 7 dagar), och Nextclouds delning kräver dess eget API.
   - Import från molnet finns bara i CLI, liksom vanlig import. Hela listan hämtas varje gång; för stora buckets kan det ta tid.
-  - **Dropbox, OneDrive och Box** är inte byggda. De kräver OAuth med en app som registreras hos varje tjänst (klient-id och behörigheter), vilket du behöver göra med ditt konto. Tills dess fungerar de via sina synkade mappar på datorn, och Nextcloud, ownCloud och många NAS via WebDAV.
+  - **OneDrive** är inte byggd; den väntar på mer information om registreringen hos Microsoft. Tills dess fungerar den via sin synkade mapp på datorn.
 
 ### Status steg 11 – Google Drive (2026-11-22, `core/` och `app/`)
 - **Kontrollerat mot Googles dokumentation 2026-11-22:** skrivbordsappar loggar in med omdirigering till `http://127.0.0.1:<port>` och PKCE (S256); klienthemligheten är valfri för skrivbordsklienter men skickas med. Uppladdningen är Drives återupptagbara: `POST …/upload/drive/v3/files?uploadType=resumable` ger en sessionsadress, `PUT` skickar filen, och efter ett avbrott ger `Content-Range: bytes */<storlek>` svaret 308 med hur mycket som kommit fram. Sessionen gäller en vecka; 4xx betyder börja om och 5xx fortsätt.
@@ -840,6 +840,35 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Import från Drive saknas. Den kräver bredare läsbehörighet, som Google klassar som begränsad och granskar.
   - Uppladdningssessionen sparas inte i kön, så ett nytt försök från kön börjar om filen.
   - Delningslänken går inte att ta tillbaka i Urval; det görs i Drive.
+
+### Status steg 11 – Dropbox och Box (2026-11-22, `core/` och `app/`)
+- **Kontrollerat mot dokumentationen 2026-11-22:**
+  - Dropbox: PKCE utan klienthemlighet, `token_access_type=offline` ger en refresh-token, och omdirigeringen måste vara registrerad exakt.
+  - Box: refresh-token gäller en gång och i 60 dagar; varje förnyelse ger en ny. Omdirigering över http är tillåten för localhost och 127.0.0.1, till valfri port.
+- **Gemensam inloggning** (`oauth.rs`): Google, Dropbox och Box använder samma kod för webbläsaren, `state` och PKCE. Dropbox och Box tar emot svaret på den fasta adressen `http://localhost:53682/callback`, som ska vara registrerad i appen hos tjänsten.
+- **Dropbox** (`dropbox.rs`): appnyckeln och refresh-token sparas i nyckelringen.
+  - Filer upp till 8 MB skickas i ett anrop och större i en uppladdningssession. Svarar Dropbox att en bit redan har kommit fram (`incorrect_offset`), fortsätter sändningen från den byte Dropbox anger.
+  - Mappar skapas av Dropbox. Argumenten i rubriken skrivs med `\uXXXX` för tecken utanför ASCII, så att å, ä och ö fungerar.
+  - Import från Dropbox (`fu import <jobb> --from Dropbox:/<mapp>`) och delningslänk (en befintlig länk återanvänds).
+  - Behörigheter som appen behöver: `files.metadata.read`, `files.content.read`, `files.content.write`, `sharing.read` och `sharing.write`.
+- **Box** (`boxcom.rs`): klient-id, klienthemlighet och refresh-token sparas i nyckelringen.
+  - Förnyelsen sker under ett lås, med den senast sparade token, och den nya sparas innan den används. Två samtidiga sändningar kan därför inte förbruka samma engångstoken. Åtkomsttoken återanvänds tills den nästan gått ut.
+  - Uppladdning i ett anrop (multipart) upp till 50 MB. Mappar letas upp och skapas från roten.
+  - Import från Box, och delningslänk med åtkomst för alla med länken.
+- **Delningslänk** för alla tre tjänsterna via `transfer::share_link`, i appen under *Sändning* och i CLI med `fu dest link`.
+- **CLI:** `fu dest dropbox <namn> <appnyckel>` och `fu dest box <namn> <klient-id>` (klienthemligheten läses från stdin).
+- **Appen:** mottagardialogen har Dropbox och Box, med fältens namn efter tjänsten och knappen *Logga in hos …*. För Box behålls klienthemligheten vid en ny inloggning om fältet lämnas tomt.
+- **Testat** (`tests/dropbox_box.rs`, 2 tester, plus enhetstest för rubrikens ASCII), mot lokala servrar som svarar som Dropbox och Box:
+  - inloggning där ett svar med fel `state` avvisas
+  - Dropbox: leverans, ingen dubbelsändning, omsändning, en fil på 20 MB med ett förlorat svar mitt i och ett namn med å, ä och ö, sidbläddring vid listning, import, delningslänk två gånger och återkallad inloggning
+  - Box: tre bilder med två samtidiga sändningar ger en förnyelse och ingen nekad token, den nya token är sparad, omsändning, sidbläddring, import med omdirigerad nedladdning, avvisning av fil över 50 MB och utgången inloggning
+  - Testets Box-inloggning tas bort ur nyckelringen även om testet misslyckas. Core har nu **84 gröna tester**.
+- **Provat mot riktiga Dropbox:** inloggning med ditt konto, fem testbilder till `Urval-test/jobb`, en andra sändning som hoppade över alla fem, och import tillbaka (5 av 5, verifierade). Första försöket visade att behörigheten `files.metadata.read` saknades i appen; felet stoppade kön med Dropbox förklaring.
+- **Box är inte provat mot riktiga Box än.** Utvecklarkonsolen sparade inte omdirigeringen (*Some changes on the Configuration Page could not be saved*), även med 127.0.0.1. Enligt Box forum beror det på att appen skapats med ett vanligt Box-konto; konsolen sparar bara inställningar från ett utvecklarkonto.
+- **Luckor:**
+  - Box: filer över 50 MB (t.ex. video) kräver uppladdning i delar med SHA-1 per del, som inte är byggd.
+  - Uppladdningssessionerna sparas inte i kön, så ett nytt försök från kön börjar om filen.
+  - Porten 53682 måste vara ledig vid inloggning.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

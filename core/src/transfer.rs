@@ -49,11 +49,11 @@ pub trait Remote: Send {
     }
     /// Alla filer under `dir`, rekursivt, som (sökväg, storlek). Används vid import från molnet.
     fn list(&mut self, _dir: &str) -> Result<Vec<(String, u64)>, Fail> {
-        Err(Fail::stop("den här mottagartypen kan inte användas som källa för import (bara S3 och WebDAV)"))
+        Err(Fail::stop("den här mottagartypen kan inte användas som källa för import (S3, WebDAV, Dropbox och Box)"))
     }
     /// Hämtar `remote` till `local` och returnerar antalet byte.
     fn get(&mut self, _remote: &str, _local: &Path) -> Result<u64, Fail> {
-        Err(Fail::stop("den här mottagartypen kan inte användas som källa för import (bara S3 och WebDAV)"))
+        Err(Fail::stop("den här mottagartypen kan inte användas som källa för import (S3, WebDAV, Dropbox och Box)"))
     }
 }
 
@@ -63,9 +63,22 @@ pub fn connect(d: &Destination, secret: Option<&str>) -> Result<Box<dyn Remote>,
         "s3" => S3::connect(d, secret.unwrap_or("")).map(|f| Box::new(f) as Box<dyn Remote>),
         "webdav" => Dav::connect(d, secret.unwrap_or("")).map(|f| Box::new(f) as Box<dyn Remote>),
         "gdrive" => crate::gdrive::Drive::connect(d, secret).map(|f| Box::new(f) as Box<dyn Remote>),
+        "dropbox" => crate::dropbox::Dropbox::connect(d, secret).map(|f| Box::new(f) as Box<dyn Remote>),
+        "box" => crate::boxcom::BoxCom::connect(d, secret).map(|f| Box::new(f) as Box<dyn Remote>),
         "ftp" | "ftps" => Ftp::connect(d, secret.unwrap_or("")).map(|f| Box::new(f) as Box<dyn Remote>),
         _ => Ssh::connect(d, secret).map(|s| Box::new(s) as Box<dyn Remote>),
     }
+}
+
+/// Delningslänk till mappen `dir` hos mottagaren (Google Drive, Dropbox och Box). Alla med länken kan se mappen.
+pub fn share_link(d: &Destination, secret: Option<&str>, dir: &str) -> Result<String, String> {
+    let r = match d.protocol.as_str() {
+        "gdrive" => crate::gdrive::Drive::connect(d, secret).and_then(|mut g| g.share(dir)),
+        "dropbox" => crate::dropbox::Dropbox::connect(d, secret).and_then(|mut g| g.share(dir)),
+        "box" => crate::boxcom::BoxCom::connect(d, secret).and_then(|mut g| g.share(dir)),
+        _ => return Err(format!("{} kan inte ge delningslänkar (bara Google Drive, Dropbox och Box)", d.name)),
+    };
+    r.map_err(|f| f.msg)
 }
 
 fn parent_dirs(dir: &str) -> Vec<String> {
@@ -462,7 +475,7 @@ pub(crate) fn length(r: &Resp) -> Option<u64> {
 }
 
 /// Skriver svaret till `local` via `local.part` och returnerar antalet byte.
-fn save(mut r: Resp, local: &Path) -> Result<u64, Fail> {
+pub(crate) fn save(mut r: Resp, local: &Path) -> Result<u64, Fail> {
     if let Some(d) = local.parent() {
         std::fs::create_dir_all(d).map_err(|e| Fail::stop(format!("{}: {e}", d.display())))?;
     }

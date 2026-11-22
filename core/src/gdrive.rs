@@ -6,13 +6,11 @@ use crate::dest::Destination;
 use crate::transfer::{agent, http_err, ok, open_at, segments, Fail, Remote, Resp};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 const FOLDER: &str = "application/vnd.google-apps.folder";
-const LOGIN_WAIT: Duration = Duration::from_secs(300);
 
 /// Adresserna går att peka om till en lokal testserver med `FU_GOOGLE_BASE`.
 fn base(real: &str) -> String {
@@ -43,95 +41,21 @@ pub fn read_client_file(p: &Path) -> Result<Client, String> {
     Ok(Client { client_id: get("client_id")?, client_secret: get("client_secret")? })
 }
 
-fn random(n: usize) -> String {
-    use ring::rand::SecureRandom;
-    const CH: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
-    let mut b = vec![0u8; n];
-    ring::rand::SystemRandom::new().fill(&mut b).expect("slumptal");
-    b.iter().map(|x| CH[*x as usize % CH.len()] as char).collect()
-}
+pub use crate::oauth::{challenge, open_browser};
 
-pub fn challenge(verifier: &str) -> String {
-    use base64::Engine;
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(ring::digest::digest(&ring::digest::SHA256, verifier.as_bytes()))
-}
-
-/// Öppnar adressen i användarens webbläsare.
-pub fn open_browser(url: &str) {
-    #[cfg(windows)]
-    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(url).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
-}
-
-/// Svaret till webbläsaren efter inloggningen.
-fn reply(s: &mut std::net::TcpStream, ok: bool, text: &str) {
-    let body = format!("<!doctype html><meta charset=utf-8><title>Urval</title><body style=\"font:16px system-ui;margin:3em\"><h1>{}</h1><p>{text}</p>", if ok { "Klart" } else { "Inloggningen misslyckades" });
-    let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
-}
-
-/// Loggar in hos Google: `open` får inloggningsadressen (normalt `open_browser`). Väntar högst fem minuter på
-/// svaret och returnerar hemligheten som ska sparas i nyckelringen.
+/// Loggar in hos Google i webbläsaren och returnerar hemligheten som ska sparas i nyckelringen.
 pub fn login(c: &Client, open: &dyn Fn(&str)) -> Result<String, String> {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-    let redirect = format!("http://127.0.0.1:{}", l.local_addr().map_err(|e| e.to_string())?.port());
-    let (verifier, state) = (random(64), random(24));
-    let mut u = url::Url::parse(&auth_url()).map_err(|e| e.to_string())?;
-    u.query_pairs_mut()
-        .append_pair("client_id", &c.client_id)
-        .append_pair("redirect_uri", &redirect)
-        .append_pair("response_type", "code")
-        .append_pair("scope", SCOPE)
-        .append_pair("code_challenge", &challenge(&verifier))
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("state", &state)
-        .append_pair("access_type", "offline")
-        .append_pair("prompt", "consent"); // annars ges ingen ny refresh-token vid en andra inloggning
-    open(u.as_str());
-
-    l.set_nonblocking(true).map_err(|e| e.to_string())?;
-    let t0 = Instant::now();
-    let code = loop {
-        if t0.elapsed() > LOGIN_WAIT {
-            return Err("ingen inloggning inom fem minuter".into());
-        }
-        let mut s = match l.accept() {
-            Ok((s, _)) => s,
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(100));
-                continue;
-            }
-            Err(e) => return Err(e.to_string()),
-        };
-        s.set_nonblocking(false).ok();
-        s.set_read_timeout(Some(Duration::from_secs(10))).ok();
-        let mut line = String::new();
-        BufReader::new(&s).read_line(&mut line).ok();
-        let path = line.split_whitespace().nth(1).unwrap_or("/");
-        let q: HashMap<String, String> = url::Url::parse(&format!("http://x{path}")).map(|u| u.query_pairs().into_owned().collect()).unwrap_or_default();
-        if q.get("state") != Some(&state) {
-            reply(&mut s, false, "Svaret hörde inte till den här inloggningen."); // t.ex. favicon eller en gammal flik
-            continue;
-        }
-        if let Some(e) = q.get("error") {
-            reply(&mut s, false, "Du kan stänga fliken.");
-            return Err(format!("Google nekade inloggningen: {e}"));
-        }
-        let Some(code) = q.get("code") else { continue };
-        reply(&mut s, true, "Urval är inloggat hos Google Drive. Du kan stänga fliken.");
-        break code.clone();
+    let p = crate::oauth::Provider {
+        name: "Google Drive",
+        auth_url: auth_url(),
+        token_url: token_url(),
+        // prompt=consent: annars ges ingen ny refresh-token vid en andra inloggning.
+        params: vec![("scope", SCOPE), ("access_type", "offline"), ("prompt", "consent")],
+        pkce: true,
+        fixed_port: None,
     };
-
-    let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
-    let mut r = a
-        .post(&token_url())
-        .send_form([("client_id", c.client_id.as_str()), ("client_secret", c.client_secret.as_str()), ("code", code.as_str()), ("code_verifier", verifier.as_str()), ("grant_type", "authorization_code"), ("redirect_uri", redirect.as_str())])
-        .map_err(|e| e.to_string())?;
-    let v: Value = r.body_mut().read_json().map_err(|e| format!("token: {e}"))?;
-    let refresh = v.get("refresh_token").and_then(Value::as_str).ok_or_else(|| format!("Google gav ingen refresh-token: {v}"))?;
-    Ok(json!({ "client_id": c.client_id, "client_secret": c.client_secret, "refresh_token": refresh }).to_string())
+    let v = crate::oauth::login(&p, &c.client_id, Some(&c.client_secret), open)?;
+    Ok(json!({ "client_id": c.client_id, "client_secret": c.client_secret, "refresh_token": v["refresh_token"] }).to_string())
 }
 
 pub struct Drive {
@@ -317,22 +241,8 @@ impl Remote for Drive {
     }
 }
 
-/// Delningslänk till mappen `dir` hos mottagaren (bara Google Drive).
-pub fn share_link(d: &Destination, secret: Option<&str>, dir: &str) -> Result<String, String> {
-    if d.protocol != "gdrive" {
-        return Err(format!("{} kan inte ge delningslänkar (bara Google Drive)", d.name));
-    }
-    Drive::connect(d, secret).and_then(|mut g| g.share(dir)).map_err(|f| f.msg)
-}
-
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn pkce_challenge_is_base64url_sha256() {
-        // Värdet räknat fristående med Pythons hashlib och base64.urlsafe_b64encode.
-        assert_eq!(super::challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWXcxXwk"), "EuhrCo_9Wfk7QtQZDJNx1EJWnXsXjDTl488XD7FPmHU");
-    }
-
     #[test]
     fn names_are_quoted_and_paths_split() {
         assert_eq!(super::q_str("Anna's \\ bilder"), r"'Anna\'s \\ bilder'");

@@ -280,11 +280,11 @@ fn login_deliver_resume_and_share() {
     assert_eq!(queue::run(&job, &secrets).unwrap().sent, 3);
     assert_eq!(drive_files("Leveranser/jobb").len(), 3, "omsändningen ersätter, Drive får inga dubbletter");
 
-    let link = gdrive::share_link(&d, Some(&secret), "Leveranser/jobb").unwrap();
+    let link = fotourval_core::transfer::share_link(&d, Some(&secret), "Leveranser/jobb").unwrap();
     let shared = server().lock().unwrap().shared.clone();
     assert_eq!(shared.len(), 1);
     assert_eq!(link, format!("https://drive.google.com/drive/folders/{}", shared[0]));
-    assert!(gdrive::share_link(&d, Some(&secret), "Finns/inte").is_err());
+    assert!(fotourval_core::transfer::share_link(&d, Some(&secret), "Finns/inte").is_err());
 }
 
 #[test]
