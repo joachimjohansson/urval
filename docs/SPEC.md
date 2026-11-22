@@ -394,10 +394,25 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
     | utan import | 16 | 32 | **32** | 40–48 | 48 ms | 0 % | – |
     | med import | 16 | 48 | **56–64** | 80–88 | 104–432 ms | 6,6–9,5 % | 139–140 MB/s, 0 fel |
 
+    Spår för toppen, inte utrett: enligt Event Timing gick 412,7 av 432 ms åt i själva tangenthanteraren (`processingEnd − processingStart`). Det är alltså synkront arbete eller skräpinsamling på huvudtråden, inte rendering eller import-I/O.
     Målet *≤ 100 ms p95 under import* nås. Det finns dock en enstaka topp på 432 ms som måste förklaras innan v1 och som ska få ett eget acceptanskriterium, till exempel *max ≤ 250 ms*. Begränsningar: källan är en NVMe och inte ett kort, testfilerna låg delvis i OS-cachen, och tillbakaläsningen gick via OS-cachen. Testet behöver göras om med riktiga kortläsare och med tillbakaläsning förbi cachen.
   - Bilder som inte var förladdade: bara 1 mätning per körning (128–333 ms). Event Timing fångar inte de bytena, eftersom bilden ritas efter nästa bildruta. De behöver en egen mätning med avstängd förladdning.
   - Dubbel rAF ger fel värden i WebView2 (p50 5 ms) och används inte för R1.
-  - **Inte testat:** bildbyte medan en import pågår, samt macOS (WKWebView) och Linux (WebKitGTK).
+  - **Inte testat:** macOS (WKWebView) och Linux (WebKitGTK).
+- **R3, ExifTool** (`bench/exiftool.ps1`, `reports/exiftool-r3.txt`, ExifTool 13.64 i `-stay_open`-läge, 245 RAW-filer med varm OS-cache):
+
+  | Operation | 1 process | 4 processer | 8 processer | Mål |
+  |---|---|---|---|---|
+  | Läsa importfält (tid, delsekunder, offset, kamera, serienummer, bildnummer, orientering) med `-fast` | 46–50 filer/s | 115–121 | 131–172 | ≥ 300 → **ej godkänd** |
+  | Läsa alla taggar (`-G -j`) för metadatapanelen | 28–29 filer/s | – | – | – |
+  | Skapa XMP-sidecar från grunden, 5 fält | 346–360 filer/s | – | – | ≥ 50 → godkänd |
+  | Uppdatera sidecar, massändring | 151–160 filer/s | – | – | ≥ 50 → godkänd |
+  | Uppdatera sidecar, ett anrop per fil | 117–126 filer/s | 178–200 | 182 | ≥ 50 → godkänd |
+
+  - **Bevarande:** 245 av 245 sidecars hade rätt slutvärde och kvar de främmande fälten (`dc:Subject` med å/ä/ö, `photoshop:Credit`). 0 RAW-filer ändrades (storlek och mtime före och efter).
+  - **Följd för arkitekturen:** ExifTool behålls för **skrivning av XMP** och för **metadatapanelen**, som läses vid behov för den bild som visas. Importfälten läses i stället **i Rust-kärnan** i samma läsning som förhandsvisningen. Antingen via LibRaw, som redan öppnar filen på 1,4–3 ms, eller via en EXIF-läsare i Rust. Det är en ny spik: kontrollera att den täcker delsekunder, tidszon och serienummer för alla format.
+  - **Serienummer saknas** för 54 av 245 filer (bland annat Fuji X100S och vissa DNG). Sorteringsnyckeln och identifieringen av kamerahus måste ha en reservväg (till exempel `InternalSerialNumber` eller märke + modell + användarens namn på kameran).
+  - Mätt med varm OS-cache på NVMe. Läsning från kort blir långsammare.
 
 **Projektets placering:** källkoden bör ligga utanför OneDrive, till exempel i `C:\dev\fotourval`. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk. Den här specifikationen kan ligga kvar här eller flyttas in i repot.
 
