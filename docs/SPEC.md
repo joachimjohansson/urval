@@ -413,8 +413,22 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - **Följd för arkitekturen:** ExifTool behålls för **skrivning av XMP** och för **metadatapanelen**, som läses vid behov för den bild som visas. Importfälten läses i stället **i Rust-kärnan** i samma läsning som förhandsvisningen. Antingen via LibRaw, som redan öppnar filen på 1,4–3 ms, eller via en EXIF-läsare i Rust. Det är en ny spik: kontrollera att den täcker delsekunder, tidszon och serienummer för alla format.
   - **Serienummer saknas** för 54 av 245 filer (bland annat Fuji X100S och vissa DNG). Sorteringsnyckeln och identifieringen av kamerahus måste ha en reservväg (till exempel `InternalSerialNumber` eller märke + modell + användarens namn på kameran).
   - Mätt med varm OS-cache på NVMe. Läsning från kort blir långsammare.
+- **R4, verifierad parallell kopiering** (`bench/r4.ps1`, `src/bin/import_bench.rs`, `reports/r4-import.txt`, 6,59 GB och 247 filer, 2 trådar som "kort", källa och destination på **samma** NVMe eftersom datorn bara har en disk, två varv växelvis):
 
-**Projektets placering:** källkoden bör ligga utanför OneDrive, till exempel i `C:\dev\fotourval`. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk. Den här specifikationen kan ligga kvar här eller flyttas in i repot.
+  | Metod | Varv 1 | Varv 2 |
+  |---|---|---|
+  | robocopy (en tråd, ingen fsync) | 165 MB/s | 229 MB/s |
+  | robocopy /MT:2 | 180 MB/s | 196 MB/s |
+  | robocopy /J (ocachad, ingen fsync) | 167 MB/s | 166 MB/s |
+  | vår, utan verifiering (fsync per fil) | 159 MB/s | 194 MB/s |
+  | vår, verifiering via OS-cachen | 158 MB/s | 159 MB/s |
+  | **vår, verifiering förbi cachen (`FILE_FLAG_NO_BUFFERING`)** | **147 MB/s** | **174 MB/s** |
+
+  - Den fullständiga varianten (fsync, tillbakaläsning förbi cachen, kontrollsumma och skydd mot överskrivning) når **76–82 %** av bästa robocopy i samma varv, och 88–105 % av `robocopy /J`. **Målet ≥ 90 % nås inte säkert.** Spridningen mellan varven är stor (robocopy 165–229 MB/s). Disken, termisk strypning eller Defenders realtidsskanning av nya filer gör siffrorna osäkra, och testet behöver göras om med kort och separat destination.
+  - **Fsync tar 70–84 % av trådtiden.** Robocopy synkar aldrig, så dess "klart" betyder inte att datan ligger säkert på disken. Förbättring att pröva: verifiera i en egen pipeline (fil *k* fsyncas och verifieras medan fil *k+1* kopieras), i stället för allt i följd per tråd.
+  - **Säkerhet, verifierat:** 247 av 247 filer, 0 fel. En andra körning mot samma destination vägrar med *os error 183* utan att skriva över något och lämnar inga `.part`-filer. **Viktigt fynd:** `std::fs::rename` skriver över målfilen på Windows (`MOVEFILE_REPLACE_EXISTING`). Slutnamnet sätts därför med hårdlänk följd av radering, eftersom hårdlänken misslyckas om namnet finns. På FAT32/exFAT-destinationer, som saknar hårdlänkar, behövs en annan lösning (till exempel `MoveFileExW` utan ersättningsflagga).
+
+**Projektets placering:** källkoden ligger i `C:\dev\fotourval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 
 ---
 
