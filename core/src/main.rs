@@ -12,7 +12,10 @@ const USAGE: &str = "Användning:
   fu verify <jobbmapp>                       läs om alla importerade filer och jämför kontrollsummor
   fu previews <jobbmapp> [--screen <px>]     skapa miniatyrer (P2) och skärmbilder (P4) för hela jobbet
   fu preview <jobbmapp> <filnamn> [thumb|screen|full]   skriv ut sökvägen till en förhandsvisning (P0)
-  fu mark <jobbmapp> <filnamn> [rating=0-5] [color=red|…|] [flag=pick|reject|] [caption=…] [keywords=…] [creator=…] [rights=…]
+  fu mark <jobbmapp> <filnamn> [rating=0-5] [color=red|…|] [flag=pick|reject|] [<fält>=<värde eller mall>]…
+       fält: caption keywords creator rights headline object_name city sublocation state country country_code
+             credit source byline_title instructions transmission_ref category supp_categories persons
+       mall: {stad} {STAD} {land} {plats} {datum[:MMMM D]} {ap_datum} {bildtext} {fotograf} … (se fields.rs)
   fu xmp <jobbmapp>                          skriv ändringar till XMP-sidecars och hämta in ändringar från andra program
   fu conflicts <jobbmapp>                    olösta XMP-konflikter
   fu resolve <jobbmapp> <filnamn> <fält> ours|theirs   lös en konflikt
@@ -21,7 +24,9 @@ const USAGE: &str = "Användning:
        mall: text och {datum[:YYYYMMDD]} {tid[:hhmmss]} {jobb} {kamera} {original} {löpnr[:4]}
   fu rename <jobbmapp> --resume | --rollback | --undo   avbrutet namnbyte: slutför / rulla tillbaka; ångra senaste
   fu export <jobbmapp> <leveransmapp> [--original | --size <px>] [--quality <1-100>] [--picks] [--min-rating <n>]
-            [--not-rejected] [--color <färg>] [--run]   förhandsgranska export av ett urval; --run genomför den
+            [--not-rejected] [--color <färg>] [--profile <namn>] [--correct <rättelse>] [--run]
+            förhandsgranska export av ett urval, med mottagarprofil kontrolleras varje bild; --run genomför den
+  fu profiles                                mottagarprofiler och var de ligger
   fu video <jobbmapp> <filnamn> [--proxy]   klippets längd, kodek och upplösning; --proxy skapar uppspelningskopia";
 
 fn video_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
@@ -47,22 +52,31 @@ fn export_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
     let flag = |f: &str| args.iter().any(|a| a == f);
     let value = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
     let num = |f: &str, d: i64| value(f).map(|v| v.parse::<i64>().map_err(|_| format!("{f} måste vara ett tal"))).transpose().map(|v| v.unwrap_or(d));
+    let profile = value("--profile").map(|n| fotourval_core::profile::load(&n)).transpose()?;
+    let correction = value("--correct").unwrap_or_default();
     let mode = if flag("--original") {
         Mode::Original
+    } else if let (Some(p), false) = (&profile, flag("--size") || flag("--quality")) {
+        p.mode()
     } else {
         Mode::Jpeg { max_edge: num("--size", 0)?.max(0) as u32, quality: num("--quality", 90)?.clamp(1, 100) as i32 }
     };
     let sel = Selection { ids: None, picks: flag("--picks"), min_rating: num("--min-rating", 0)?, not_rejected: flag("--not-rejected"), color: value("--color") };
-    let plan = export::plan(&c, job, &dest, &sel, mode)?;
+    let delivery = profile.as_ref().map(|p| export::Delivery { profile: p, correction: &correction });
+    let plan = export::plan_for(&c, job, &dest, &sel, mode, delivery.as_ref())?;
     for it in plan.items.iter().take(10) {
         println!("{} → {}{}", it.src, it.out, it.sidecar.as_ref().map(|s| format!(" + {s}")).unwrap_or_default());
     }
-    println!("{} bilder, {} filer, {} problem", plan.photos, plan.items.len(), plan.problems.len());
+    let errors = plan.issues.iter().filter(|i| i.error).count();
+    println!("{} bilder, {} filer, {} problem, {} fel och {} varningar mot profilen", plan.photos, plan.items.len(), plan.problems.len(), errors, plan.issues.len() - errors);
     if !plan.skipped.is_empty() {
         println!("hoppar över {} videoklipp (kan inte exporteras som JPEG)", plan.skipped.len());
     }
     plan.problems.iter().take(10).for_each(|p| println!("  PROBLEM: {p}"));
-    if !plan.problems.is_empty() {
+    for i in plan.issues.iter().take(20) {
+        println!("  {} {}: {}", if i.error { "FEL" } else { "obs" }, i.file, i.message);
+    }
+    if !plan.problems.is_empty() || errors > 0 {
         return Ok(ExitCode::from(2));
     }
     if flag("--run") {
@@ -245,6 +259,14 @@ fn print_report(r: &[import::SourceReport]) -> bool {
 
 fn run(args: &[String]) -> Result<ExitCode, String> {
     let cmd = args.first().map(String::as_str).ok_or(USAGE)?;
+    if cmd == "profiles" {
+        use fotourval_core::profile;
+        for p in profile::list()? {
+            println!("{}  ({}, minst {} px, kräver: {})", p.name, if p.format.is_empty() { "jpeg" } else { &p.format }, p.min_edge, p.required.join(", "));
+        }
+        println!("mapp: {}", profile::dir().display());
+        return Ok(ExitCode::SUCCESS);
+    }
     let job = PathBuf::from(args.get(1).ok_or(USAGE)?);
     let open = |job: &Path| db::open(job).map_err(|e| e.to_string());
     match cmd {

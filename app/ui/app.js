@@ -358,6 +358,20 @@ for (const [id, key] of [['f-rating', 'rating'], ['f-flag', 'flag'], ['f-color',
 // ---------- metadata, XMP och kameror (steg 4) ----------
 const FIELD_NAMES = { rating: 'Betyg', label: 'Färgetikett', caption: 'Bildtext', keywords: 'Nyckelord', creator: 'Kreatör', rights: 'Upphovsrätt' };
 const TEXT_FIELDS = ['caption', 'keywords', 'creator', 'rights'];
+// Nyhetsfälten kommer från kärnans register (fields.rs), så att panelen alltid har samma fält som XMP och exporten.
+invoke('text_fields').then((fs) => {
+  const box = $('news-fields');
+  for (const f of fs.filter((f) => f.news)) {
+    const lab = el('label', '', f.label + ' ');
+    const inp = el('input');
+    Object.assign(inp, { name: f.key, spellcheck: false, placeholder: f.list ? 'flera skiljs med komma' : '' });
+    lab.append(inp);
+    box.append(lab);
+    TEXT_FIELDS.push(f.key);
+    FIELD_NAMES[f.key] = f.label;
+  }
+  $('news-vars').textContent = fs.map((f) => `{${f.var}}`).join(' ');
+}).catch((e) => toast(`Nyhetsfälten kunde inte läsas: ${e}`));
 const metaCache = new Map(); // id -> [[tagg, värde], ...]
 let panelOpen = false, panelTimer = 0, lastPulled = 0, lastConflicts = 0;
 
@@ -599,20 +613,43 @@ const expArgs = () => ({
   original: $('exp-mode').value === 'original',
   size: +$('exp-size').value,
   quality: Math.min(100, Math.max(1, parseInt($('exp-quality').value || '90', 10) || 90)),
+  profile: $('exp-profile').value,
+  correction: $('exp-correct').value,
 });
+let expProfiles = [];
 
 async function expPreview() {
   $('exp-size').disabled = $('exp-quality').disabled = $('exp-mode').value === 'original';
   let p;
   try { p = await invoke('export_preview', expArgs()); } catch (e) { $('exp-summary').textContent = String(e); expOk = false; $('exp-run').disabled = true; return; }
-  expOk = p.problems.length === 0 && p.files > 0;
+  const errors = p.issues.filter((i) => i.error).length, warns = p.issues.length - errors;
+  expOk = p.problems.length === 0 && errors === 0 && p.files > 0;
   $('exp-run').disabled = !expOk || expBusy;
-  $('exp-summary').textContent = p.files ? `${p.photos} bilder, ${p.files} filer.` : '';
-  $('exp-problems').replaceChildren(...p.problems.slice(0, 20).map((x) => el('li', '', x)));
+  const check = $('exp-profile').value ? ` Kontroll mot mottagaren: ${errors ? `${errors} fel` : 'inga fel'}${warns ? `, ${warns} varningar` : ''}.` : '';
+  $('exp-summary').textContent = p.files ? `${p.photos} bilder, ${p.files} filer.${check}` : '';
+  const items = [
+    ...p.problems.map((x) => el('li', '', x)),
+    ...p.issues.filter((i) => i.error).map((i) => el('li', '', `${i.file}: ${i.message}`)),
+    ...p.issues.filter((i) => !i.error).map((i) => el('li', 'warn', `${i.file}: ${i.message}`)),
+  ];
+  $('exp-problems').replaceChildren(...items.slice(0, 30));
 }
 
-for (const id of ['exp-dest', 'exp-mode', 'exp-size', 'exp-quality', 'exp-sel', 'exp-view']) {
-  $(id).addEventListener(id === 'exp-dest' || id === 'exp-quality' ? 'input' : 'change', () => { clearTimeout(expTimer); expTimer = setTimeout(expPreview, 200); });
+// En profil sätter format, storlek och kvalitet; de kan ändras efteråt.
+$('exp-profile').addEventListener('change', () => {
+  const pr = expProfiles.find((x) => x.name === $('exp-profile').value);
+  $('exp-profile-note').hidden = !pr;
+  if (!pr) return;
+  $('exp-profile-note').textContent = pr.note + (pr.min_edge ? ` Minst ${pr.min_edge} px på långsidan.` : '');
+  $('exp-mode').value = pr.format === 'original' ? 'original' : 'jpeg';
+  const size = $('exp-size'), v = String(pr.max_edge || 0);
+  if (![...size.options].some((o) => o.value === v)) size.append(new Option(`${v} px`, v));
+  size.value = v;
+  if (pr.quality) $('exp-quality').value = pr.quality;
+});
+
+for (const id of ['exp-dest', 'exp-mode', 'exp-size', 'exp-quality', 'exp-sel', 'exp-view', 'exp-profile', 'exp-correct']) {
+  $(id).addEventListener(['exp-dest', 'exp-quality', 'exp-correct'].includes(id) ? 'input' : 'change', () => { clearTimeout(expTimer); expTimer = setTimeout(expPreview, 200); });
 }
 
 $('exp-open').onclick = (e) => {
@@ -625,7 +662,12 @@ $('exp-open').onclick = (e) => {
   (n > 1 ? $('exp-sel') : $('exp-view')).checked = true;
   $('exp-progress').hidden = true;
   $('exp').showModal();
-  expPreview();
+  invoke('profiles').then((ps) => {
+    expProfiles = ps;
+    const s = $('exp-profile'), keep = s.value;
+    s.replaceChildren(new Option('Ingen profil', ''), ...ps.map((p) => new Option(p.name, p.name)));
+    s.value = ps.some((p) => p.name === keep) ? keep : '';
+  }).catch((e) => toast(`Profilerna kunde inte läsas: ${e}`)).finally(expPreview);
 };
 
 window.__TAURI__.event.listen('export-progress', (e) => {

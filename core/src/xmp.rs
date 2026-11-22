@@ -5,7 +5,7 @@
 //! - Originalfiler ändras aldrig. Fält vi inte hanterar (Lightroom-inställningar, andra namnrymder) lämnas orörda.
 //! - Sidecar: `IMG_0001.xmp` för RAW (Adobes konvention), `IMG_0001.JPG.xmp` för andra format, så att RAW+JPEG aldrig delar fil.
 use crate::exiftool::ExifTool;
-use crate::query::normalize_keywords;
+use crate::fields::{self, TEXT_FIELDS};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -13,9 +13,12 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use xxhash_rust::xxh3::xxh3_128;
 
-pub const FIELDS: [&str; 6] = ["rating", "label", "caption", "keywords", "creator", "rights"];
-const TAGS: [&str; 6] = ["XMP-xmp:Rating", "XMP-xmp:Label", "XMP-dc:Description", "XMP-dc:Subject", "XMP-dc:Creator", "XMP-dc:Rights"];
-const JSON_KEYS: [&str; 6] = ["Rating", "Label", "Description", "Subject", "Creator", "Rights"];
+/// (fält, XMP-tagg, JSON-nyckel): betyg och etikett, sedan alla textfält i registret.
+fn spec() -> Vec<(&'static str, &'static str, &'static str)> {
+    let mut v = vec![("rating", "XMP-xmp:Rating", "Rating"), ("label", "XMP-xmp:Label", "Label")];
+    v.extend(TEXT_FIELDS.iter().map(|f| (f.key, f.xmp, f.json)));
+    v
+}
 /// Lightrooms standardetiketter. Andra etikettsträngar lämnas orörda i filen men visas inte som färg.
 const LABELS: [(&str, &str); 5] = [("red", "Red"), ("yellow", "Yellow"), ("green", "Green"), ("blue", "Blue"), ("purple", "Purple")];
 const RAW_EXT: &[&str] = &["cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl"];
@@ -54,11 +57,10 @@ struct State {
     base: Fields,
 }
 
-fn ours_from(rating: i64, color: &str, flag: &str, text: [String; 4]) -> Fields {
+fn ours_from(rating: i64, color: &str, flag: &str, text: Vec<String>) -> Fields {
     let rating = if flag == "reject" { "-1".to_string() } else if rating > 0 { rating.to_string() } else { String::new() };
     let label = LABELS.iter().find(|(c, _)| *c == color).map(|(_, l)| l.to_string()).unwrap_or_default();
-    let [caption, keywords, creator, rights] = text;
-    FIELDS.iter().map(|f| f.to_string()).zip([rating, label, caption, keywords, creator, rights]).collect()
+    spec().iter().map(|s| s.0.to_string()).zip([rating, label].into_iter().chain(text)).collect()
 }
 
 fn to_json(f: &Fields) -> String {
@@ -86,7 +88,7 @@ fn read_theirs(et: &mut ExifTool, paths: &[PathBuf]) -> Result<HashMap<String, F
     let mut out = HashMap::new();
     for chunk in paths.chunks(50) {
         let mut args: Vec<String> = ["-j", "-n", "-sep", ", "].iter().map(|s| s.to_string()).collect();
-        args.extend(TAGS.iter().map(|t| format!("-{t}")));
+        args.extend(spec().iter().map(|s| format!("-{}", s.1)));
         args.extend(chunk.iter().map(|p| p.to_string_lossy().into_owned()));
         let o = et.run(&args).map_err(|e| e.to_string())?;
         if o.stdout.trim().is_empty() {
@@ -96,7 +98,7 @@ fn read_theirs(et: &mut ExifTool, paths: &[PathBuf]) -> Result<HashMap<String, F
         for obj in v.as_array().into_iter().flatten() {
             let src = obj.get("SourceFile").and_then(Value::as_str).unwrap_or_default();
             let mut f = Fields::new();
-            for (field, key) in FIELDS.iter().zip(JSON_KEYS) {
+            for (field, _, key) in spec() {
                 let s = match obj.get(key) {
                     None | Some(Value::Null) => String::new(),
                     Some(Value::Number(n)) => n.to_string(),
@@ -104,10 +106,10 @@ fn read_theirs(et: &mut ExifTool, paths: &[PathBuf]) -> Result<HashMap<String, F
                     Some(Value::Array(a)) => a.iter().map(|x| x.as_str().map(str::to_string).unwrap_or_else(|| x.to_string())).collect::<Vec<_>>().join(", "),
                     Some(x) => x.to_string(),
                 };
-                let s = match *field {
+                let s = match field {
                     "rating" if s == "0" => String::new(),
-                    "keywords" => normalize_keywords(&s),
-                    _ => s.trim().to_string(),
+                    "rating" | "label" => s.trim().to_string(),
+                    _ => fields::normalize(field, &s),
                 };
                 f.insert(field.to_string(), s);
             }
@@ -119,8 +121,9 @@ fn read_theirs(et: &mut ExifTool, paths: &[PathBuf]) -> Result<HashMap<String, F
 
 fn write(et: &mut ExifTool, path: &Path, fields: &Fields) -> Result<(), String> {
     let mut args: Vec<String> = ["-overwrite_original", "-sep", ", "].iter().map(|s| s.to_string()).collect();
+    let spec = spec();
     for (f, v) in fields {
-        let tag = TAGS[FIELDS.iter().position(|x| x == f).unwrap()];
+        let tag = spec.iter().find(|s| s.0 == f).unwrap().1;
         args.push(format!("-{tag}={v}"));
     }
     args.push(path.to_string_lossy().into_owned());
@@ -145,28 +148,30 @@ fn apply_theirs(c: &Connection, id: i64, field: &str, v: &str) -> rusqlite::Resu
             let color = LABELS.iter().find(|(_, l)| l.eq_ignore_ascii_case(v)).map(|(c, _)| *c).unwrap_or("");
             c.execute("UPDATE file SET color = ?1 WHERE id = ?2", params![color, id])
         }
-        "caption" | "keywords" | "creator" | "rights" => c.execute(&format!("UPDATE file SET {field} = ?1 WHERE id = ?2"), params![v, id]),
+        f if fields::get(f).is_some() => c.execute(&format!("UPDATE file SET {f} = ?1 WHERE id = ?2"), params![v, id]),
         _ => Ok(0),
     }
     .map(|_| ())
 }
 
 fn load(c: &Connection) -> rusqlite::Result<Vec<Row>> {
-    let mut s = c.prepare(
-        "SELECT f.id, f.dest_rel, f.rating, f.color, f.flag, f.caption, f.keywords, f.creator, f.rights, f.xmp_dirty,
-                x.size, x.mtime_ns, x.hash, x.seen, x.base
+    let mut s = c.prepare(&format!(
+        "SELECT f.id, f.dest_rel, f.rating, f.color, f.flag, f.xmp_dirty,
+                x.size, x.mtime_ns, x.hash, x.seen, x.base, {}
          FROM file f LEFT JOIN xmp_state x ON x.file_id = f.id WHERE f.state = 'committed' ORDER BY f.id",
-    )?;
+        TEXT_FIELDS.iter().map(|f| format!("f.{}", f.key)).collect::<Vec<_>>().join(", ")
+    ))?;
     let rows = s.query_map([], |r| {
-        let state = match r.get::<_, Option<i64>>(10)? {
-            Some(size) => Some(State { size, mtime_ns: r.get(11)?, hash: r.get(12)?, seen: from_json(&r.get::<_, String>(13)?), base: from_json(&r.get::<_, String>(14)?) }),
+        let state = match r.get::<_, Option<i64>>(6)? {
+            Some(size) => Some(State { size, mtime_ns: r.get(7)?, hash: r.get(8)?, seen: from_json(&r.get::<_, String>(9)?), base: from_json(&r.get::<_, String>(10)?) }),
             None => None,
         };
+        let text = (0..TEXT_FIELDS.len()).map(|i| r.get(11 + i)).collect::<rusqlite::Result<Vec<String>>>()?;
         Ok(Row {
             id: r.get(0)?,
             dest_rel: r.get(1)?,
-            ours: ours_from(r.get(2)?, &r.get::<_, String>(3)?, &r.get::<_, String>(4)?, [r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?]),
-            dirty: r.get(9)?,
+            ours: ours_from(r.get(2)?, &r.get::<_, String>(3)?, &r.get::<_, String>(4)?, text),
+            dirty: r.get(5)?,
             state,
         })
     })?;
@@ -237,7 +242,7 @@ pub fn sync(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Report,
         let base = r.state.as_ref().map(|s| s.base.clone());
         let (mut to_write, mut new_base, mut conflicts) = (Fields::new(), Fields::new(), vec![]);
         let mut pulled = false;
-        for f in FIELDS {
+        for (f, _, _) in spec() {
             let t = theirs.as_ref().map(|t| t.get(f).cloned().unwrap_or_default());
             let mut o = r.ours.get(f).cloned().unwrap_or_default();
             // En etikett som inte är en av våra färger (t.ex. Bridges "Select") ägs av det andra programmet:
@@ -285,7 +290,7 @@ pub fn sync(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Report,
         }
         rep.conflicts += conflicts.len();
         rep.pulled += pulled as usize;
-        let mut seen = theirs.clone().unwrap_or_else(|| FIELDS.iter().map(|f| (f.to_string(), String::new())).collect());
+        let mut seen = theirs.clone().unwrap_or_else(|| spec().iter().map(|s| (s.0.to_string(), String::new())).collect());
         if !to_write.is_empty() {
             if let Err(e) = write(et, &p, &to_write) {
                 rep.errors.push(e);

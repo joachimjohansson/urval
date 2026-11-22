@@ -5,7 +5,7 @@
 use fotourval_core::exiftool::ExifTool;
 use fotourval_core::preview::{Item, Level, Previews};
 use fotourval_core::rusqlite::Connection;
-use fotourval_core::{cache, db, export, preview, query, rename, sched, xmp};
+use fotourval_core::{cache, db, export, fields, preview, profile, query, rename, sched, xmp};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -54,6 +54,8 @@ struct PhotoDto {
     conflicts: Vec<String>,
     duration_ms: i64,
     codec: String,
+    #[serde(flatten)]
+    news: std::collections::BTreeMap<String, String>,
 }
 
 fn dtos(c: &Connection) -> Result<Vec<PhotoDto>, String> {
@@ -76,6 +78,7 @@ fn dtos(c: &Connection) -> Result<Vec<PhotoDto>, String> {
             conflicts: p.conflicts,
             duration_ms: p.duration_ms,
             codec: p.codec,
+            news: p.news,
         })
         .collect())
 }
@@ -331,6 +334,36 @@ struct ExportPreview {
     photos: usize,
     files: usize,
     problems: Vec<String>,
+    issues: Vec<profile::Issue>,
+}
+
+#[derive(Serialize)]
+struct FieldDto {
+    key: &'static str,
+    label: &'static str,
+    var: &'static str,
+    list: bool,
+    news: bool,
+}
+
+/// Textfälten i katalogen, för metadatapanelen.
+#[tauri::command]
+fn text_fields() -> Vec<FieldDto> {
+    fields::TEXT_FIELDS.iter().enumerate().map(|(i, f)| FieldDto { key: f.key, label: f.label, var: f.var, list: f.list, news: i >= 4 }).collect()
+}
+
+/// Mottagarprofilerna (skapar förinställningarna första gången).
+#[tauri::command]
+fn profiles() -> Result<Vec<profile::Profile>, String> {
+    profile::list()
+}
+
+/// Planerar med eller utan profil (`profile` tom = ingen).
+fn plan_export(job: &Job, dest: &std::path::Path, ids: Vec<i64>, mode: export::Mode, profile: &str, correction: &str) -> Result<export::Plan, String> {
+    let sel = export::Selection { ids: Some(ids), ..Default::default() };
+    let prof = (!profile.is_empty()).then(|| profile::load(profile)).transpose()?;
+    let delivery = prof.as_ref().map(|p| export::Delivery { profile: p, correction });
+    export::plan_for(&job.conn, &job.dir, dest, &sel, mode, delivery.as_ref())
 }
 
 fn export_mode(original: bool, size: u32, quality: i32) -> export::Mode {
@@ -342,16 +375,16 @@ fn export_mode(original: bool, size: u32, quality: i32) -> export::Mode {
 }
 
 #[tauri::command]
-fn export_preview(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, st: State<AppState>) -> Result<ExportPreview, String> {
+#[allow(clippy::too_many_arguments)]
+fn export_preview(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, profile: String, correction: String, st: State<AppState>) -> Result<ExportPreview, String> {
     let g = st.job.lock().unwrap();
     let job = g.as_ref().ok_or("inget jobb öppet")?;
     let dest = PathBuf::from(dest.trim());
     if dest.as_os_str().is_empty() {
-        return Ok(ExportPreview { photos: 0, files: 0, problems: vec!["ange en leveransmapp".into()] });
+        return Ok(ExportPreview { photos: 0, files: 0, problems: vec!["ange en leveransmapp".into()], issues: vec![] });
     }
-    let sel = export::Selection { ids: Some(ids), ..Default::default() };
-    let p = export::plan(&job.conn, &job.dir, &dest, &sel, export_mode(original, size, quality))?;
-    Ok(ExportPreview { photos: p.photos, files: p.items.len(), problems: p.problems })
+    let p = plan_export(job, &dest, ids, export_mode(original, size, quality), &profile, &correction)?;
+    Ok(ExportPreview { photos: p.photos, files: p.items.len(), problems: p.problems, issues: p.issues })
 }
 
 #[derive(Serialize)]
@@ -364,7 +397,8 @@ struct ExportResult {
 
 /// Exporterar utanför huvudtråden och skickar händelsen "export-progress" med (klara, totalt).
 #[tauri::command]
-async fn export_run(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, app: tauri::AppHandle) -> Result<ExportResult, String> {
+#[allow(clippy::too_many_arguments)]
+async fn export_run(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, profile: String, correction: String, app: tauri::AppHandle) -> Result<ExportResult, String> {
     use tauri::Emitter;
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
@@ -372,8 +406,7 @@ async fn export_run(ids: Vec<i64>, dest: String, original: bool, size: u32, qual
             let g = st.job.lock().unwrap();
             let job = g.as_ref().ok_or("inget jobb öppet")?;
             let mode = export_mode(original, size, quality);
-            let sel = export::Selection { ids: Some(ids), ..Default::default() };
-            (job.dir.clone(), export::plan(&job.conn, &job.dir, &PathBuf::from(dest.trim()), &sel, mode)?, mode)
+            (job.dir.clone(), plan_export(job, &PathBuf::from(dest.trim()), ids, mode, &profile, &correction)?, mode)
         };
         let threads = sched::Scheduler::default_threads();
         let r = export::run(&dir, &PathBuf::from(dest.trim()), &plan, mode, threads, &|done, total| {
@@ -456,7 +489,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, video_src, matrix_files, focus,
+            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, text_fields, profiles, video_src, matrix_files, focus,
             startup_args, save_report, quit
         ])
         .run(tauri::generate_context!())

@@ -43,6 +43,11 @@
         <label>Nyckelord <input name="keywords" placeholder="bröllop, kyrka"></label>
         <label>Kreatör <input name="creator"></label>
         <label>Upphovsrätt <input name="rights" placeholder="© 2026 Namn"></label>
+        <details id="news">
+          <summary>Nyhetsfält (IPTC)</summary>
+          <div id="news-fields"></div>
+          <p class="muted">Ett värde med { } är en mall som fylls i per bild, t.ex. <code>{STAD}, {land} – {datum:MMMM D}</code>. Variabler: fältens namn (<span id="news-vars"></span>), {plats}, {datum:…}, {ap_datum}, {fil}, {kamera}. Versaler ger versalt värde.</p>
+        </details>
         <div class="row"><button type="submit">Spara</button><span id="edit-scope"></span></div>
       </form>
       <h3>Filens metadata</h3>
@@ -87,6 +92,11 @@
     <form method="dialog">
       <h2>Exportera</h2>
       <label class="col">Leveransmapp <input id="exp-dest" placeholder="t.ex. D:\Leverans\Andersson" spellcheck="false"></label>
+      <div class="row ren-inputs">
+        <label>Mottagare <select id="exp-profile"><option value="">Ingen profil</option></select></label>
+        <label class="grow">Rättelse vid omsändning <input id="exp-correct" placeholder="tomt = ingen rättelse, t.ex. spelling of name" spellcheck="false"></label>
+      </div>
+      <p id="exp-profile-note" class="muted" hidden></p>
       <fieldset class="row">
         <legend>Vilka bilder</legend>
         <label><input type="radio" name="exp-scope" value="sel" id="exp-sel"> <span id="exp-sel-label">Markerade</span></label>

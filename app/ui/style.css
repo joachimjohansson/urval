@@ -57,6 +57,10 @@ dialog fieldset.row, dialog .ren-inputs { justify-content: flex-start; }
 legend { color: var(--muted); padding: 0 4px; }
 .problems { margin: 0; padding-left: 18px; color: var(--red); }
 .problems:empty { display: none; }
+.problems li.warn { color: var(--yellow); }
+#news summary { cursor: pointer; color: var(--muted); margin: 4px 0; }
+#news-fields { display: flex; flex-direction: column; gap: 6px; }
+#news code { color: var(--text); }
 progress { width: 100%; accent-color: var(--accent); }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, "Segoe UI", sans-serif; overflow: hidden; }

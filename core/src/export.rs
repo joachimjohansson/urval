@@ -9,9 +9,11 @@
 use crate::copy::{self, move_no_replace, Buf};
 use crate::exiftool::ExifTool;
 use crate::preview::{self, jpeg_orientation, raw_thumb, take};
+use crate::fields::{self, TEXT_FIELDS};
+use crate::profile::{ascii_name, Issue, Profile};
 use crate::xmp;
 use rusqlite::{params, Connection};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -40,13 +42,19 @@ pub struct Selection {
 
 #[derive(Clone, Debug, Default)]
 struct Text {
-    caption: String,
-    keywords: String,
-    creator: String,
-    rights: String,
+    /// Alla textfält (fields::TEXT_FIELDS) som de levereras.
+    values: BTreeMap<String, String>,
     rating: i64,
     color: String,
     reject: bool,
+    /// Vid leverans med profil: skapad-tid (korrigerad tagningstid) som skrivs som IPTC/XMP DateCreated.
+    date: Option<i64>,
+}
+
+/// Mottagarprofil och rättelsetext (tom = ingen rättelse) för en leverans.
+pub struct Delivery<'a> {
+    pub profile: &'a Profile,
+    pub correction: &'a str,
 }
 
 #[derive(Clone, Debug)]
@@ -66,6 +74,10 @@ pub struct Plan {
     pub photos: usize,
     /// Videoklipp som inte tas med vid JPEG-export.
     pub skipped: Vec<String>,
+    /// Kontroll mot mottagarprofilen; fel stoppar leveransen, varningar visas.
+    pub issues: Vec<Issue>,
+    /// Profilens minsta långsida (0 = ingen gräns), kontrolleras på de färdiga bilderna.
+    pub min_edge: u32,
 }
 
 #[derive(Debug, Default)]
@@ -90,6 +102,12 @@ fn is_jpeg(name: &str) -> bool {
 
 /// Planerar exporten utan att skriva något.
 pub fn plan(c: &Connection, job: &Path, dest: &Path, sel: &Selection, mode: Mode) -> Result<Plan, String> {
+    plan_for(c, job, dest, sel, mode, None)
+}
+
+/// Som `plan`, men med en mottagarprofil: fasta värden, bildtextformel och rättelse tillämpas på de levererade
+/// kopiorna (katalogen ändras inte), och varje bild kontrolleras mot profilen.
+pub fn plan_for(c: &Connection, job: &Path, dest: &Path, sel: &Selection, mode: Mode, delivery: Option<&Delivery>) -> Result<Plan, String> {
     let mut p = Plan::default();
     if let (Ok(a), Ok(b)) = (std::fs::canonicalize(job), std::fs::canonicalize(dest)) {
         if a == b || b.starts_with(&a) {
@@ -97,32 +115,42 @@ pub fn plan(c: &Connection, job: &Path, dest: &Path, sel: &Selection, mode: Mode
         }
     }
     let mut s = c
-        .prepare(
-            "SELECT f.id, f.dest_rel, f.name, f.camera_id, f.capture_ns, f.caption, f.keywords, f.creator, f.rights, f.rating, f.color, f.flag
+        .prepare(&format!(
+            "SELECT f.id, f.dest_rel, f.name, f.camera_id, f.capture_ns, f.rating, f.color, f.flag, {}
              FROM file f JOIN camera c ON c.id = f.camera_id
              WHERE f.state = 'committed' AND (?1 = 0 OR f.flag = 'pick') AND f.rating >= ?2 AND (?3 = 0 OR f.flag <> 'reject')
                AND (?4 IS NULL OR f.color = ?4)
              ORDER BY f.capture_ns + c.clock_offset_ms * 1000000, c.serial, f.name, f.id",
-        )
+            TEXT_FIELDS.iter().map(|f| format!("f.{}", f.key)).collect::<Vec<_>>().join(", ")
+        ))
         .map_err(|e| e.to_string())?;
     let only: Option<HashSet<i64>> = sel.ids.as_ref().map(|v| v.iter().copied().collect());
     type Row = (i64, String, String, i64, i64, Text);
     let rows: Vec<Row> = s
         .query_map(params![sel.picks, sel.min_rating, sel.not_rejected, sel.color], |r| {
-            let flag: String = r.get(11)?;
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get(3)?,
-                r.get(4)?,
-                Text { caption: r.get(5)?, keywords: r.get(6)?, creator: r.get(7)?, rights: r.get(8)?, rating: r.get(9)?, color: r.get(10)?, reject: flag == "reject" },
-            ))
+            let flag: String = r.get(7)?;
+            let values = TEXT_FIELDS.iter().enumerate().map(|(i, f)| Ok((f.key.to_string(), r.get(8 + i)?))).collect::<rusqlite::Result<_>>()?;
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, Text { values, rating: r.get(5)?, color: r.get(6)?, reject: flag == "reject", date: None }))
         })
         .map_err(|e| e.to_string())?
         .collect::<rusqlite::Result<_>>()
         .map_err(|e| e.to_string())?;
-    let rows: Vec<Row> = rows.into_iter().filter(|r| only.as_ref().is_none_or(|o| o.contains(&r.0))).collect();
+    let mut rows: Vec<Row> = rows.into_iter().filter(|r| only.as_ref().is_none_or(|o| o.contains(&r.0))).collect();
+    if let Some(d) = delivery {
+        let job_name = job.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        for r in &mut rows {
+            let mut ctx = fields::context(c, r.0, &job_name).map_err(|e| e.to_string())?;
+            d.profile.apply(&mut ctx, d.correction).map_err(|e| format!("{}: {e}", r.1))?;
+            r.5.values = ctx.values;
+            r.5.date = Some(ctx.capture_ns);
+        }
+        p.min_edge = d.profile.min_edge;
+        if let Mode::Jpeg { max_edge, .. } = mode {
+            if max_edge > 0 && max_edge < p.min_edge {
+                p.problems.push(format!("långsidan {max_edge} px är mindre än profilens minsta {} px", p.min_edge));
+            }
+        }
+    }
 
     // Bild-enheter som i namnbytet: samma kamera, tid och originalnamn.
     let mut order: Vec<(i64, i64, String)> = vec![];
@@ -154,6 +182,15 @@ pub fn plan(c: &Connection, job: &Path, dest: &Path, sel: &Selection, mode: Mode
                     None => p.problems.push(format!("{}: formatet kan inte exporteras som JPEG än", m[0].1)),
                 }
             }
+        }
+    }
+    if let Some(d) = delivery {
+        for it in &mut p.items {
+            if d.profile.ascii_names {
+                it.out = ascii_name(&it.out);
+                it.sidecar = it.sidecar.as_deref().map(ascii_name);
+            }
+            p.issues.extend(d.profile.check(&it.out, &it.text.values));
         }
     }
     let existing: HashSet<String> = std::fs::read_dir(dest).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_lowercase()).collect()).unwrap_or_default();
@@ -272,11 +309,20 @@ fn text_args(t: &Text, iptc: bool, xmp_marks: bool) -> Vec<String> {
             a.extend(tags.iter().map(|t| format!("-{t}={v}")));
         }
     };
-    let pick = |x: &[&'static str], y: &[&'static str]| -> Vec<&'static str> { if iptc { [x, y].concat() } else { x.to_vec() } };
-    set(&pick(&["XMP-dc:Description"], &["IPTC:Caption-Abstract", "EXIF:ImageDescription"]), &t.caption);
-    set(&pick(&["XMP-dc:Subject"], &["IPTC:Keywords"]), &t.keywords);
-    set(&pick(&["XMP-dc:Creator"], &["IPTC:By-line", "EXIF:Artist"]), &t.creator);
-    set(&pick(&["XMP-dc:Rights"], &["IPTC:CopyrightNotice", "EXIF:Copyright"]), &t.rights);
+    for f in TEXT_FIELDS {
+        let v = t.values.get(f.key).map(String::as_str).unwrap_or("");
+        set(&[f.xmp], v);
+        if iptc {
+            set(f.iim, v);
+        }
+    }
+    if let Some(ns) = t.date {
+        set(&["XMP-photoshop:DateCreated"], &fields::format_date(ns, "YYYY:MM:DD hh:mm:ss"));
+        if iptc {
+            set(&["IPTC:DateCreated"], &fields::format_date(ns, "YYYY:MM:DD"));
+            set(&["IPTC:TimeCreated"], &fields::format_date(ns, "hh:mm:ss"));
+        }
+    }
     if xmp_marks {
         let rating = if t.reject { "-1".to_string() } else if t.rating > 0 { t.rating.to_string() } else { String::new() };
         set(&["XMP-xmp:Rating"], &rating);
@@ -302,6 +348,9 @@ pub fn run(job: &Path, dest: &Path, plan: &Plan, mode: Mode, threads: usize, pro
     if let Some(p) = plan.problems.first() {
         return Err(format!("exporten kördes inte: {p}"));
     }
+    if let Some(i) = plan.issues.iter().find(|i| i.error) {
+        return Err(format!("exporten kördes inte: {}: {}", i.file, i.message));
+    }
     std::fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     let mut et = ExifTool::start().map_err(|e| format!("metadata kan inte skrivas: {e}"))?;
     let rep = Mutex::new(Report::default());
@@ -317,7 +366,13 @@ pub fn run(job: &Path, dest: &Path, plan: &Plan, mode: Mode, threads: usize, pro
                     let (src, out) = (job.join(&it.src), dest.join(&it.out));
                     let r = match mode {
                         Mode::Original => copy::copy_verified(&src, &out, &mut buf, &mut |_| Ok(())).map(|_| (false, None)).map_err(|e| format!("{}: {e}", it.src)),
-                        Mode::Jpeg { max_edge, quality } => render(&src, it.raw, max_edge, quality).and_then(|(b, dec, w)| write_new(&out, &b).map(|_| (dec, w))),
+                        Mode::Jpeg { max_edge, quality } => render(&src, it.raw, max_edge, quality).and_then(|(b, dec, w)| {
+                            let long = jpeg_long_edge(&b);
+                            if long < plan.min_edge {
+                                return Err(format!("{}: bara {long} px på långsidan, mottagaren kräver minst {} px", it.src, plan.min_edge));
+                            }
+                            write_new(&out, &b).map(|_| (dec, w))
+                        }),
                     };
                     let mut g = rep.lock().unwrap();
                     match r {

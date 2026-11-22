@@ -75,6 +75,13 @@ fn migrate(c: &Connection) -> rusqlite::Result<()> {
             c.execute_batch(&format!("ALTER TABLE file ADD COLUMN {col} {def}"))?;
         }
     }
+    // Nyhetsfälten (steg 8), definierade i fields.rs.
+    for f in crate::fields::news() {
+        debug_assert!(!SCHEMA.contains(&format!("\n    {} ", f.key)), "fältet {} krockar med en befintlig kolumn", f.key);
+        if !have.iter().any(|h| h == f.key) {
+            c.execute_batch(&format!("ALTER TABLE file ADD COLUMN {} TEXT NOT NULL DEFAULT ''", f.key))?;
+        }
+    }
     c.execute_batch(
         "CREATE TABLE IF NOT EXISTS xmp_state (
              file_id  INTEGER PRIMARY KEY REFERENCES file(id),

@@ -1,7 +1,8 @@
 //! Läsning av katalogen: tidslinje, kameror och kontroll av importerade filer.
 use crate::copy::{self, Buf};
-use crate::meta;
+use crate::{fields, meta};
 use rusqlite::{params, Connection};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 pub struct Row {
@@ -50,6 +51,8 @@ pub struct Photo {
     pub keywords: String,
     pub creator: String,
     pub rights: String,
+    /// Nyhetsfälten (fields::news), nyckel = kolumn.
+    pub news: BTreeMap<String, String>,
     /// Fält med XMP-konflikt som användaren behöver lösa.
     pub conflicts: Vec<String>,
     /// Video: längd i ms (0 för bilder) och kodek.
@@ -59,14 +62,16 @@ pub struct Photo {
 
 /// Importerade bilder med märkning, i tidslinjens ordning (samma ordning som `items`).
 pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
-    let mut s = c.prepare(
+    let news = fields::news();
+    let mut s = c.prepare(&format!(
         "SELECT f.id, f.dest_rel, f.capture_ns + c.clock_offset_ms * 1000000 AS t, f.capture_estimated,
                 CASE WHEN c.model LIKE c.make || '%' THEN c.model ELSE trim(c.make || ' ' || c.model) END,
                 f.rating, f.color, f.flag, f.caption, f.keywords, f.creator, f.rights,
-                (SELECT group_concat(field) FROM xmp_conflict x WHERE x.file_id = f.id), f.duration_ms, f.codec
+                (SELECT group_concat(field) FROM xmp_conflict x WHERE x.file_id = f.id), f.duration_ms, f.codec, {}
          FROM file f JOIN camera c ON c.id = f.camera_id
          WHERE f.state = 'committed' ORDER BY t, c.serial, f.name, f.id",
-    )?;
+        news.iter().map(|f| format!("f.{}", f.key)).collect::<Vec<_>>().join(", ")
+    ))?;
     let rows = s.query_map([], |r| {
         Ok(Photo {
             id: r.get(0)?,
@@ -81,6 +86,7 @@ pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
             keywords: r.get(9)?,
             creator: r.get(10)?,
             rights: r.get(11)?,
+            news: news.iter().enumerate().map(|(i, f)| Ok((f.key.to_string(), r.get(15 + i)?))).collect::<rusqlite::Result<_>>()?,
             conflicts: r.get::<_, Option<String>>(12)?.map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default(),
             duration_ms: r.get(13)?,
             codec: r.get(14)?,
@@ -89,34 +95,30 @@ pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
     rows.collect()
 }
 
-/// Sätter bildtext, nyckelord, kreatör eller upphovsrätt på flera bilder. Radbrytningar blir mellanslag
-/// (ExifTool tar emot argument radvis).
+/// Sätter ett textfält (fields::TEXT_FIELDS) på flera bilder. Innehåller värdet `{` är det en mall som fylls i
+/// per bild med bildens egna värden, t.ex. `{STAD}, {land} ({datum:MMMM D})` (`{jobb}` är tom här).
 pub fn set_text(c: &mut Connection, ids: &[i64], field: &str, value: &str) -> Result<usize, String> {
-    if !["caption", "keywords", "creator", "rights"].contains(&field) {
+    if fields::get(field).is_none() {
         return Err(format!("okänt fält {field}"));
     }
-    let value = value.replace(['\r', '\n'], " ");
-    let value = if field == "keywords" { normalize_keywords(&value) } else { value.trim().to_string() };
     let tx = c.transaction().map_err(|e| e.to_string())?;
     let mut n = 0;
     for id in ids {
+        let v = if value.contains('{') {
+            match fields::context(&tx, *id, "") {
+                Ok(ctx) => fields::render(value, &ctx)?,
+                Err(rusqlite::Error::QueryReturnedNoRows) => continue,
+                Err(e) => return Err(e.to_string()),
+            }
+        } else {
+            value.to_string()
+        };
         n += tx
-            .execute(&format!("UPDATE file SET {field} = ?1, xmp_dirty = 1 WHERE id = ?2 AND state = 'committed'"), params![value, id])
+            .execute(&format!("UPDATE file SET {field} = ?1, xmp_dirty = 1 WHERE id = ?2 AND state = 'committed'"), params![fields::normalize(field, &v), id])
             .map_err(|e| e.to_string())?;
     }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(n)
-}
-
-/// "bröllop;  trappa,,Kyrka " → "bröllop, trappa, Kyrka" (komma eller semikolon skiljer, dubbletter bort).
-pub fn normalize_keywords(s: &str) -> String {
-    let mut out: Vec<&str> = vec![];
-    for k in s.split([',', ';']).map(str::trim).filter(|k| !k.is_empty()) {
-        if !out.iter().any(|o| o.eq_ignore_ascii_case(k)) {
-            out.push(k);
-        }
-    }
-    out.join(", ")
 }
 
 /// Sätter betyg, färg och/eller flagga på flera bilder i en transaktion. `None` = ändra inte.

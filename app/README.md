@@ -1,4 +1,4 @@
-# Fotourval – appen (steg 3–6)
+# Fotourval – appen (steg 3–8)
 
 Det här är en Tauri 2-app ovanpå `../core`. Gränssnittet ligger i `ui/` och är skrivet i ren HTML, CSS och JS. Allt tungt arbete görs i kärnan.
 
@@ -26,10 +26,10 @@ Skriptet kopierar ExifTool från den lokala installationen (eller `FU_EXIFTOOL`)
 | 6–9 | röd, gul, grön, blå (samma färg igen tar bort den) |
 | P / X / U | välj / avvisa / ta bort flagga |
 | Ctrl+A, Ctrl-klick, Shift-klick | flerval i rutnätet; märkning gäller alla markerade |
-| I | metadatapanelen: bildtext, nyckelord, kreatör och upphovsrätt (gäller alla markerade), konflikter och all EXIF/IPTC/XMP med filter |
+| I | metadatapanelen: bildtext, nyckelord, kreatör, upphovsrätt och de fällbara nyhetsfälten (gäller alla markerade; ett värde med `{ }` är en mall per bild), konflikter och all EXIF/IPTC/XMP med filter |
 | Ctrl+F | sök i namn, kamera, bildtext, nyckelord och kreatör |
 | F2 | byt namn: mall, förhandsgranskning av alla nya namn och problem, Ctrl+Enter kör, *Ångra senaste namnbyte* |
-| Ctrl+E | exportera markerade eller alla som visas: JPEG i vald storlek eller originalfiler, med förlopp |
+| Ctrl+E | exportera markerade eller alla som visas: JPEG i vald storlek eller originalfiler, med förlopp. *Mottagare* väljer en profil (t.ex. Getty) som sätter format och storlek och kontrollerar varje bild före leverans |
 | F9 | spara mätrapport (Event Timing) i `reports/` |
 
 Filtret tillämpas när det ändras, inte när en bild märks, så en bild man just avvisat försvinner inte under markören.
@@ -43,6 +43,9 @@ Video spelas i storbilden via Tauris asset-protokoll, som stöder `Range` och d�
 - En tråd synkar XMP var 2:a sekund (`xmp::sync` i core). Statusraden visar *XMP: sparat*, *n väntar*, *n konflikter* eller *fel*. Klick på statusen går till första bilden med konflikt.
 - Ändringar från andra program hämtas in och syns i appen inom några sekunder. När samma fält ändrats på båda sidor visas en gul konfliktruta i panelen med **Behåll Urvals** och **Ta filens**, och bilden märks *⚠ konflikt* i rutnätet.
 - **Kameror** i verktygsraden: klockkorrigering per kamerahus i sekunder. Den ändrar bara ordningen i jobbet, aldrig filerna.
+
+## Mottagarprofiler
+Profilerna ligger som JSON-filer i `%APPDATA%\Fotourval\profiles`. Getty och Nyhetsbyrå (AP-stil) skrivs dit första gången exportdialogen öppnas. En kopia av en fil med nytt `name` blir en ny profil. Fälten beskrivs i `core/src/profile.rs`. Fasta värden, bildtextformeln och en rättelse gäller bara de levererade kopiorna, aldrig katalogen. Fel i kontrollen (röda) stoppar exporten och varningar (gula) visas bara.
 
 ## Hur bilderna levereras
 Bilderna hämtas via protokollet `fu://` (på Windows `http://fu.localhost`) som `/t|s|f/<id>?p=<prioritet>`. Rutnätet använder T med P2 och storbilden S med P0 för aktuell bild och P1 för tre bilder framåt och en bakåt. Vid varje bildbyte avbryter `focus` köade P0/P1 för bilder man har lämnat, och varje avbruten begäran får ett svar, så att inga bilder blir hängande.

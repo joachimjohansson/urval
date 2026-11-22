@@ -418,7 +418,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 
 **Reviderat 2026-11-22:** leverans och uppladdning går före sociala medier, som flyttas till att göra.
 
-8. **Nyhetsmetadata och mottagarprofiler** (6.1): IPTC-fälten i katalogen, bildtextmallar och stationär mall, profiler med kontroll före sändning, förinställningar för Getty och nyhetsbyrå (AP-stil), omsändning med rättad bildtext.
+8. **Nyhetsmetadata och mottagarprofiler** (6.1): IPTC-fälten i katalogen, bildtextmallar och stationär mall, profiler med kontroll före sändning, förinställningar för Getty och nyhetsbyrå (AP-stil), omsändning med rättad bildtext. *Klart, se status steg 8.*
 9. **Uppladdning med FTP, FTPS, SFTP och SCP** (6.2): spik för biblioteken, kö i katalogen, nyckelring, verifiering, återupptagning, ingen dubbelsändning och historik. Tester mot lokala FTP- och SFTP-servrar.
 10. **Live-flöde** (6.3): inbyggd FTP-mottagare för kameran och automatisk vidaresändning av valda bilder. Provas mot riktiga kameror.
 11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2**
@@ -660,6 +660,50 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Video får ingen metadata inbäddad vid export.
   - Installationsprogrammet har ingen FFmpeg än (en LGPL-build ska följa med).
   - Testjobbet har inga riktiga videoklipp, så allt är provat med syntetiska klipp.
+
+### Status steg 8 – nyhetsmetadata och mottagarprofiler (2026-11-22, `core/` och `app/`)
+- **Fältregistret (`fields.rs`):**
+  - Ett register med alla 19 textfält: kolumn, svensk etikett, mallvariabel, XMP-tagg, IIM-taggar, IIM:s längdgräns och om fältet är en lista.
+  - De 15 nya fälten är rubrik, titel/slug, stad, platsdetalj, region, land, landskod, Credit, Source, fotografens titel, specialinstruktioner, sändningsreferens, kategori, tilläggskategorier och personer i bild.
+  - Katalogen, XMP-synken (trevägssammanslagning som förut), exporten och appens panel läser alla samma register, så ett nytt fält läggs till på ett ställe.
+  - Regionfältet heter `province` i katalogen, eftersom `state` redan är filens importtillstånd. Felet hittades av testerna och skyddas nu av en kontroll i `migrate`.
+- **Mallar:**
+  - Ett värde med `{ }` fylls i per bild när det sätts, så det fungerar som en stämpel för hela urvalet. Exempel: `{STAD}, {land} – {datum:MMMM D}`.
+  - Variablerna är fältens namn samt `{plats}`, `{datum:…}` (engelska månader, AP-förkortningar med `MMM`), `{ap_datum}`, `{tid}`, `{fil}`, `{kamera}` och `{rättelse}`. Versaler ger ett versalt värde.
+  - Okända variabler ger fel i stället för tom text.
+- **Mottagarprofiler (`profile.rs`):**
+  - JSON-filer i `%APPDATA%\Fotourval\profiles` (eller `FU_PROFILES`).
+  - En profil anger format, största och minsta långsida, kvalitet, ASCII-filnamn, obligatoriska fält, regler (`one_of`, `shape` som `AAA`, `forbid`, `each` för listor, fel eller varning), fasta värden (får vara mallar), bildtextformel och rättelseformler.
+  - **Förinställningar:**
+    - *Getty Images (redaktionellt)*: formeln *STAD, PLATS - Month D: … (Photo by Namn/Getty Images)*, Credit och Source är "Getty Images", kategori A/E/S/I, landskod med tre versaler, ©-tecken ger varning, och långsidan ska vara minst 3000 px.
+    - *Nyhetsbyrå (AP-stil)*: datumrad med veckodag, *(AP Photo/Namn)* och rättelse som *CORRECTS … -*.
+    - Båda är utgångspunkter, inte mottagarnas officiella specifikationer.
+- **Kontroll och leverans:**
+  - Varje bild kontrolleras mot profilen och mot IIM:s längdgränser. IIM-gränserna ger bara varningar, eftersom XMP bär hela texten.
+  - Ett fel stoppar leveransen innan något skrivs.
+  - Fasta värden, formel och rättelse gäller bara kopiorna. Katalogen ändras inte.
+  - Leveransen skriver alla fält som XMP och IIM, med IPTC DateCreated/TimeCreated och XMP DateCreated från den korrigerade tagningstiden.
+  - En för liten bild ger fel för den filen.
+- **CLI:** `fu mark … <fält>=<värde eller mall>`, `fu export … --profile <namn> [--correct <text>]` och `fu profiles`.
+- **Testat:** `tests/news.rs` (3 tester) och enhetstester i `fields.rs` och `profile.rs`:
+  - synk åt båda hållen för nyhetsfält
+  - listor och mallar
+  - Getty-leverans som stoppas och sedan går igenom, med alla IPTC- och XMP-taggar kontrollerade
+  - ASCII-namn
+  - rättelse
+  - minsta storlek
+  - Core har nu **55 gröna tester**.
+- **Appen:**
+  - Den fällbara sektionen *Nyhetsfält (IPTC)* i metadatapanelen byggs från registret och gäller alla markerade bilder.
+  - I exportdialogen finns *Mottagare* (profilen sätter format, storlek och kvalitet), *Rättelse vid omsändning* och en kontrollista med fel i rött och varningar i gult.
+  - Kontrollerat med skärmbilder på ett syntetiskt jobb.
+- **Luckor:**
+  - Ett fel kan inte godkännas uttryckligen; det måste rättas.
+  - Ingen leveranshistorik, så den tidigare sändningen syns inte. Den kommer med uppladdningskön i steg 9.
+  - Profilen styr inte färgrymd (JPEG är alltid sRGB) och kan inte förbjuda RAW vid originalexport.
+  - Inga filnamnsmallar per profil, bara ASCII-tvätt.
+  - ExifTool sätter datorns nuvarande tidszon på IPTC TimeCreated, så en sommarbild som levereras på vintern får +01:00.
+  - Profilerna redigeras som JSON-filer; appen har ingen profilredigerare.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 
