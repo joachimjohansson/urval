@@ -27,7 +27,7 @@ for ($r = 1; $r -le $Rounds; $r++) {
     Measure-Robocopy 'robocopy' @()
     Measure-Robocopy 'robocopy /MT:2' @('/MT:2')
     Measure-Robocopy 'robocopy /J (ocachad)' @('/J')
-    foreach ($m in 'none', 'cached', 'unbuffered') {
+    foreach ($m in 'none', 'cached', 'unbuffered', 'pipelined') {
         & $bench $Src $dst $m $Cards
         Remove-Item -Recurse -Force $dst
     }
