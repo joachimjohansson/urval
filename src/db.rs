@@ -1,0 +1,55 @@
+//! Katalogen: en SQLite-fil per jobb i `<jobb>/.fotourval/catalog.db`.
+use rusqlite::Connection;
+use std::path::Path;
+use std::time::Duration;
+
+pub const CATALOG_DIR: &str = ".fotourval";
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS source (
+    id         INTEGER PRIMARY KEY,
+    volume     TEXT NOT NULL,          -- volymens serienummer (Windows) eller 'local'
+    root       TEXT NOT NULL,          -- sökväg inom volymen, utan enhetsbokstav
+    path       TEXT NOT NULL,          -- senast kända fullständiga sökväg
+    status     TEXT NOT NULL DEFAULT 'idle',
+    last_error TEXT,
+    UNIQUE (volume, root)
+);
+CREATE TABLE IF NOT EXISTS camera (
+    id              INTEGER PRIMARY KEY,
+    make            TEXT NOT NULL,
+    model           TEXT NOT NULL,
+    serial          TEXT NOT NULL,     -- '' när kameran inte anger serienummer
+    clock_offset_ms INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (make, model, serial)
+);
+-- Tillstånd: queued → copying → committed | duplicate | failed
+CREATE TABLE IF NOT EXISTS file (
+    id                INTEGER PRIMARY KEY,
+    source_id         INTEGER NOT NULL REFERENCES source(id),
+    rel_path          TEXT NOT NULL,
+    name              TEXT NOT NULL,
+    size              INTEGER NOT NULL,
+    mtime_ns          INTEGER NOT NULL,
+    state             TEXT NOT NULL,
+    camera_id         INTEGER REFERENCES camera(id),
+    capture_ns        INTEGER NOT NULL,  -- kamerans väggklocka som lokal tid i ns sedan 1970
+    capture_estimated INTEGER NOT NULL,  -- 1 = ingen EXIF-tid, mtime används
+    hash              TEXT,              -- xxh3-128 i hex
+    dest_rel          TEXT UNIQUE,       -- reserverat eller använt namn i jobbmappen
+    attempts          INTEGER NOT NULL DEFAULT 0,
+    error             TEXT,
+    UNIQUE (source_id, rel_path, size, mtime_ns)
+);
+CREATE INDEX IF NOT EXISTS file_state ON file (source_id, state);
+";
+
+pub fn open(job: &Path) -> rusqlite::Result<Connection> {
+    let dir = job.join(CATALOG_DIR);
+    std::fs::create_dir_all(&dir).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let c = Connection::open(dir.join("catalog.db"))?;
+    c.busy_timeout(Duration::from_secs(30))?;
+    c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;")?;
+    c.execute_batch(SCHEMA)?;
+    Ok(c)
+}
