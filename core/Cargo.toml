@@ -28,13 +28,15 @@ libunftp = "0.25"
 unftp-sbe-fs = "0.4"
 unftp-core = "0.1"
 async-trait = "0.1"
-ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "json"] }
 rusty-s3 = "0.12"
 url = "2"
 base64 = "0.22"
 percent-encoding = "2"
+ring = "0.17"
 
 [dev-dependencies]
+http-body-util = "0.1"
 dav-server = { version = "0.12", features = ["localfs"] }
 s3s = "0.17"
 s3s-fs = "0.17"

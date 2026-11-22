@@ -20,10 +20,10 @@ pub struct Fail {
 }
 
 impl Fail {
-    fn retry(msg: impl Into<String>) -> Fail {
+    pub(crate) fn retry(msg: impl Into<String>) -> Fail {
         Fail { msg: msg.into(), retry: true, host_key: None }
     }
-    fn stop(msg: impl Into<String>) -> Fail {
+    pub(crate) fn stop(msg: impl Into<String>) -> Fail {
         Fail { msg: msg.into(), retry: false, host_key: None }
     }
 }
@@ -62,6 +62,7 @@ pub fn connect(d: &Destination, secret: Option<&str>) -> Result<Box<dyn Remote>,
     match d.protocol.as_str() {
         "s3" => S3::connect(d, secret.unwrap_or("")).map(|f| Box::new(f) as Box<dyn Remote>),
         "webdav" => Dav::connect(d, secret.unwrap_or("")).map(|f| Box::new(f) as Box<dyn Remote>),
+        "gdrive" => crate::gdrive::Drive::connect(d, secret).map(|f| Box::new(f) as Box<dyn Remote>),
         "ftp" | "ftps" => Ftp::connect(d, secret.unwrap_or("")).map(|f| Box::new(f) as Box<dyn Remote>),
         _ => Ssh::connect(d, secret).map(|s| Box::new(s) as Box<dyn Remote>),
     }
@@ -80,7 +81,7 @@ fn parent_dirs(dir: &str) -> Vec<String> {
     out
 }
 
-fn open_at(local: &Path, offset: u64) -> Result<std::fs::File, Fail> {
+pub(crate) fn open_at(local: &Path, offset: u64) -> Result<std::fs::File, Fail> {
     let mut f = std::fs::File::open(local).map_err(|e| Fail::stop(format!("{}: {e}", local.display())))?;
     f.seek(SeekFrom::Start(offset)).map_err(|e| Fail::stop(e.to_string()))?;
     Ok(f)
@@ -402,7 +403,8 @@ impl Drop for Ssh {
 
 // ---------- S3 och WebDAV över HTTP(S) ----------
 
-fn agent(d: &Destination) -> Result<ureq::Agent, Fail> {
+/// HTTP-klient för S3, WebDAV och Drive. `redirects = false` när 3xx är svar i protokollet (Drives 308).
+pub(crate) fn agent(d: &Destination, redirects: bool) -> Result<ureq::Agent, Fail> {
     use ureq::tls::{RootCerts, TlsConfig};
     let roots = if d.ca_cert.is_empty() {
         RootCerts::PlatformVerifier
@@ -417,6 +419,7 @@ fn agent(d: &Destination) -> Result<ureq::Agent, Fail> {
     Ok(ureq::Agent::config_builder()
         .http_status_as_error(false)
         .allow_non_standard_methods(true)
+        .max_redirects(if redirects { 10 } else { 0 })
         .timeout_connect(Some(TIMEOUT))
         .timeout_recv_response(Some(Duration::from_secs(120)))
         .tls_config(TlsConfig::builder().root_certs(roots).build())
@@ -424,7 +427,7 @@ fn agent(d: &Destination) -> Result<ureq::Agent, Fail> {
         .into())
 }
 
-fn http_err(e: ureq::Error) -> Fail {
+pub(crate) fn http_err(e: ureq::Error) -> Fail {
     match e {
         ureq::Error::Io(_) | ureq::Error::Timeout(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed | ureq::Error::Protocol(_) | ureq::Error::BodyStalled => Fail::retry(e.to_string()),
         // TLS-fel och felaktiga adresser blir inte bättre av ett nytt försök.
@@ -432,10 +435,10 @@ fn http_err(e: ureq::Error) -> Fail {
     }
 }
 
-type Resp = ureq::http::Response<ureq::Body>;
+pub(crate) type Resp = ureq::http::Response<ureq::Body>;
 
 /// Lyckat svar eller ett fel med serverns förklaring (S3:s `<Code>`/`<Message>` eller början av texten).
-fn ok(what: &str, mut r: Resp) -> Result<Resp, Fail> {
+pub(crate) fn ok(what: &str, mut r: Resp) -> Result<Resp, Fail> {
     let s = r.status().as_u16();
     if (200..300).contains(&s) {
         return Ok(r);
@@ -454,7 +457,7 @@ fn ok(what: &str, mut r: Resp) -> Result<Resp, Fail> {
     })
 }
 
-fn length(r: &Resp) -> Option<u64> {
+pub(crate) fn length(r: &Resp) -> Option<u64> {
     r.headers().get("content-length")?.to_str().ok()?.parse().ok()
 }
 
@@ -511,7 +514,7 @@ fn unescape(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
-fn segments(p: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn segments(p: &str) -> impl Iterator<Item = &str> {
     p.split('/').filter(|s| !s.is_empty())
 }
 
@@ -531,7 +534,7 @@ impl S3 {
         let style = if url.host_str().is_some_and(|h| h.ends_with("amazonaws.com")) { rusty_s3::UrlStyle::VirtualHost } else { rusty_s3::UrlStyle::Path };
         let region = if d.region.trim().is_empty() { "us-east-1" } else { d.region.trim() };
         let bucket = rusty_s3::Bucket::new(url, style, d.bucket.trim().to_string(), region.to_string()).map_err(|e| Fail::stop(e.to_string()))?;
-        let s = S3 { agent: agent(d)?, bucket, creds: rusty_s3::Credentials::new(d.user.trim(), secret) };
+        let s = S3 { agent: agent(d, true)?, bucket, creds: rusty_s3::Credentials::new(d.user.trim(), secret) };
         // Fel nyckel eller bucket syns direkt, inte först vid första filen.
         let mut l = s.bucket.list_objects_v2(Some(&s.creds));
         l.with_max_keys(1);
@@ -614,7 +617,7 @@ impl Dav {
         use base64::Engine;
         let base = url::Url::parse(d.host.trim()).map_err(|e| Fail::stop(format!("{}: {e}", d.host)))?;
         let auth = (!d.user.is_empty()).then(|| format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{}:{secret}", d.user))));
-        let s = Dav { agent: agent(d)?, base, auth };
+        let s = Dav { agent: agent(d, true)?, base, auth };
         // Fel lösenord eller adress syns direkt.
         ok("mappen", s.send("PROPFIND", "", &[("depth", "0")])?)?;
         Ok(s)

@@ -749,6 +749,8 @@ async function queuePoll() {
 }
 setInterval(queuePoll, 2000);
 
+const shareLinks = new Map(); // mapp → länk, så att en visad länk står kvar när listan ritas om
+
 async function renderQueue() {
   let es;
   try { es = await invoke('queue_entries'); } catch (e) { $('q-summary').textContent = String(e); return; }
@@ -770,6 +772,36 @@ async function renderQueue() {
     row.append(btn);
     d.append(el('b', '', `${e.dest}: bekräfta serverns värdnyckel`), el('span', '', e.error ?? ''), fp, el('span', 'muted', 'Jämför fingeravtrycket med det serverns ägare har gett dig innan du litar på det.'), row);
     return d;
+  }));
+  // Delningslänk per Drive-mapp som det här jobbet har skickat till.
+  let drives = new Set();
+  try { drives = new Set((await invoke('destinations')).filter((d) => d.protocol === 'gdrive').map((d) => d.name)); } catch { /* bara länkarna saknas */ }
+  const folders = new Map();
+  for (const e of es) if (e.state === 'sent' && drives.has(e.dest)) folders.set(`${e.dest}\n${e.remote.split('/').slice(0, -1).join('/')}`, e);
+  $('q-links').replaceChildren(...[...folders.keys()].map((k) => {
+    const [dest, dir] = k.split('\n');
+    const row = el('div', 'row');
+    const btn = el('button', '', 'Delningslänk…');
+    btn.type = 'button';
+    const out = el('input');
+    out.readOnly = true;
+    out.hidden = true;
+    out.className = 'grow';
+    if (shareLinks.has(k)) { out.value = shareLinks.get(k); out.hidden = false; }
+    btn.onclick = async () => {
+      if (!confirm(`Alla som har länken kan se bilderna i ${dir || 'Min enhet'} i ${dest}. Skapa länken?`)) return;
+      btn.disabled = true;
+      try {
+        out.value = await invoke('share_link', { dest, dir });
+        shareLinks.set(k, out.value);
+        out.hidden = false;
+        out.select();
+        await navigator.clipboard.writeText(out.value).then(() => toast('Länken är kopierad.'), () => {});
+      } catch (err) { toast(String(err)); }
+      btn.disabled = false;
+    };
+    row.append(el('span', '', `${dest}: ${dir || 'Min enhet'}`), btn, out);
+    return row;
   }));
   const cells = [el('div', 'h', 'Status'), el('div', 'h', 'Bild'), el('div', 'h', 'Mottagare'), el('div', 'h', 'Var / fel')];
   for (const e of es.slice(0, 300)) {
@@ -811,13 +843,15 @@ function dstFill(d) {
   f.password.placeholder = d?.has_password ? 'sparat – lämna tomt för att behålla' : '';
   $('dst-remove').disabled = !d;
   $('dst-msg').textContent = '';
+  f.client_file.value = '';
+  $('dst-google-state').textContent = d?.protocol === 'gdrive' && d.has_password ? 'Inloggad.' : 'Inte inloggad än. Välj klientfilen du laddade ner från Google Cloud Console.';
   dstProtocol();
 }
 
 // Fälten och deras namn följer protokollet: S3 har bucket och nycklar, WebDAV en adress, FTP/SSH server och port.
 const HOST_HINT = { s3: 'https://s3.eu-north-1.amazonaws.com', webdav: 'https://moln.exempel.se/remote.php/dav/files/anna' };
 function dstProtocol() {
-  const f = $('dst-form'), p = f.elements.protocol.value, i = p === 's3' ? 1 : p === 'webdav' ? 2 : 0;
+  const f = $('dst-form'), p = f.elements.protocol.value, i = { s3: 1, webdav: 2, gdrive: 3 }[p] ?? 0;
   for (const el of f.querySelectorAll('[data-p]')) el.hidden = !el.dataset.p.split(' ').includes(p);
   for (const el of f.querySelectorAll('[data-t]')) el.textContent = el.dataset.t.split('|')[i];
   f.elements.host.placeholder = HOST_HINT[p] ?? 'ftp.exempel.se';
@@ -840,17 +874,33 @@ async function dstOpen(select) {
 $('q-dests').onclick = () => dstOpen(dstCurrent);
 $('dst-pick').onchange = () => dstFill(dstList.find((d) => d.name === $('dst-pick').value));
 
-$('dst-save').onclick = async () => {
+function dstForm() {
   const f = $('dst-form').elements;
-  const d = {
+  return {
     name: f.name.value.trim(), protocol: f.protocol.value, host: f.host.value.trim(), bucket: f.bucket.value.trim(), region: f.region.value.trim(), port: parseInt(f.port.value || '0', 10) || 0,
     user: f.user.value.trim(), remote_dir: f.remote_dir.value.trim(), temp_upload: f.temp_upload.checked, active_mode: f.active_mode.checked,
     key_file: f.key_file.value.trim(), ca_cert: f.ca_cert.value.trim(), profile: f.profile.value, parallel: Math.min(8, Math.max(1, parseInt(f.parallel.value || '2', 10) || 2)),
   };
+}
+
+$('dst-save').onclick = async () => {
+  const f = $('dst-form').elements, d = dstForm();
   try {
     await invoke('save_destination', { d, password: f.password.value === '' ? null : f.password.value, oldName: dstCurrent });
   } catch (e) { $('dst-msg').textContent = String(e); return; }
   await dstOpen(d.name);
+};
+
+$('dst-google').onclick = async () => {
+  const d = dstForm(), file = $('dst-form').elements.client_file.value.trim();
+  if (!file) { $('dst-msg').textContent = 'Ange klientfilen från Google först.'; return; }
+  $('dst-google').disabled = true;
+  $('dst-google-state').textContent = 'Logga in i webbläsaren som öppnades och kom sedan tillbaka hit…';
+  try {
+    await invoke('google_login', { d, clientFile: file, oldName: dstCurrent });
+    await dstOpen(d.name);
+  } catch (e) { $('dst-msg').textContent = String(e); $('dst-google-state').textContent = ''; }
+  $('dst-google').disabled = false;
 };
 
 $('exp-dests').onclick = () => dstOpen(expTarget());

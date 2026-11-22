@@ -6,14 +6,14 @@ use crate::profile::{ascii_name, config_dir};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub const PROTOCOLS: [&str; 6] = ["ftp", "ftps", "sftp", "scp", "s3", "webdav"];
+pub const PROTOCOLS: [&str; 7] = ["ftp", "ftps", "sftp", "scp", "s3", "webdav", "gdrive"];
 const KEYRING_SERVICE: &str = "Fotourval";
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Destination {
     pub name: String,
-    /// ftp, ftps (explicit TLS), sftp, scp, s3 eller webdav.
+    /// ftp, ftps (explicit TLS), sftp, scp, s3, webdav eller gdrive (Google Drive; inloggningen ligger i nyckelringen).
     pub protocol: String,
     /// Servernamn. För s3 tjänstens adress (`https://s3.eu-north-1.amazonaws.com`, `https://<konto>.r2.cloudflarestorage.com`),
     /// för webdav hela adressen till mappen (`https://moln.example.se/remote.php/dav/files/anna`).
@@ -77,7 +77,7 @@ impl Destination {
         if !PROTOCOLS.contains(&self.protocol.as_str()) {
             return Err(format!("okänt protokoll {}, välj {}", self.protocol, PROTOCOLS.join(", ")));
         }
-        if self.host.trim().is_empty() {
+        if self.host.trim().is_empty() && self.protocol != "gdrive" {
             return Err("ange en server".into());
         }
         if self.is_http() && !(self.host.starts_with("https://") || self.host.starts_with("http://")) {
@@ -89,14 +89,24 @@ impl Destination {
         Ok(())
     }
 
+    /// Kort beskrivning av vart filerna går, för listor och utskrifter.
+    pub fn address(&self) -> String {
+        match self.protocol.as_str() {
+            "s3" => format!("s3 {} bucket {} ({})", self.host, self.bucket, self.user),
+            "webdav" => format!("webdav {} ({})", self.host, self.user),
+            "gdrive" => "Google Drive".into(),
+            _ => format!("{}://{}@{}:{}", self.protocol, self.user, self.host, self.port()),
+        }
+    }
+
     pub fn is_http(&self) -> bool {
         matches!(self.protocol.as_str(), "s3" | "webdav")
     }
 
     /// SCP kan inte döpa om eller fråga om storlek, så filen skrivs direkt under sitt namn. En S3-uppladdning syns
-    /// först när den är hel, så ett tillfälligt namn behövs inte (och S3 kan inte döpa om).
+    /// först när den är hel, så ett tillfälligt namn behövs inte (och S3 kan inte döpa om). Samma sak för Drive.
     pub fn uses_temp(&self) -> bool {
-        self.temp_upload && !matches!(self.protocol.as_str(), "scp" | "s3")
+        self.temp_upload && !matches!(self.protocol.as_str(), "scp" | "s3" | "gdrive")
     }
 }
 

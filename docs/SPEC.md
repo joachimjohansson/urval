@@ -421,7 +421,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 8. **Nyhetsmetadata och mottagarprofiler** (6.1): IPTC-fälten i katalogen, bildtextmallar och stationär mall, profiler med kontroll före sändning, förinställningar för Getty och nyhetsbyrå (AP-stil), omsändning med rättad bildtext. *Klart, se status steg 8.*
 9. **Uppladdning med FTP, FTPS, SFTP och SCP** (6.2): spik för biblioteken, kö i katalogen, nyckelring, verifiering, återupptagning, ingen dubbelsändning och historik. Tester mot lokala FTP- och SFTP-servrar. *Klart, se status steg 9.*
 10. **Live-flöde** (6.3): inbyggd FTP-mottagare för kameran och automatisk vidaresändning av valda bilder. Provas mot riktiga kameror. *Byggt, se status steg 10; inte provat mot riktiga kameror än.*
-11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2** *S3 och WebDAV byggda, se status steg 11; Dropbox, Google Drive, OneDrive och Box återstår.*
+11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2** *S3, WebDAV och Google Drive byggda, se status steg 11; Dropbox, OneDrive och Box återstår.*
 12. Galleri- och kundplattformar och överföringstjänster efter verifiering (6.5). Skärpebedömning (9). **→ v3**
 
 **Att göra (inte schemalagt):**
@@ -817,7 +817,29 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - S3 skickar hela filen i en förfrågan: ingen fortsättning efter avbrott och en gräns på 5 GB per fil, tills multipart byggs.
   - Ingen delningslänk än. S3 kan bara ge länkar per fil (förhandssignerade, högst 7 dagar), och Nextclouds delning kräver dess eget API.
   - Import från molnet finns bara i CLI, liksom vanlig import. Hela listan hämtas varje gång; för stora buckets kan det ta tid.
-  - **Dropbox, Google Drive, OneDrive och Box** är inte byggda. De kräver OAuth med en app som registreras hos varje tjänst (klient-id och behörigheter, för vissa behörigheter även en granskning), vilket du behöver göra med ditt konto. Tills dess fungerar de via sina synkade mappar på datorn, och Nextcloud, ownCloud och många NAS via WebDAV.
+  - **Dropbox, OneDrive och Box** är inte byggda. De kräver OAuth med en app som registreras hos varje tjänst (klient-id och behörigheter), vilket du behöver göra med ditt konto. Tills dess fungerar de via sina synkade mappar på datorn, och Nextcloud, ownCloud och många NAS via WebDAV.
+
+### Status steg 11 – Google Drive (2026-11-22, `core/` och `app/`)
+- **Kontrollerat mot Googles dokumentation 2026-11-22:** skrivbordsappar loggar in med omdirigering till `http://127.0.0.1:<port>` och PKCE (S256); klienthemligheten är valfri för skrivbordsklienter men skickas med. Uppladdningen är Drives återupptagbara: `POST …/upload/drive/v3/files?uploadType=resumable` ger en sessionsadress, `PUT` skickar filen, och efter ett avbrott ger `Content-Range: bytes */<storlek>` svaret 308 med hur mycket som kommit fram. Sessionen gäller en vecka; 4xx betyder börja om och 5xx fortsätt.
+- **Din Google-app:** projekt i Google Cloud Console med Drive API, en OAuth-klient av typen *Desktop app* och behörigheten `drive.file` (icke-känslig, kräver ingen granskning). Urval ser bara filer och mappar som Urval självt skapat.
+- **Inloggning** (`gdrive.rs`): klientfilen från Google läses en gång. Webbläsaren öppnas, svaret tas emot på 127.0.0.1 och kontrolleras mot `state`, och koden byts mot en refresh-token. Klient-id, klienthemlighet och refresh-token sparas tillsammans i nyckelringen; klientfilen behövs inte efteråt. En återkallad eller utgången inloggning stoppar kön med *logga in igen*.
+- **Leverans:** mottagartypen `gdrive` med en mapp i Min enhet som mall, t.ex. `Leveranser/{jobb}`. Mapparna skapas vid behov. Samma kö, verifiering av storlek, ingen dubbelsändning och omsändning som ersätter filen, så att Drive inte får två filer med samma namn. En uppladdning som avbryts fortsätter där Drive slutade, upp till fem gånger inom samma sändning.
+- **Delningslänk:** i *Sändning* får varje Drive-mapp som jobbet skickat till knappen *Delningslänk…*. Efter en bekräftelse blir mappen läsbar för alla med länken, och länken kopieras. I CLI: `fu dest link <mottagare> <mapp>`.
+- **CLI:** `fu dest google <namn> <client_secret.json> [--dir <mall>] [--profile <profil>]` loggar in och sparar mottagaren.
+- **Testat** (`tests/gdrive.rs`, 3 tester, plus enhetstester för PKCE och citering), mot en lokal server som svarar som Googles OAuth- och Drive-API (`FU_GOOGLE_BASE`):
+  - inloggning med PKCE, där ett svar med fel `state` avvisas
+  - leverans av tre bilder där en uppladdning avbryts mitt i (503) och fortsätter från rätt byte
+  - ingen dubbelsändning, omsändning utan dubbletter, delningslänk och fel för en mapp som inte finns
+  - återkallad inloggning och saknad inloggning stoppar utan nya försök
+  - klientfil av fel typ (webbklient) avvisas
+  - Core har nu **81 gröna tester**.
+- **Provat mot riktiga Google Drive:** inloggning i webbläsaren med ditt konto, fem testbilder till `Urval-test/jobb` i din Drive, och en andra sändning som hoppade över alla fem. Ingen delningslänk skapades mot den riktiga Driven.
+- **Appen:** mottagardialogen har Google Drive med fältet för klientfilen och knappen *Logga in hos Google…*, och visar om mottagaren är inloggad. Kontrollerat med skärmbilder.
+- **Luckor:**
+  - Appen är i läget *Testing* hos Google tills du publicerar den; då gäller inloggningen bara sju dagar.
+  - Import från Drive saknas. Den kräver bredare läsbehörighet, som Google klassar som begränsad och granskar.
+  - Uppladdningssessionen sparas inte i kön, så ett nytt försök från kön börjar om filen.
+  - Delningslänken går inte att ta tillbaka i Urval; det görs i Drive.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

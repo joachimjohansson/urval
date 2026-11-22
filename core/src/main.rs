@@ -32,6 +32,9 @@ const USAGE: &str = "Användning:
   fu dest add <namn> ftp|ftps|sftp|scp|s3|webdav <server eller https-adress> [--bucket <b> --region <r>] [--port <n>] [--user <namn>] [--dir <mall>] [--profile <profil>]
             [--key <privat nyckel>] [--ca <pem>] [--direct] [--active] [--parallel <n>]
   fu dest password <namn>                    läs lösenordet (eller nyckelns lösenord) från stdin till nyckelringen
+  fu dest google <namn> <client_secret.json> [--dir <mall>] [--profile <profil>]
+            Google Drive: logga in i webbläsaren (klientfilen från Google Cloud Console, typen Desktop app)
+  fu dest link <namn> <mapp>                 delningslänk (alla med länken kan se) till en mapp i Google Drive
   fu dest trust <namn> <SHA256:…>            lita på serverns värdnyckel
   fu dest remove <namn>
   fu send <jobbmapp> <mottagare> [urval som för export] [--profile <namn>] [--correct <text>] [--resend]
@@ -104,7 +107,7 @@ fn send_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
     let mut c = db::open(job).map_err(|e| e.to_string())?;
     let r = queue::Request { dest: &d, sel, mode, profile: profile.as_ref(), correction: &correction, resend: flag(args, "--resend") };
     let (plan, skipped) = queue::plan(&c, job, &r)?;
-    println!("{} filer till {} ({}://{}:{}){}", plan.items.len(), d.name, d.protocol, d.host, d.port(), profile.as_ref().map(|p| format!(", profil {}", p.name)).unwrap_or_default());
+    println!("{} filer till {} ({}){}", plan.items.len(), d.name, d.address(), profile.as_ref().map(|p| format!(", profil {}", p.name)).unwrap_or_default());
     if !skipped.is_empty() {
         println!("hoppar över {} som redan är skickade eller köade dit (--resend skickar igen)", skipped.len());
     }
@@ -169,12 +172,7 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
         None => {
             for d in dest::list()? {
                 let pw = if dest::secret(&d.name)?.is_some() { "lösenord sparat" } else { "inget lösenord" };
-                let addr = match d.protocol.as_str() {
-                    "s3" => format!("s3 {} bucket {} ({})", d.host, d.bucket, d.user),
-                    "webdav" => format!("webdav {} ({})", d.host, d.user),
-                    _ => format!("{}://{}@{}:{}", d.protocol, d.user, d.host, d.port()),
-                };
-                println!("{}  {addr}{}  {}{}", d.name, if d.remote_dir.is_empty() { String::new() } else { format!(" {}", d.remote_dir) }, pw, if d.profile.is_empty() { String::new() } else { format!(", profil {}", d.profile) });
+                println!("{}  {}{}  {}{}", d.name, d.address(), if d.remote_dir.is_empty() { String::new() } else { format!(" {}", d.remote_dir) }, pw, if d.profile.is_empty() { String::new() } else { format!(", profil {}", d.profile) });
             }
             println!("mapp: {}", dest::dir().display());
         }
@@ -209,6 +207,32 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
             let pw = line.trim_start_matches('\u{feff}').trim_end_matches(['\r', '\n']);
             dest::set_secret(&d.name, (!pw.is_empty()).then_some(pw))?;
             println!("{}", if pw.is_empty() { "lösenordet borttaget" } else { "lösenordet sparat i nyckelringen" });
+        }
+        Some("google") => {
+            use fotourval_core::gdrive;
+            let n = name()?;
+            let client = gdrive::read_client_file(Path::new(args.get(3).ok_or(USAGE)?))?;
+            let mut d = dest::load(&n).unwrap_or(Destination { name: n.clone(), protocol: "gdrive".into(), ..Default::default() });
+            d.protocol = "gdrive".into();
+            if let Some(v) = value(args, "--dir") {
+                d.remote_dir = v;
+            }
+            if let Some(v) = value(args, "--profile") {
+                fotourval_core::profile::load(&v)?;
+                d.profile = v;
+            }
+            println!("webbläsaren öppnas för inloggning hos Google (väntar i fem minuter)…");
+            let secret = gdrive::login(&client, &|u| {
+                println!("om inget öppnas, gå till:\n{u}");
+                gdrive::open_browser(u);
+            })?;
+            dest::save(&d)?;
+            dest::set_secret(&d.name, Some(&secret))?;
+            println!("inloggad; {} sparad, inloggningen ligger i nyckelringen", d.name);
+        }
+        Some("link") => {
+            let d = dest::load(&name()?)?;
+            println!("{}", fotourval_core::gdrive::share_link(&d, dest::secret(&d.name)?.as_deref(), args.get(3).ok_or(USAGE)?)?);
         }
         Some("trust") => {
             let d = dest::load(&name()?)?;

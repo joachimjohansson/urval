@@ -49,6 +49,7 @@ Profilerna ligger som JSON-filer i `%APPDATA%\Fotourval\profiles`. Getty och Nyh
 
 ## Sändning till server
 - **Mottagare** (knappen i exportdialogen eller i *Sändning*): FTP, FTPS, SFTP, SCP, S3 (AWS, R2, B2, Wasabi) eller WebDAV (Nextcloud, ownCloud) med server, katalog (får vara en mall, t.ex. `/inkommande/{jobb}`) och standardprofil. Fälten följer protokollet; för S3 anges adress, bucket, region och åtkomstnyckel. Lösenordet eller den hemliga nyckeln sparas i Windows Autentiseringshanteraren.
+- **Google Drive:** välj protokollet Google Drive, ange klientfilen som du laddat ner från Google Cloud Console (OAuth-klient av typen Desktop app, behörigheten `drive.file`) och tryck *Logga in hos Google…*. Inloggningen sker i webbläsaren och sparas i nyckelringen. I *Sändning* ger *Delningslänk…* en länk till mappen som alla med länken kan se.
 - **Skicka:** välj mottagaren under *Leverera till* i exportdialogen (Ctrl+E). Filerna förbereds med profilen och läggs i kön, och appen skickar dem i bakgrunden så länge jobbet är öppet. Bilder som redan skickats dit hoppas över, utom med *Skicka igen*.
 - **Sändning** i statusraden visar kön och historiken: status per bild, fel och nästa försök. *Försök igen nu* prövar direkt. En ny SSH-server visar sitt fingeravtryck, och inget skickas förrän du har valt *Lita på servern*.
 - **Prova lokalt:** `cargo run --example ftpserver -- 2121 C:\temp\ftp` i `core/` startar en FTP-server som tar emot alla användare.
