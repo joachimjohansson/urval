@@ -17,9 +17,20 @@ xxhash-rust = { version = "0.8", features = ["xxh3"] }
 kamadak-exif = "0.6"
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
+suppaftp = { version = "13", features = ["rustls-ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-native-certs = "0.8"
+russh = { version = "0.65", default-features = false, features = ["ring", "rsa", "flate2"] }
+russh-sftp = "4"
+tokio = { version = "1", features = ["rt", "net", "time", "io-util", "sync"] }
+keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 
 [dev-dependencies]
+libunftp = "0.25"
+rcgen = "0.14"
 serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+unftp-sbe-fs = "0.4"
 
 [build-dependencies]
 cc = "1"

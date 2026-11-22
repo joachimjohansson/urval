@@ -419,7 +419,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 **Reviderat 2026-11-22:** leverans och uppladdning går före sociala medier, som flyttas till att göra.
 
 8. **Nyhetsmetadata och mottagarprofiler** (6.1): IPTC-fälten i katalogen, bildtextmallar och stationär mall, profiler med kontroll före sändning, förinställningar för Getty och nyhetsbyrå (AP-stil), omsändning med rättad bildtext. *Klart, se status steg 8.*
-9. **Uppladdning med FTP, FTPS, SFTP och SCP** (6.2): spik för biblioteken, kö i katalogen, nyckelring, verifiering, återupptagning, ingen dubbelsändning och historik. Tester mot lokala FTP- och SFTP-servrar.
+9. **Uppladdning med FTP, FTPS, SFTP och SCP** (6.2): spik för biblioteken, kö i katalogen, nyckelring, verifiering, återupptagning, ingen dubbelsändning och historik. Tester mot lokala FTP- och SFTP-servrar. *Klart, se status steg 9.*
 10. **Live-flöde** (6.3): inbyggd FTP-mottagare för kameran och automatisk vidaresändning av valda bilder. Provas mot riktiga kameror.
 11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2**
 12. Galleri- och kundplattformar och överföringstjänster efter verifiering (6.5). Skärpebedömning (9). **→ v3**
@@ -704,6 +704,56 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Inga filnamnsmallar per profil, bara ASCII-tvätt.
   - ExifTool sätter datorns nuvarande tidszon på IPTC TimeCreated, så en sommarbild som levereras på vintern får +01:00.
   - Profilerna redigeras som JSON-filer; appen har ingen profilredigerare.
+
+### Status steg 9 – uppladdning med FTP, FTPS, SFTP och SCP (2026-11-22, `core/` och `app/`)
+- **Bibliotek:**
+  - `suppaftp` (synkront, rustls med ring) för FTP och FTPS med explicit TLS.
+  - `russh` och `russh-sftp` (ren Rust) för SFTP och SCP.
+  - `keyring` för Windows Autentiseringshanteraren, macOS Keychain och Secret Service.
+  - Spiken blev själva bygget: testerna kör riktiga servrar (libunftp, och russh som server) i testprocessen.
+- **Mottagare (`dest.rs`):**
+  - JSON-filer i `%APPDATA%\Fotourval\destinations` med protokoll, server, port, användare, katalogmall, tillfälligt namn, aktivt FTP-läge, SSH-nyckel, eget rotcertifikat för FTPS, standardprofil och antal samtidiga överföringar.
+  - Lösenord och nyckellösenord ligger bara i nyckelringen.
+  - Kända värdnycklar (`SHA256:…`) ligger i `known_hosts` bredvid.
+- **Överföring (`transfer.rs`):**
+  - Samma fem operationer för alla protokoll: storlek, skapa kataloger, skriv från offset, döp om och ta bort.
+  - FTPS kontrollerar certifikatet mot systemets rotcertifikat, plus ett eget rotcertifikat om ett är angivet.
+  - SSH stoppar vid en okänd eller ändrad värdnyckel och visar fingeravtrycket för bekräftelse.
+  - Fel klassas som *nytt försök* (nätet) eller *stopp* (lösenord, värdnyckel, certifikat, åtkomst nekad).
+- **Kön (`queue.rs`, tabellen `send`):**
+  - En sändning förbereds som en export, med mottagarprofil, till en utkorg i `%LOCALAPPDATA%\Fotourval\outbox`. Varje fil blir en rad: `queued → sending → sent`, eller `failed`.
+  - **Tillfälligt namn:** filen laddas upp som `namn.part`, storleken kontrolleras och sedan döps den om.
+  - **Återupptagning:** en avbruten fil fortsätter där servern är (FTP med APPE, SFTP med offset).
+  - **Inga dubbletter eller överskrivningar:** en bild som redan är skickad till mottagaren hoppas över, och en befintlig fil på servern skrivs aldrig över utan *omsändning*.
+  - **Nya försök:** nätfel prövas igen efter 5 s, 10 s, 20 s och så vidare, upp till 10 min och högst 10 försök.
+  - **Stopp:** ett stoppande fel gäller hela mottagarens kö tills du har rättat och valt *försök igen*.
+  - **Utkorgen** töms när filerna är skickade.
+- **CLI:** `fu dest` (add, password, trust, remove), `fu send` och `fu queue [--run] [--retry]`.
+- **Testat** (`tests/upload.rs`, 7 tester, plus enhetstester):
+  - FTP med tillfälligt namn, utan dubbelsändning och med omsändning
+  - en befintlig fil på servern lämnas orörd
+  - FTPS stoppas utan rätt rotcertifikat och fungerar med det
+  - nätfel ger nytt försök, och en krasch mitt i återupptas
+  - SFTP kräver bekräftad värdnyckel, och en avbruten fil fortsätter (servern tar bara emot resten)
+  - fel lösenord stoppar utan nya försök
+  - SCP
+  - Core har nu **64 gröna tester**.
+- **Appen:**
+  - *Leverera till* i exportdialogen (mapp eller mottagare), med omsändning och antal som redan är skickade.
+  - *Sändning* i statusraden. Den öppnar kön och historiken med status per bild, fel, tid för nästa försök, *Försök igen nu* och bekräftelse av värdnyckel.
+  - Dialogen *Mottagare* för att lägga till och ändra mottagare. Lösenordet går direkt till nyckelringen.
+  - Kötråden skickar i bakgrunden så länge jobbet är öppet.
+  - **Kontrollerat i appen** mot en lokal FTP-server (`cargo run --example ftpserver`): sändning, nätfel med nya försök i historiken, omsändning och dialogen för mottagare.
+  - Nyckelringen är provad mot Windows Autentiseringshanteraren och städad efteråt.
+- **Rättat under kontrollen:** PowerShell sätter ett osynligt BOM först i text som skickas via röret, så `fu dest password` hade sparat det som en del av lösenordet.
+- **Luckor:**
+  - Ingen SSH-agent (Pageant eller OpenSSH-agenten); nyckelfil och lösenord fungerar.
+  - Ingen kontrollsumma efter sändning, bara storlek. Få FTP-servrar stöder det.
+  - SCP kan inte döpa om, fortsätta eller kontrollera storlek, så filen skrivs direkt och verifieras bara av protokollets kvittens.
+  - Kön förutsätter att bara appen eller `fu` kör den åt gången för samma jobb.
+  - Uppladdningen går utanför schemaläggaren. Läsningen av filer från utkorgen konkurrerar inte med förhandsvisningarna eftersom utkorgen normalt ligger på en annan disk, men det är inte mätt.
+  - Inte provat mot en riktig byråserver eller över ett långsamt nät.
+  - Statusen per bild syns i dialogen men inte som märke i rutnätet.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

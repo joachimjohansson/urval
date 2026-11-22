@@ -1,4 +1,4 @@
-# Fotourval – appen (steg 3–8)
+# Fotourval – appen (steg 3–9)
 
 Det här är en Tauri 2-app ovanpå `../core`. Gränssnittet ligger i `ui/` och är skrivet i ren HTML, CSS och JS. Allt tungt arbete görs i kärnan.
 
@@ -46,6 +46,12 @@ Video spelas i storbilden via Tauris asset-protokoll, som stöder `Range` och d�
 
 ## Mottagarprofiler
 Profilerna ligger som JSON-filer i `%APPDATA%\Fotourval\profiles`. Getty och Nyhetsbyrå (AP-stil) skrivs dit första gången exportdialogen öppnas. En kopia av en fil med nytt `name` blir en ny profil. Fälten beskrivs i `core/src/profile.rs`. Fasta värden, bildtextformeln och en rättelse gäller bara de levererade kopiorna, aldrig katalogen. Fel i kontrollen (röda) stoppar exporten och varningar (gula) visas bara.
+
+## Sändning till server
+- **Mottagare** (knappen i exportdialogen eller i *Sändning*): FTP, FTPS, SFTP eller SCP med server, katalog (får vara en mall, t.ex. `/inkommande/{jobb}`) och standardprofil. Lösenordet sparas i Windows Autentiseringshanteraren.
+- **Skicka:** välj mottagaren under *Leverera till* i exportdialogen (Ctrl+E). Filerna förbereds med profilen och läggs i kön, och appen skickar dem i bakgrunden så länge jobbet är öppet. Bilder som redan skickats dit hoppas över, utom med *Skicka igen*.
+- **Sändning** i statusraden visar kön och historiken: status per bild, fel och nästa försök. *Försök igen nu* prövar direkt. En ny SSH-server visar sitt fingeravtryck, och inget skickas förrän du har valt *Lita på servern*.
+- **Prova lokalt:** `cargo run --example ftpserver -- 2121 C:\temp\ftp` i `core/` startar en FTP-server som tar emot alla användare.
 
 ## Hur bilderna levereras
 Bilderna hämtas via protokollet `fu://` (på Windows `http://fu.localhost`) som `/t|s|f/<id>?p=<prioritet>`. Rutnätet använder T med P2 och storbilden S med P0 för aktuell bild och P1 för tre bilder framåt och en bakåt. Vid varje bildbyte avbryter `focus` köade P0/P1 för bilder man har lämnat, och varje avbruten begäran får ett svar, så att inga bilder blir hängande.

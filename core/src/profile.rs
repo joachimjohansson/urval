@@ -169,12 +169,17 @@ pub fn ascii_name(name: &str) -> String {
 
 // ---------- lagring ----------
 
-pub fn dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("FU_PROFILES") {
+/// `%APPDATA%\Fotourval\<sub>`, eller miljövariabeln `env` om den är satt (används av testerna).
+pub fn config_dir(env: &str, sub: &str) -> PathBuf {
+    if let Some(d) = std::env::var_os(env) {
         return d.into();
     }
     let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    base.join("Fotourval").join("profiles")
+    base.join("Fotourval").join(sub)
+}
+
+pub fn dir() -> PathBuf {
+    config_dir("FU_PROFILES", "profiles")
 }
 
 fn file_name(name: &str) -> String {

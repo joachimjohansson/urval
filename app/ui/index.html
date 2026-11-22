@@ -60,6 +60,7 @@
     <span id="count">Inget jobb öppet</span>
     <span id="current"></span>
     <button id="xmp" class="link" title="XMP-status">XMP</button>
+    <button id="queue" class="link" title="Uppladdning: kö och historik">Sändning</button>
     <span id="help">←→ bläddra · Enter storbild · Esc rutnät · Z 100 % · 1–5 betyg · 0 nollställ · 6–9 färg · P välj · X avvisa · U ta bort flagga · I metadata</span>
   </footer>
 
@@ -88,12 +89,67 @@
     </form>
   </dialog>
 
+  <dialog id="q" class="wide">
+    <form method="dialog">
+      <h2>Sändningar</h2>
+      <p id="q-summary"></p>
+      <div id="q-trust"></div>
+      <div id="q-list"></div>
+      <div class="row">
+        <button type="button" id="q-dests">Mottagare…</button>
+        <span class="grow"></span>
+        <button type="button" id="q-retry">Försök igen nu</button>
+        <button value="cancel">Stäng</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dst" class="wide">
+    <form method="dialog" id="dst-form">
+      <h2>Mottagare</h2>
+      <div class="row ren-inputs">
+        <label>Mottagare <select id="dst-pick"></select></label>
+        <span class="grow"></span>
+      </div>
+      <div class="grid2">
+        <label>Namn <input name="name" required spellcheck="false"></label>
+        <label>Protokoll <select name="protocol"><option value="sftp">SFTP</option><option value="ftps">FTPS (FTP med TLS)</option><option value="ftp">FTP (okrypterat)</option><option value="scp">SCP</option></select></label>
+        <label>Server <input name="host" spellcheck="false" placeholder="ftp.exempel.se"></label>
+        <label>Port <input name="port" type="number" min="0" max="65535" placeholder="standard"></label>
+        <label>Användare <input name="user" spellcheck="false" autocomplete="off"></label>
+        <label>Lösenord <input name="password" type="password" autocomplete="new-password"></label>
+        <label>Katalog på servern <input name="remote_dir" spellcheck="false" placeholder="/inkommande/{jobb}"></label>
+        <label>Mottagarprofil <select name="profile"><option value="">Ingen</option></select></label>
+        <label>Privat nyckel (SSH) <input name="key_file" spellcheck="false" placeholder="tom = lösenord; lösenordet ovan låser upp nyckeln"></label>
+        <label>Eget rotcertifikat (FTPS) <input name="ca_cert" spellcheck="false" placeholder="PEM-fil, bara för servrar med egen CA"></label>
+        <label>Samtidiga överföringar <input name="parallel" type="number" min="1" max="8"></label>
+        <div class="checks">
+          <label class="check"><input type="checkbox" name="temp_upload"> Tillfälligt namn (.part) tills filen är hel</label>
+          <label class="check"><input type="checkbox" name="active_mode"> FTP i aktivt läge</label>
+        </div>
+      </div>
+      <p class="muted">Lösenordet sparas i Windows Autentiseringshanteraren, aldrig i filer eller loggar. Stäng av tillfälligt namn bara om servern inte tillåter namnbyte. Katalogen får innehålla {jobb}, {datum:YYYY-MM-DD} och andra mallvariabler.</p>
+      <p id="dst-msg" class="problems"></p>
+      <div class="row">
+        <button type="button" id="dst-remove">Ta bort</button>
+        <span class="grow"></span>
+        <button value="cancel">Stäng</button>
+        <button type="button" id="dst-save">Spara</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="exp" class="wide">
     <form method="dialog">
-      <h2>Exportera</h2>
-      <label class="col">Leveransmapp <input id="exp-dest" placeholder="t.ex. D:\Leverans\Andersson" spellcheck="false"></label>
+      <h2 id="exp-title">Exportera</h2>
       <div class="row ren-inputs">
-        <label>Mottagare <select id="exp-profile"><option value="">Ingen profil</option></select></label>
+        <label>Leverera till <select id="exp-target"><option value="">Mapp på datorn</option></select></label>
+        <button type="button" id="exp-dests" class="end">Mottagare…</button>
+        <label class="grow" id="exp-dest-row">Leveransmapp <input id="exp-dest" placeholder="t.ex. D:\Leverans\Andersson" spellcheck="false"></label>
+        <label class="check" id="exp-resend-row" hidden><input type="checkbox" id="exp-resend"> Skicka igen det som redan skickats (ersätter filerna på servern)</label>
+      </div>
+      <div class="row ren-inputs">
+        <label>Mottagarprofil <select id="exp-profile"><option value="">Ingen profil</option></select></label>
         <label class="grow">Rättelse vid omsändning <input id="exp-correct" placeholder="tomt = ingen rättelse, t.ex. spelling of name" spellcheck="false"></label>
       </div>
       <p id="exp-profile-note" class="muted" hidden></p>

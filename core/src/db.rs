@@ -110,6 +110,24 @@ fn migrate(c: &Connection) -> rusqlite::Result<()> {
              to_rel   TEXT NOT NULL,
              PRIMARY KEY (op_id, seq)
          );
+         -- Uppladdningskön (steg 9): queued → sending → sent, eller failed med orsak.
+         CREATE TABLE IF NOT EXISTS send (
+             id        INTEGER PRIMARY KEY,
+             dest      TEXT NOT NULL,     -- mottagarens namn
+             file_id   INTEGER NOT NULL REFERENCES file(id),
+             local     TEXT NOT NULL,     -- den förberedda filen i utkorgen
+             remote    TEXT NOT NULL,     -- sökväg på servern
+             size      INTEGER NOT NULL,
+             state     TEXT NOT NULL,
+             attempts  INTEGER NOT NULL DEFAULT 0,
+             next_try  INTEGER NOT NULL DEFAULT 0, -- ms sedan 1970
+             error     TEXT,
+             host_key  TEXT,              -- okänd SSH-värdnyckel som väntar på bekräftelse
+             resend    INTEGER NOT NULL DEFAULT 0,
+             created   INTEGER NOT NULL,
+             sent_at   INTEGER
+         );
+         CREATE INDEX IF NOT EXISTS send_state ON send (state, dest);
          CREATE TABLE IF NOT EXISTS xmp_conflict (
              file_id INTEGER NOT NULL REFERENCES file(id),
              field   TEXT NOT NULL,

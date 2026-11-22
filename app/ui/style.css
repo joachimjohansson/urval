@@ -58,6 +58,18 @@ legend { color: var(--muted); padding: 0 4px; }
 .problems { margin: 0; padding-left: 18px; color: var(--red); }
 .problems:empty { display: none; }
 .problems li.warn { color: var(--yellow); }
+button.end { align-self: end; }
+label.check { display: flex; flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+.grid2 > label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
+.checks { display: flex; flex-direction: column; justify-content: end; gap: 6px; }
+#q-list { max-height: 50vh; overflow: auto; display: grid; grid-template-columns: auto auto auto 1fr; gap: 2px 12px; font-size: 13px; }
+#q-list .h { color: var(--muted); }
+#q-list .sent { color: var(--green); }
+#q-list .failed { color: var(--red); }
+#q-list .err { color: var(--red); overflow-wrap: anywhere; }
+#q-trust .conflict { margin-bottom: 8px; }
+#q-trust code { overflow-wrap: anywhere; }
 #news summary { cursor: pointer; color: var(--muted); margin: 4px 0; }
 #news-fields { display: flex; flex-direction: column; gap: 6px; }
 #news code { color: var(--text); }

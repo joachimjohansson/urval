@@ -2,6 +2,7 @@
 pub mod cache;
 pub mod copy;
 pub mod db;
+pub mod dest;
 pub mod exiftool;
 pub mod export;
 pub mod fields;
@@ -11,7 +12,9 @@ pub mod preview;
 pub mod profile;
 pub mod query;
 pub mod rename;
+pub mod queue;
 pub mod sched;
+pub mod transfer;
 pub mod video;
 pub mod volume;
 pub mod xmp;

@@ -59,6 +59,8 @@ pub struct Delivery<'a> {
 
 #[derive(Clone, Debug)]
 pub struct Planned {
+    /// Filens id i katalogen.
+    pub id: i64,
     pub src: String,
     pub out: String,
     raw: bool,
@@ -170,14 +172,14 @@ pub fn plan_for(c: &Connection, job: &Path, dest: &Path, sel: &Selection, mode: 
             Mode::Original => {
                 for r in m {
                     let raw = is_raw(&r.1);
-                    p.items.push(Planned { src: r.1.clone(), out: r.1.clone(), raw, sidecar: raw.then(|| xmp::sidecar_rel(&r.1)), text: r.5.clone() });
+                    p.items.push(Planned { id: r.0, src: r.1.clone(), out: r.1.clone(), raw, sidecar: raw.then(|| xmp::sidecar_rel(&r.1)), text: r.5.clone() });
                 }
             }
             Mode::Jpeg { .. } => {
                 // Kamerans JPEG om paret har en, annars RAW-filen.
                 let pick = m.iter().find(|r| is_jpeg(&r.1)).or_else(|| m.iter().find(|r| is_raw(&r.1)));
                 match pick {
-                    Some(r) => p.items.push(Planned { src: r.1.clone(), out: format!("{}.jpg", stem(&r.1)), raw: is_raw(&r.1), sidecar: None, text: r.5.clone() }),
+                    Some(r) => p.items.push(Planned { id: r.0, src: r.1.clone(), out: format!("{}.jpg", stem(&r.1)), raw: is_raw(&r.1), sidecar: None, text: r.5.clone() }),
                     None if m.iter().all(|r| crate::video::is_video(&r.1)) => p.skipped.extend(m.iter().map(|r| r.1.clone())),
                     None => p.problems.push(format!("{}: formatet kan inte exporteras som JPEG än", m[0].1)),
                 }

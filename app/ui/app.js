@@ -616,17 +616,34 @@ const expArgs = () => ({
   profile: $('exp-profile').value,
   correction: $('exp-correct').value,
 });
-let expProfiles = [];
+let expProfiles = [], expDests = [];
+// Tom = export till en mapp; annars namnet på en mottagare (uppladdning via kön).
+const expTarget = () => $('exp-target').value;
+const sendArgs = () => ({ ...expArgs(), destination: expTarget(), resend: $('exp-resend').checked });
+
+function expTargetChanged() {
+  const t = expTarget(), d = expDests.find((x) => x.name === t);
+  $('exp-dest-row').hidden = !!t;
+  $('exp-resend-row').hidden = !t;
+  $('exp-title').textContent = t ? `Skicka till ${t}` : 'Exportera';
+  $('exp-run').textContent = t ? 'Skicka' : 'Exportera';
+  if (d?.profile && expProfiles.some((p) => p.name === d.profile)) {
+    $('exp-profile').value = d.profile;
+    $('exp-profile').dispatchEvent(new Event('change'));
+  }
+}
+$('exp-target').addEventListener('change', expTargetChanged);
 
 async function expPreview() {
   $('exp-size').disabled = $('exp-quality').disabled = $('exp-mode').value === 'original';
   let p;
-  try { p = await invoke('export_preview', expArgs()); } catch (e) { $('exp-summary').textContent = String(e); expOk = false; $('exp-run').disabled = true; return; }
+  try { p = await (expTarget() ? invoke('send_preview', sendArgs()) : invoke('export_preview', expArgs())); } catch (e) { $('exp-summary').textContent = String(e); expOk = false; $('exp-run').disabled = true; return; }
   const errors = p.issues.filter((i) => i.error).length, warns = p.issues.length - errors;
   expOk = p.problems.length === 0 && errors === 0 && p.files > 0;
   $('exp-run').disabled = !expOk || expBusy;
   const check = $('exp-profile').value ? ` Kontroll mot mottagaren: ${errors ? `${errors} fel` : 'inga fel'}${warns ? `, ${warns} varningar` : ''}.` : '';
-  $('exp-summary').textContent = p.files ? `${p.photos} bilder, ${p.files} filer.${check}` : '';
+  const skipped = p.skipped ? ` ${p.skipped} är redan skickade dit och hoppas över.` : '';
+  $('exp-summary').textContent = p.files ? `${p.photos} bilder, ${p.files} filer.${check}${skipped}` : skipped.trim();
   const items = [
     ...p.problems.map((x) => el('li', '', x)),
     ...p.issues.filter((i) => i.error).map((i) => el('li', '', `${i.file}: ${i.message}`)),
@@ -648,7 +665,7 @@ $('exp-profile').addEventListener('change', () => {
   if (pr.quality) $('exp-quality').value = pr.quality;
 });
 
-for (const id of ['exp-dest', 'exp-mode', 'exp-size', 'exp-quality', 'exp-sel', 'exp-view', 'exp-profile', 'exp-correct']) {
+for (const id of ['exp-dest', 'exp-mode', 'exp-size', 'exp-quality', 'exp-sel', 'exp-view', 'exp-profile', 'exp-correct', 'exp-target', 'exp-resend']) {
   $(id).addEventListener(['exp-dest', 'exp-quality', 'exp-correct'].includes(id) ? 'input' : 'change', () => { clearTimeout(expTimer); expTimer = setTimeout(expPreview, 200); });
 }
 
@@ -662,12 +679,17 @@ $('exp-open').onclick = (e) => {
   (n > 1 ? $('exp-sel') : $('exp-view')).checked = true;
   $('exp-progress').hidden = true;
   $('exp').showModal();
-  invoke('profiles').then((ps) => {
+  Promise.all([invoke('profiles'), invoke('destinations')]).then(([ps, ds]) => {
     expProfiles = ps;
+    expDests = ds;
     const s = $('exp-profile'), keep = s.value;
     s.replaceChildren(new Option('Ingen profil', ''), ...ps.map((p) => new Option(p.name, p.name)));
     s.value = ps.some((p) => p.name === keep) ? keep : '';
-  }).catch((e) => toast(`Profilerna kunde inte läsas: ${e}`)).finally(expPreview);
+    const t = $('exp-target'), keepT = t.value;
+    t.replaceChildren(new Option('Mapp på datorn', ''), ...ds.map((d) => new Option(d.name, d.name)));
+    t.value = ds.some((d) => d.name === keepT) ? keepT : '';
+    expTargetChanged();
+  }).catch((e) => toast(`Profiler eller mottagare kunde inte läsas: ${e}`)).finally(expPreview);
 };
 
 window.__TAURI__.event.listen('export-progress', (e) => {
@@ -680,6 +702,20 @@ $('exp-run').onclick = async () => {
   if (!expOk || expBusy) return;
   expBusy = true;
   $('exp-run').disabled = true;
+  if (expTarget()) {
+    try {
+      const [queued, errors] = await invoke('send_run', sendArgs());
+      $('exp-summary').textContent = `${queued} filer köade till ${expTarget()}. Sändningen fortsätter i bakgrunden; följ den under Sändning i statusraden.`;
+      $('exp-problems').replaceChildren(...errors.slice(0, 20).map((x) => el('li', '', x)));
+      $('exp-progress').hidden = true;
+      queuePoll();
+    } catch (err) {
+      $('exp-summary').textContent = `Sändningen förbereddes inte: ${err}`;
+    }
+    expBusy = false;
+    expOk = false;
+    return;
+  }
   try {
     const r = await invoke('export_run', expArgs());
     const extra = [r.decoded_raw ? `${r.decoded_raw} RAW-avkodade` : '', r.errors.length ? `${r.errors.length} fel` : ''].filter(Boolean).join(', ');
@@ -690,6 +726,134 @@ $('exp-run').onclick = async () => {
   }
   expBusy = false;
   expOk = false; // samma export igen skulle krocka med filerna som nu finns; användaren ändrar först
+};
+
+// ---------- uppladdning (steg 9) ----------
+const STATE_NAMES = { queued: 'i kö', sending: 'skickas', sent: 'skickad', failed: 'fel' };
+const clock = (ms) => new Date(ms).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' });
+
+async function queuePoll() {
+  if (!all.length) return;
+  let s;
+  try { s = await invoke('queue_status'); } catch { return; }
+  const b = $('queue');
+  b.hidden = !(s.active || s.failed || s.sent || s.error);
+  b.className = `link${s.failed || s.error ? ' err' : ''}`;
+  b.textContent = s.failed ? `Sändning: ${s.failed} fel` : s.active ? `Sändning: ${s.active} kvar` : s.error ? 'Sändning: fel' : `Sändning: ${s.sent} skickade`;
+  b.title = s.error ?? '';
+  if ($('q').open) renderQueue();
+}
+setInterval(queuePoll, 2000);
+
+async function renderQueue() {
+  let es;
+  try { es = await invoke('queue_entries'); } catch (e) { $('q-summary').textContent = String(e); return; }
+  const n = (st) => es.filter((e) => e.state === st).length;
+  $('q-summary').textContent = es.length ? `${n('queued') + n('sending')} kvar, ${n('failed')} med fel, ${n('sent')} skickade.` : 'Inget har skickats från det här jobbet.';
+  // En okänd värdnyckel per mottagare: visa fingeravtrycket och låt dig bekräfta det.
+  const keys = new Map();
+  for (const e of es) if (e.state === 'failed' && e.host_key) keys.set(`${e.dest}\n${e.host_key}`, e);
+  $('q-trust').replaceChildren(...[...keys.values()].map((e) => {
+    const d = el('div', 'conflict');
+    const btn = el('button', '', 'Lita på servern');
+    btn.type = 'button';
+    btn.onclick = async () => {
+      try { await invoke('queue_action', { action: 'trust', ids: [], dest: e.dest, fingerprint: e.host_key }); } catch (err) { toast(String(err)); }
+      renderQueue();
+    };
+    const fp = el('code', '', e.host_key);
+    const row = el('div', 'row');
+    row.append(btn);
+    d.append(el('b', '', `${e.dest}: bekräfta serverns värdnyckel`), el('span', '', e.error ?? ''), fp, el('span', 'muted', 'Jämför fingeravtrycket med det serverns ägare har gett dig innan du litar på det.'), row);
+    return d;
+  }));
+  const cells = [el('div', 'h', 'Status'), el('div', 'h', 'Bild'), el('div', 'h', 'Mottagare'), el('div', 'h', 'Var / fel')];
+  for (const e of es.slice(0, 300)) {
+    const when = e.sent_at ? clock(e.sent_at) : e.state === 'queued' && e.next_try > Date.now() ? `nytt försök ${clock(e.next_try)}` : '';
+    cells.push(
+      el('div', e.state, `${STATE_NAMES[e.state] ?? e.state}${e.resend ? ' (omsänd)' : ''}`),
+      el('div', '', e.name),
+      el('div', '', e.dest),
+      el('div', e.state === 'sent' ? '' : 'err', [e.state === 'sent' ? e.remote : e.error ?? '', when].filter(Boolean).join(' · ')),
+    );
+  }
+  $('q-list').replaceChildren(...cells);
+  $('q-retry').disabled = !es.some((e) => e.state === 'failed' || (e.state === 'queued' && e.next_try > Date.now()));
+}
+
+$('queue').onclick = (e) => {
+  e.currentTarget.blur();
+  $('q').showModal();
+  renderQueue();
+};
+$('q-retry').onclick = async () => {
+  try { await invoke('queue_action', { action: 'retry', ids: [], dest: '', fingerprint: '' }); } catch (e) { toast(String(e)); }
+  renderQueue();
+};
+
+// ---------- mottagare ----------
+let dstList = [], dstCurrent = '';
+
+function dstFill(d) {
+  const f = $('dst-form').elements;
+  dstCurrent = d?.name ?? '';
+  const v = d ?? { name: '', protocol: 'sftp', host: '', port: 0, user: '', remote_dir: '', profile: '', key_file: '', ca_cert: '', parallel: 2, temp_upload: true, active_mode: false };
+  for (const k of ['name', 'protocol', 'host', 'user', 'remote_dir', 'profile', 'key_file', 'ca_cert']) f[k].value = v[k] ?? '';
+  f.port.value = v.port || '';
+  f.parallel.value = v.parallel || 2;
+  f.temp_upload.checked = v.temp_upload;
+  f.active_mode.checked = v.active_mode;
+  f.password.value = '';
+  f.password.placeholder = d?.has_password ? 'sparat – lämna tomt för att behålla' : '';
+  $('dst-remove').disabled = !d;
+  $('dst-msg').textContent = '';
+}
+
+async function dstOpen(select) {
+  try {
+    const [ds, ps] = await Promise.all([invoke('destinations'), invoke('profiles')]);
+    dstList = ds;
+    $('dst-form').elements.profile.replaceChildren(new Option('Ingen', ''), ...ps.map((p) => new Option(p.name, p.name)));
+  } catch (e) { toast(String(e)); return; }
+  const pick = $('dst-pick');
+  pick.replaceChildren(...dstList.map((d) => new Option(d.name, d.name)), new Option('Ny mottagare…', ''));
+  pick.value = dstList.some((d) => d.name === select) ? select : dstList[0]?.name ?? '';
+  dstFill(dstList.find((d) => d.name === pick.value));
+  if (!$('dst').open) $('dst').showModal();
+}
+
+$('q-dests').onclick = () => dstOpen(dstCurrent);
+$('dst-pick').onchange = () => dstFill(dstList.find((d) => d.name === $('dst-pick').value));
+
+$('dst-save').onclick = async () => {
+  const f = $('dst-form').elements;
+  const d = {
+    name: f.name.value.trim(), protocol: f.protocol.value, host: f.host.value.trim(), port: parseInt(f.port.value || '0', 10) || 0,
+    user: f.user.value.trim(), remote_dir: f.remote_dir.value.trim(), temp_upload: f.temp_upload.checked, active_mode: f.active_mode.checked,
+    key_file: f.key_file.value.trim(), ca_cert: f.ca_cert.value.trim(), profile: f.profile.value, parallel: Math.min(8, Math.max(1, parseInt(f.parallel.value || '2', 10) || 2)),
+  };
+  try {
+    await invoke('save_destination', { d, password: f.password.value === '' ? null : f.password.value, oldName: dstCurrent });
+  } catch (e) { $('dst-msg').textContent = String(e); return; }
+  await dstOpen(d.name);
+};
+
+$('exp-dests').onclick = () => dstOpen(expTarget());
+// När mottagarna ändrats medan exportdialogen är öppen: läs om listan och behåll valet om det finns kvar.
+$('dst').addEventListener('close', async () => {
+  if (!$('exp').open) return;
+  try { expDests = await invoke('destinations'); } catch { return; }
+  const t = $('exp-target'), keep = t.value;
+  t.replaceChildren(new Option('Mapp på datorn', ''), ...expDests.map((d) => new Option(d.name, d.name)));
+  t.value = expDests.some((d) => d.name === keep) ? keep : (dstCurrent && expDests.some((d) => d.name === dstCurrent) ? dstCurrent : '');
+  expTargetChanged();
+  expPreview();
+});
+
+$('dst-remove').onclick = async () => {
+  if (!dstCurrent || !confirm(`Ta bort mottagaren ${dstCurrent} och dess sparade lösenord? Historiken över sändningar behålls.`)) return;
+  try { await invoke('remove_destination', { name: dstCurrent }); } catch (e) { $('dst-msg').textContent = String(e); return; }
+  await dstOpen('');
 };
 
 // ---------- mätning (R1) ----------

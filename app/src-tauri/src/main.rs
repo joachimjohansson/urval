@@ -5,7 +5,7 @@
 use fotourval_core::exiftool::ExifTool;
 use fotourval_core::preview::{Item, Level, Previews};
 use fotourval_core::rusqlite::Connection;
-use fotourval_core::{cache, db, export, fields, preview, profile, query, rename, sched, xmp};
+use fotourval_core::{cache, db, dest, export, fields, preview, profile, query, queue, rename, sched, xmp};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -35,6 +35,8 @@ struct AppState {
     xmp: Arc<Mutex<XmpStatus>>,
     /// Egen ExifTool-process för metadatapanelen, så att den inte väntar på synken.
     meta_et: Mutex<Option<ExifTool>>,
+    /// Senaste fel från uppladdningskön som inte gäller en enskild fil.
+    queue_error: Arc<Mutex<Option<String>>>,
 }
 
 #[derive(Serialize)]
@@ -147,6 +149,91 @@ fn start_xmp_sync(dir: PathBuf, gen: u64, current: Arc<AtomicU64>, status: Arc<M
     });
 }
 
+/// Skickar uppladdningskön för jobbet tills ett annat jobb öppnas. Nätfel väntar enligt köns egen väntetid.
+fn start_queue(dir: PathBuf, gen: u64, current: Arc<AtomicU64>, status: Arc<Mutex<Option<String>>>) {
+    std::thread::spawn(move || {
+        while current.load(Ordering::SeqCst) == gen {
+            let due = db::open(&dir).ok().and_then(|c| queue::next_due(&c).ok().flatten());
+            if due == Some(0) {
+                let r = queue::run(&dir, &|d: &dest::Destination| dest::secret(&d.name));
+                *status.lock().unwrap() = r.err();
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    });
+}
+
+#[derive(Serialize)]
+struct QueueStatus {
+    active: i64,
+    failed: i64,
+    sent: i64,
+    error: Option<String>,
+}
+
+#[tauri::command]
+fn queue_status(st: State<AppState>) -> Result<QueueStatus, String> {
+    let g = st.job.lock().unwrap();
+    let job = g.as_ref().ok_or("inget jobb öppet")?;
+    let (active, failed, sent) = queue::counts(&job.conn).map_err(|e| e.to_string())?;
+    Ok(QueueStatus { active, failed, sent, error: st.queue_error.lock().unwrap().clone() })
+}
+
+#[tauri::command]
+fn queue_entries(st: State<AppState>) -> Result<Vec<queue::Entry>, String> {
+    let g = st.job.lock().unwrap();
+    let job = g.as_ref().ok_or("inget jobb öppet")?;
+    queue::entries(&job.conn).map_err(|e| e.to_string())
+}
+
+/// `action`: "retry" (alla misslyckade), "cancel" (angivna köade eller misslyckade), "trust" (värdnyckeln för `dest`).
+#[tauri::command]
+fn queue_action(action: String, ids: Vec<i64>, dest: String, fingerprint: String, st: State<AppState>) -> Result<usize, String> {
+    let g = st.job.lock().unwrap();
+    let job = g.as_ref().ok_or("inget jobb öppet")?;
+    match action.as_str() {
+        "retry" => queue::retry(&job.conn, None).map_err(|e| e.to_string()),
+        "cancel" => queue::cancel(&job.conn, &ids).map_err(|e| e.to_string()),
+        "trust" => queue::trust_and_retry(&job.conn, &dest, &fingerprint),
+        _ => Err(format!("okänd åtgärd {action}")),
+    }
+}
+
+#[derive(Serialize)]
+struct DestDto {
+    #[serde(flatten)]
+    d: dest::Destination,
+    has_password: bool,
+}
+
+#[tauri::command]
+fn destinations() -> Result<Vec<DestDto>, String> {
+    dest::list()?.into_iter().map(|d| Ok(DestDto { has_password: dest::secret(&d.name)?.is_some(), d })).collect()
+}
+
+/// Sparar en mottagare. `password`: None = behåll, "" = ta bort, annars spara i nyckelringen.
+/// `old_name`: tidigare namn om mottagaren döps om.
+#[tauri::command]
+fn save_destination(d: dest::Destination, password: Option<String>, old_name: String) -> Result<(), String> {
+    dest::save(&d)?;
+    if !old_name.is_empty() && !old_name.eq_ignore_ascii_case(&d.name) {
+        let old_secret = dest::secret(&old_name)?;
+        dest::remove(&old_name)?;
+        if password.is_none() {
+            dest::set_secret(&d.name, old_secret.as_deref())?;
+        }
+    }
+    match password {
+        Some(p) => dest::set_secret(&d.name, (!p.is_empty()).then_some(p.as_str())),
+        None => Ok(()),
+    }
+}
+
+#[tauri::command]
+fn remove_destination(name: String) -> Result<(), String> {
+    dest::remove(&name)
+}
+
 #[tauri::command]
 fn open_job(dir: String, st: State<AppState>, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
     let dir = PathBuf::from(dir.trim());
@@ -163,6 +250,8 @@ fn open_job(dir: String, st: State<AppState>, app: tauri::AppHandle) -> Result<V
     let gen = st.generation.fetch_add(1, Ordering::SeqCst) + 1;
     *st.xmp.lock().unwrap() = XmpStatus::default();
     start_xmp_sync(dir.clone(), gen, st.generation.clone(), st.xmp.clone());
+    *st.queue_error.lock().unwrap() = None;
+    start_queue(dir.clone(), gen, st.generation.clone(), st.queue_error.clone());
     *st.job.lock().unwrap() = Some(Job { dir, conn, items });
     Ok(photos)
 }
@@ -395,6 +484,52 @@ struct ExportResult {
     errors: Vec<String>,
 }
 
+#[derive(Serialize)]
+struct SendPreview {
+    #[serde(flatten)]
+    plan: ExportPreview,
+    /// Bilder som redan är skickade eller köade till mottagaren.
+    skipped: usize,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn send_request<'a>(d: &'a dest::Destination, prof: Option<&'a profile::Profile>, ids: Vec<i64>, original: bool, size: u32, quality: i32, correction: &'a str, resend: bool) -> queue::Request<'a> {
+    queue::Request { dest: d, sel: export::Selection { ids: Some(ids), ..Default::default() }, mode: export_mode(original, size, quality), profile: prof, correction, resend }
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn send_preview(ids: Vec<i64>, destination: String, original: bool, size: u32, quality: i32, profile: String, correction: String, resend: bool, st: State<AppState>) -> Result<SendPreview, String> {
+    let g = st.job.lock().unwrap();
+    let job = g.as_ref().ok_or("inget jobb öppet")?;
+    let d = dest::load(&destination)?;
+    let prof = (!profile.is_empty()).then(|| profile::load(&profile)).transpose()?;
+    let (p, skipped) = queue::plan(&job.conn, &job.dir, &send_request(&d, prof.as_ref(), ids, original, size, quality, &correction, resend))?;
+    Ok(SendPreview { plan: ExportPreview { photos: p.photos, files: p.items.len(), problems: p.problems, issues: p.issues }, skipped: skipped.len() })
+}
+
+/// Förbereder filerna och lägger dem i kön; kötråden skickar dem. Händelsen "export-progress" visar förberedelsen.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn send_run(ids: Vec<i64>, destination: String, original: bool, size: u32, quality: i32, profile: String, correction: String, resend: bool, app: tauri::AppHandle) -> Result<(usize, Vec<String>), String> {
+    use tauri::Emitter;
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        let d = dest::load(&destination)?;
+        let prof = (!profile.is_empty()).then(|| profile::load(&profile)).transpose()?;
+        // Egen katalogkoppling, så att gränssnittet inte väntar medan filerna förbereds.
+        let dir = st.job.lock().unwrap().as_ref().ok_or("inget jobb öppet")?.dir.clone();
+        let mut c = db::open(&dir).map_err(|e| e.to_string())?;
+        let e = queue::enqueue(&mut c, &dir, &send_request(&d, prof.as_ref(), ids, original, size, quality, &correction, resend), &|done, total| {
+            let _ = app.emit("export-progress", (done, total));
+        })?;
+        // De filer som gick att förbereda är köade även om andra misslyckades; felen visas i dialogen.
+        Ok((e.queued, e.export.errors))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Exporterar utanför huvudtråden och skickar händelsen "export-progress" med (klara, totalt).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -469,7 +604,7 @@ fn main() {
             }
             Ok(())
         })
-        .manage(AppState { job: Mutex::new(None), previews, generation: Arc::default(), xmp: Arc::default(), meta_et: Mutex::new(None) })
+        .manage(AppState { job: Mutex::new(None), previews, generation: Arc::default(), xmp: Arc::default(), meta_et: Mutex::new(None), queue_error: Arc::default() })
         .register_asynchronous_uri_scheme_protocol("fu", |ctx, req, responder| {
             let app = ctx.app_handle().clone();
             let st = app.state::<AppState>();
@@ -489,7 +624,8 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, text_fields, profiles, video_src, matrix_files, focus,
+            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            save_destination, remove_destination, video_src, matrix_files, focus,
             startup_args, save_report, quit
         ])
         .run(tauri::generate_context!())
