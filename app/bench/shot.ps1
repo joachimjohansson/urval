@@ -28,7 +28,9 @@ foreach ($s in $Steps) {
     $name, $keys = $s -split '=', 2
     [Win]::SetForegroundWindow($h) | Out-Null
     Start-Sleep -Milliseconds 300
-    if ($keys) { [System.Windows.Forms.SendKeys]::SendWait($keys) }
+    # "namn=!kommando" kör ett PowerShell-kommando i stället för tangenter (t.ex. vänta eller ändra en fil utifrån).
+    if ($keys -and $keys.StartsWith('!')) { Invoke-Expression $keys.Substring(1) }
+    elseif ($keys) { [System.Windows.Forms.SendKeys]::SendWait($keys) }
     Start-Sleep -Milliseconds 1500
     $r = New-Object Win+RECT
     [Win]::GetWindowRect($h, [ref]$r) | Out-Null

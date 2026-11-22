@@ -63,10 +63,33 @@ fn migrate(c: &Connection) -> rusqlite::Result<()> {
         ("rating", "INTEGER NOT NULL DEFAULT 0"), // 0–5 stjärnor
         ("color", "TEXT NOT NULL DEFAULT ''"),    // '', red, yellow, green, blue, purple
         ("flag", "TEXT NOT NULL DEFAULT ''"),     // '', pick, reject
+        ("caption", "TEXT NOT NULL DEFAULT ''"),  // dc:description
+        ("keywords", "TEXT NOT NULL DEFAULT ''"), // dc:subject, "a, b, c"
+        ("creator", "TEXT NOT NULL DEFAULT ''"),  // dc:creator
+        ("rights", "TEXT NOT NULL DEFAULT ''"),   // dc:rights
+        ("xmp_dirty", "INTEGER NOT NULL DEFAULT 0"), // 1 = katalogen har ändringar som inte skrivits till XMP
     ] {
         if !have.iter().any(|h| h == col) {
             c.execute_batch(&format!("ALTER TABLE file ADD COLUMN {col} {def}"))?;
         }
     }
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS xmp_state (
+             file_id  INTEGER PRIMARY KEY REFERENCES file(id),
+             sidecar  TEXT NOT NULL,     -- relativt jobbmappen
+             hash     TEXT NOT NULL,     -- xxh3-128 av sidecar-filen när vi senast läste eller skrev den
+             size     INTEGER NOT NULL,
+             mtime_ns INTEGER NOT NULL,
+             seen     TEXT NOT NULL,     -- JSON: fältens värden i filen då
+             base     TEXT NOT NULL      -- JSON: senast överenskomna värden, basen för trevägssammanslagning
+         );
+         CREATE TABLE IF NOT EXISTS xmp_conflict (
+             file_id INTEGER NOT NULL REFERENCES file(id),
+             field   TEXT NOT NULL,
+             ours    TEXT NOT NULL,
+             theirs  TEXT NOT NULL,
+             PRIMARY KEY (file_id, field)
+         );",
+    )?;
     Ok(())
 }

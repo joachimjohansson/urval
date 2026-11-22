@@ -1,6 +1,6 @@
 # fotourval-core
 
-Katalog och importmotor för Fotourval. Det här är steg 1 i byggordningen i [docs/SPEC.md](../docs/SPEC.md), och det finns inget gränssnitt än.
+Kärnan i Fotourval: katalog, import, förhandsvisningar och metadata (steg 1, 2 och 4 i [docs/SPEC.md](../docs/SPEC.md)). Gränssnittet finns i `../app`.
 
 ## Kommandon
 ```powershell
@@ -13,7 +13,20 @@ cargo build --release
 .\target\release\fu.exe verify D:\Jobb\2026-06-14            # läs om allt förbi cachen och jämför
 .\target\release\fu.exe previews D:\Jobb\2026-06-14          # miniatyrer (P2) och skärmbilder (P4) för hela jobbet
 .\target\release\fu.exe preview D:\Jobb\2026-06-14 IMG_0001.CR2 full   # sökväg till en förhandsvisning (P0)
+.\target\release\fu.exe mark D:\Jobb\2026-06-14 IMG_0001.CR2 rating=4 color=red "caption=Brud och brudgum"
+.\target\release\fu.exe xmp D:\Jobb\2026-06-14                # skriv till XMP och hämta in andra programs ändringar
+.\target\release\fu.exe conflicts D:\Jobb\2026-06-14
+.\target\release\fu.exe resolve D:\Jobb\2026-06-14 IMG_0001.CR2 rating theirs
+.\target\release\fu.exe meta D:\Jobb\2026-06-14 IMG_0001.CR2  # all EXIF/IPTC/XMP
 ```
+
+## XMP (steg 4, `src/xmp.rs`, testat i `tests/xmp.rs`)
+- Katalogen är sanningen medan man arbetar. `xmp::sync` skriver ändrade bilder till sidecars med ExifTool (`-stay_open`) och hämtar in sidecars som ändrats av andra program.
+- **Sidecar:** `IMG_0001.xmp` för RAW (Adobes konvention) och `IMG_0001.JPG.xmp` för andra format, så att RAW och JPEG aldrig delar fil. Originalen ändras aldrig.
+- **Fält:** betyg `xmp:Rating` (avvisad = `-1`), färg `xmp:Label` (Lightroom: Red, Yellow, Green, Blue, Purple), bildtext `dc:description`, nyckelord `dc:subject`, kreatör `dc:creator` och upphovsrätt `dc:rights`. Vald (pick) finns inte i XMP-standarden och ligger bara i katalogen.
+- **Sammanslagning per fält i tre vägar** mot basen (det senast överenskomna värdet). Ändrar bara det andra programmet ett fält tas ändringen in, och ändrar bara vi det skrivs det. Har båda ändrat samma fält blir det en konflikt (`xmp_conflict`), och då skrivs ingenting över förrän användaren har valt. Katalogen sparar både `seen` (det filen innehöll) och `base`, så att en olöst konflikt aldrig kan "lösas" tyst vid nästa synk.
+- Befintliga sidecars, till exempel från Lightroom, tas in första gången. Främmande taggar och okända etiketter som "Select" lämnas orörda. En fil som bara har rörts (samma innehåll) räknas inte som ändrad.
+- ExifTool hittas via `FU_EXIFTOOL`, PATH eller `%LOCALAPPDATA%\Programs\ExifTool`. Testerna hoppas över om ExifTool saknas.
 
 ## Förhandsvisningar och schemaläggare (steg 2)
 - Nivåerna är **T** (långsida 320 px), **S** (skärmstorlek, standard 2560 px) och **F** (kamerans inbäddade JPEG i full storlek). Helbildsvyn ska använda S, eftersom spikens R1 visade att F är för stor att byta på under 50 ms.
@@ -42,3 +55,4 @@ EXIF läses först med `kamadak-exif`, som ger delsekunder och samma märkesstr�
 - JPEG från kameror som bara har serienumret i MakerNotes (Fuji) saknar serienummer. RAW+JPEG från samma kamerahus kan då bli två kameror tills paren grupperas (asset-steget).
 - Läsning förbi cachen och ledigt utrymme är bara implementerat för Windows. Slutnamnet sätts med hårdlänk, vilket saknas på FAT32/exFAT.
 - Utdragna kort och full disk är simulerade. Ett test med riktiga kort och VHDX-avbilder återstår.
+- XMP: radbrytningar i bildtext blir mellanslag (ExifTool tar emot argument radvis). Lightroom läser inte `IMG.JPG.xmp` för JPEG (där bäddar Lightroom in i stället); inbäddning i exporterade kopior kommer i exportsteget. Ändringar upptäcks genom avsökning av storlek och mtime, inte med filbevakning.

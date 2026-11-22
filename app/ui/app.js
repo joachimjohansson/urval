@@ -16,7 +16,7 @@ let mode = 'grid';        // 'grid' | 'loupe'
 let zoomed = false;
 let dir = 1;              // senaste bläddringsriktning
 let cols = 1;
-const filt = { rating: 0, flag: 'all', color: 'all' };
+const filt = { rating: 0, flag: 'all', color: 'all', text: '' };
 const pre = new Map();    // id -> { ready, p: Promise<img> } för storbild
 const cells = new Map();  // id -> rutnätscell
 
@@ -31,6 +31,7 @@ function status() {
   const p = view[cur];
   $('count').textContent = all.length ? `${view.length} av ${all.length} bilder${sel.size > 1 ? ` · ${sel.size} markerade` : ''}` : 'Inget jobb öppet';
   $('current').textContent = p ? `${p.name} · ${p.time}${p.estimated ? ' (uppskattad)' : ''} · ${p.camera} · ${'★'.repeat(p.rating) || '–'}${p.flag === 'pick' ? ' · vald' : p.flag === 'reject' ? ' · avvisad' : ''}` : '';
+  schedulePanel();
 }
 
 // ---------- filter ----------
@@ -39,7 +40,10 @@ function passes(p) {
   if (filt.flag === 'pick' && p.flag !== 'pick') return false;
   if (filt.flag === 'notreject' && p.flag === 'reject') return false;
   if (filt.flag === 'reject' && p.flag !== 'reject') return false;
-  return filt.color === 'all' || p.color === filt.color;
+  if (filt.color !== 'all' && p.color !== filt.color) return false;
+  if (!filt.text) return true;
+  const hay = `${p.name} ${p.camera} ${p.caption} ${p.keywords} ${p.creator}`.toLowerCase();
+  return filt.text.split(/\s+/).every((w) => hay.includes(w));
 }
 
 // Filtret tillämpas när det ändras, inte när en bild märks: en bild man just avvisat ska inte försvinna under markören.
@@ -74,7 +78,7 @@ function paint(el, p, i) {
   el.classList.toggle('reject', p.flag === 'reject');
   const b = el.lastChild;
   b.className = `badge ${p.color}`;
-  b.textContent = `${'★'.repeat(p.rating)}${p.flag === 'pick' ? ' ⚑' : ''}`;
+  b.textContent = `${'★'.repeat(p.rating)}${p.flag === 'pick' ? ' ⚑' : ''}${p.conflicts?.length ? ' ⚠ konflikt' : ''}`;
 }
 
 function renderGrid() {
@@ -238,7 +242,7 @@ async function mark(change) {
 
 document.addEventListener('keydown', (e) => {
   const tag = e.target.tagName;
-  if (tag === 'INPUT' || tag === 'SELECT') {
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.target.closest('dialog')) {
     if (e.key === 'Enter' && e.target.id === 'dir') openJob(e.target.value);
     if (e.key === 'Escape') e.target.blur();
     return;
@@ -258,6 +262,8 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'u' || k === 'U') mark({ flag: '' });
   else if (k === 'z' || k === 'Z') toggleZoom();
   else if ((k === 'a' || k === 'A') && (e.ctrlKey || e.metaKey) && mode === 'grid') { sel = new Set(view.map((p) => p.id)); renderGrid(); status(); }
+  else if (k === 'i' || k === 'I') togglePanel();
+  else if ((k === 'f' || k === 'F') && (e.ctrlKey || e.metaKey)) $('search').focus();
   else if (k === 'F9') saveReport();
   else return;
   e.preventDefault();
@@ -268,6 +274,9 @@ async function openJob(d) {
   try { all = await invoke('open_job', { dir: d }); } catch (e) { toast(e); return; }
   $('dir').value = d;
   pre.clear();
+  metaCache.clear();
+  lastPulled = 0;
+  lastConflicts = 0;
   sel = new Set();
   cur = 0; anchor = 0;
   view = [];
@@ -281,6 +290,185 @@ $('open').onclick = () => openJob($('dir').value);
 for (const [id, key] of [['f-rating', 'rating'], ['f-flag', 'flag'], ['f-color', 'color']]) {
   $(id).onchange = (e) => { filt[key] = key === 'rating' ? +e.target.value : e.target.value; e.target.blur(); applyFilter(); };
 }
+
+// ---------- metadata, XMP och kameror (steg 4) ----------
+const FIELD_NAMES = { rating: 'Betyg', label: 'Färgetikett', caption: 'Bildtext', keywords: 'Nyckelord', creator: 'Kreatör', rights: 'Upphovsrätt' };
+const TEXT_FIELDS = ['caption', 'keywords', 'creator', 'rights'];
+const metaCache = new Map(); // id -> [[tagg, värde], ...]
+let panelOpen = false, panelTimer = 0, lastPulled = 0, lastConflicts = 0;
+
+const targets = () => (mode === 'grid' && sel.size > 1 ? view.filter((p) => sel.has(p.id)) : [view[cur]].filter(Boolean));
+
+function togglePanel() {
+  panelOpen = !panelOpen;
+  $('panel').hidden = !panelOpen;
+  $('panel-toggle').setAttribute('aria-pressed', String(panelOpen));
+  layout();
+  schedulePanel();
+}
+$('panel-toggle').onclick = (e) => { togglePanel(); e.currentTarget.blur(); };
+
+function schedulePanel() {
+  if (!panelOpen) return;
+  clearTimeout(panelTimer);
+  panelTimer = setTimeout(renderPanel, 120); // vänta tills bläddrandet stannar innan ExifTool frågas
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+async function renderPanel() {
+  const t = targets(), p = view[cur];
+  if (!p) { $('panel-title').textContent = 'Ingen bild'; $('meta').replaceChildren(); return; }
+  $('panel-title').textContent = t.length > 1 ? `${t.length} markerade bilder` : p.name;
+  const form = $('edit');
+  if (!form.contains(document.activeElement)) { // skriv inte över fält som användaren redigerar
+    for (const f of TEXT_FIELDS) {
+      const vals = new Set(t.map((x) => x[f]));
+      const inp = form.elements[f];
+      inp.dataset.ph ??= inp.placeholder;
+      inp.value = vals.size === 1 ? [...vals][0] : '';
+      inp.placeholder = vals.size > 1 ? 'Olika värden, lämna tomt för att behålla' : inp.dataset.ph;
+    }
+    $('edit-scope').textContent = t.length > 1 ? `Gäller ${t.length} bilder` : '';
+  }
+  const box = $('conflicts');
+  box.replaceChildren();
+  if (p.conflicts?.length) {
+    let list = [];
+    try { list = (await invoke('conflicts')).filter((c) => c.id === p.id); } catch { /* visas igen vid nästa uppdatering */ }
+    for (const c of list) {
+      const d = el('div', 'conflict');
+      const keep = el('button', '', 'Behåll Urvals'), take = el('button', '', 'Ta filens');
+      keep.onclick = () => resolveConflict(c, false);
+      take.onclick = () => resolveConflict(c, true);
+      const row = el('div', 'row');
+      row.append(keep, take);
+      d.append(el('b', '', `Konflikt: ${FIELD_NAMES[c.field] ?? c.field}`), el('span', '', `Urval: ${c.ours || '(tomt)'}`), el('span', '', `XMP-filen: ${c.theirs || '(tomt)'}`), row);
+      box.append(d);
+    }
+  }
+  let m = metaCache.get(p.id);
+  if (!m) {
+    $('meta').textContent = 'Läser metadata…';
+    try { m = await invoke('metadata', { id: p.id }); metaCache.set(p.id, m); } catch (e) { $('meta').textContent = `Kunde inte läsa metadata: ${e}`; return; }
+  }
+  if (view[cur]?.id === p.id) renderMeta(m);
+}
+
+function renderMeta(m) {
+  const q = $('meta-filter').value.trim().toLowerCase();
+  const frag = document.createDocumentFragment();
+  for (const [k, v] of m) {
+    if (q && !k.toLowerCase().includes(q) && !String(v).toLowerCase().includes(q)) continue;
+    frag.append(el('div', 'k', k), el('div', 'v', v));
+  }
+  $('meta').replaceChildren(frag);
+}
+$('meta-filter').oninput = () => { const m = view[cur] && metaCache.get(view[cur].id); if (m) renderMeta(m); };
+
+async function resolveConflict(c, keepTheirs) {
+  try { await invoke('resolve', { id: c.id, field: c.field, keepTheirs }); } catch (e) { toast(`Konflikten löstes inte: ${e}`); return; }
+  await refreshPhotos();
+}
+
+$('edit').onsubmit = async (e) => {
+  e.preventDefault();
+  const t = targets(), form = e.currentTarget;
+  if (!t.length) return;
+  try {
+    for (const f of TEXT_FIELDS) {
+      const v = form.elements[f].value, vals = new Set(t.map((x) => x[f]));
+      if ((vals.size > 1 && v === '') || (vals.size === 1 && [...vals][0] === v)) continue; // oförändrat
+      await invoke('set_text', { ids: t.map((x) => x.id), field: f, value: v });
+    }
+  } catch (err) { toast(`Sparades inte: ${err}`); return; }
+  document.activeElement?.blur();
+  await refreshPhotos();
+  $('edit-scope').textContent = t.length > 1 ? `Sparat för ${t.length} bilder` : 'Sparat';
+};
+
+/// Läser om märkning och text från katalogen (efter XMP-synk eller textändring) utan att ändra ordning eller markör.
+async function refreshPhotos() {
+  let fresh;
+  try { fresh = await invoke('photos'); } catch { return; }
+  const byId = new Map(fresh.map((p) => [p.id, p]));
+  for (const p of all) Object.assign(p, byId.get(p.id) ?? {});
+  renderGrid();
+  status();
+}
+
+setInterval(async () => {
+  if (!all.length) return;
+  let s;
+  try { s = await invoke('xmp_status'); } catch { return; }
+  const b = $('xmp');
+  b.className = `link${s.error ? ' err' : s.conflicts ? ' warn' : ''}`;
+  b.textContent = s.error ? 'XMP: fel' : s.conflicts ? `XMP: ${s.conflicts} konflikt${s.conflicts > 1 ? 'er' : ''}` : s.pending ? `XMP: ${s.pending} väntar` : 'XMP: sparat';
+  b.title = s.error ?? '';
+  if (s.pulled !== lastPulled || s.conflicts !== lastConflicts) {
+    lastPulled = s.pulled;
+    lastConflicts = s.conflicts;
+    metaCache.clear();
+    await refreshPhotos();
+  }
+}, 2000);
+
+// Klick på XMP-status: visa felet, eller gå till första bilden med konflikt.
+$('xmp').onclick = (e) => {
+  e.currentTarget.blur();
+  if (e.currentTarget.title) return toast(e.currentTarget.title);
+  const i = view.findIndex((p) => p.conflicts?.length);
+  if (i < 0) return;
+  cur = i;
+  sel = new Set([view[i].id]);
+  if (!panelOpen) togglePanel();
+  if (mode === 'grid') { ensureVisible(); renderGrid(); } else show();
+  status();
+};
+
+let searchTimer = 0;
+$('search').oninput = (e) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { filt.text = e.target.value.trim().toLowerCase(); applyFilter(); }, 150);
+};
+
+$('cams-open').onclick = async (e) => {
+  e.currentTarget.blur();
+  let list;
+  try { list = await invoke('cameras'); } catch (err) { toast(err); return; }
+  const rows = $('cams-rows');
+  rows.replaceChildren();
+  for (const c of list) {
+    const tr = document.createElement('tr');
+    const inp = el('input');
+    Object.assign(inp, { type: 'number', step: '0.1', value: String(c.offset_ms / 1000) });
+    inp.dataset.id = c.id;
+    inp.dataset.orig = c.offset_ms;
+    inp.setAttribute('aria-label', `Korrigering för ${c.name || 'okänd kamera'} i sekunder`);
+    const td = el('td');
+    td.append(inp);
+    tr.append(el('td', '', c.name || 'Okänd kamera'), el('td', '', String(c.files)), td);
+    rows.append(tr);
+  }
+  $('cams').showModal();
+};
+
+$('cams').addEventListener('close', async () => {
+  if ($('cams').returnValue !== 'apply') return;
+  let latest = null;
+  for (const inp of $('cams-rows').querySelectorAll('input')) {
+    const ms = Math.round(parseFloat(inp.value || '0') * 1000);
+    if (Number.isFinite(ms) && ms !== +inp.dataset.orig) {
+      try { latest = await invoke('set_offset', { camera: +inp.dataset.id, ms }); } catch (err) { toast(`Korrigeringen sparades inte: ${err}`); }
+    }
+  }
+  if (latest) { all = latest; applyFilter(); } // ny ordning; markören står kvar på samma bild
+});
 
 // ---------- mätning (R1) ----------
 // Event Timing: webbläsarens egen tid från riktig tangent till nästa ritade bildruta (≥ 16 ms registreras).

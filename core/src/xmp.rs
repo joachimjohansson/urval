@@ -1,0 +1,363 @@
+//! XMP-sidecars (SPEC 4.7). Katalogen är sanningen medan man arbetar; `sync` skriver ändringar till sidecars,
+//! hämtar in ändringar som andra program gjort och slår ihop per fält i tre vägar:
+//! bas = senast överenskommet värde, vår = katalogen, deras = filen.
+//! - deras == bas → skriv vårt; vår == bas → ta deras; lika → inget; annars konflikt (inget skrivs över).
+//! - Originalfiler ändras aldrig. Fält vi inte hanterar (Lightroom-inställningar, andra namnrymder) lämnas orörda.
+//! - Sidecar: `IMG_0001.xmp` för RAW (Adobes konvention), `IMG_0001.JPG.xmp` för andra format, så att RAW+JPEG aldrig delar fil.
+use crate::exiftool::ExifTool;
+use crate::query::normalize_keywords;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+use xxhash_rust::xxh3::xxh3_128;
+
+pub const FIELDS: [&str; 6] = ["rating", "label", "caption", "keywords", "creator", "rights"];
+const TAGS: [&str; 6] = ["XMP-xmp:Rating", "XMP-xmp:Label", "XMP-dc:Description", "XMP-dc:Subject", "XMP-dc:Creator", "XMP-dc:Rights"];
+const JSON_KEYS: [&str; 6] = ["Rating", "Label", "Description", "Subject", "Creator", "Rights"];
+/// Lightrooms standardetiketter. Andra etikettsträngar lämnas orörda i filen men visas inte som färg.
+const LABELS: [(&str, &str); 5] = [("red", "Red"), ("yellow", "Yellow"), ("green", "Green"), ("blue", "Blue"), ("purple", "Purple")];
+const RAW_EXT: &[&str] = &["cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl"];
+
+type Fields = BTreeMap<String, String>;
+
+pub fn sidecar_rel(dest_rel: &str) -> String {
+    match dest_rel.rsplit_once('.') {
+        Some((stem, ext)) if RAW_EXT.contains(&ext.to_ascii_lowercase().as_str()) => format!("{stem}.xmp"),
+        _ => format!("{dest_rel}.xmp"),
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Report {
+    pub created: usize,
+    pub written: usize,
+    pub pulled: usize,
+    pub conflicts: usize,
+    pub errors: Vec<String>,
+}
+
+struct Row {
+    id: i64,
+    dest_rel: String,
+    ours: Fields,
+    dirty: bool,
+    state: Option<State>,
+}
+
+struct State {
+    size: i64,
+    mtime_ns: i64,
+    hash: String,
+    seen: Fields,
+    base: Fields,
+}
+
+fn ours_from(rating: i64, color: &str, flag: &str, text: [String; 4]) -> Fields {
+    let rating = if flag == "reject" { "-1".to_string() } else if rating > 0 { rating.to_string() } else { String::new() };
+    let label = LABELS.iter().find(|(c, _)| *c == color).map(|(_, l)| l.to_string()).unwrap_or_default();
+    let [caption, keywords, creator, rights] = text;
+    FIELDS.iter().map(|f| f.to_string()).zip([rating, label, caption, keywords, creator, rights]).collect()
+}
+
+fn to_json(f: &Fields) -> String {
+    serde_json::to_string(f).unwrap()
+}
+
+fn from_json(s: &str) -> Fields {
+    serde_json::from_str(s).unwrap_or_default()
+}
+
+fn mtime_ns(m: &std::fs::Metadata) -> i64 {
+    m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as i64)
+}
+
+fn file_hash(p: &Path) -> Option<String> {
+    std::fs::read(p).ok().map(|b| format!("{:032x}", xxh3_128(&b)))
+}
+
+fn norm_path(s: &str) -> String {
+    s.replace('\\', "/").to_lowercase()
+}
+
+/// Läser våra fält ur sidecars. Saknade taggar blir "".
+fn read_theirs(et: &mut ExifTool, paths: &[PathBuf]) -> Result<HashMap<String, Fields>, String> {
+    let mut out = HashMap::new();
+    for chunk in paths.chunks(50) {
+        let mut args: Vec<String> = ["-j", "-n", "-sep", ", "].iter().map(|s| s.to_string()).collect();
+        args.extend(TAGS.iter().map(|t| format!("-{t}")));
+        args.extend(chunk.iter().map(|p| p.to_string_lossy().into_owned()));
+        let o = et.run(&args).map_err(|e| e.to_string())?;
+        if o.stdout.trim().is_empty() {
+            continue;
+        }
+        let v: Value = serde_json::from_str(&o.stdout).map_err(|e| format!("ExifTool-JSON: {e}"))?;
+        for obj in v.as_array().into_iter().flatten() {
+            let src = obj.get("SourceFile").and_then(Value::as_str).unwrap_or_default();
+            let mut f = Fields::new();
+            for (field, key) in FIELDS.iter().zip(JSON_KEYS) {
+                let s = match obj.get(key) {
+                    None | Some(Value::Null) => String::new(),
+                    Some(Value::Number(n)) => n.to_string(),
+                    Some(Value::String(s)) => s.clone(),
+                    Some(Value::Array(a)) => a.iter().map(|x| x.as_str().map(str::to_string).unwrap_or_else(|| x.to_string())).collect::<Vec<_>>().join(", "),
+                    Some(x) => x.to_string(),
+                };
+                let s = match *field {
+                    "rating" if s == "0" => String::new(),
+                    "keywords" => normalize_keywords(&s),
+                    _ => s.trim().to_string(),
+                };
+                f.insert(field.to_string(), s);
+            }
+            out.insert(norm_path(src), f);
+        }
+    }
+    Ok(out)
+}
+
+fn write(et: &mut ExifTool, path: &Path, fields: &Fields) -> Result<(), String> {
+    let mut args: Vec<String> = ["-overwrite_original", "-sep", ", "].iter().map(|s| s.to_string()).collect();
+    for (f, v) in fields {
+        let tag = TAGS[FIELDS.iter().position(|x| x == f).unwrap()];
+        args.push(format!("-{tag}={v}"));
+    }
+    args.push(path.to_string_lossy().into_owned());
+    let o = et.run(&args).map_err(|e| e.to_string())?;
+    let errs: Vec<&String> = o.errors.iter().filter(|e| !e.starts_with("Warning")).collect();
+    if errs.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{}: {}", path.display(), errs.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("; ")))
+    }
+}
+
+/// För in ett värde från filen i katalogen.
+fn apply_theirs(c: &Connection, id: i64, field: &str, v: &str) -> rusqlite::Result<()> {
+    match field {
+        "rating" if v == "-1" => c.execute("UPDATE file SET rating = 0, flag = 'reject' WHERE id = ?1", [id]),
+        "rating" => {
+            let n = v.parse::<i64>().unwrap_or(0).clamp(0, 5);
+            c.execute("UPDATE file SET rating = ?1, flag = CASE WHEN flag = 'reject' THEN '' ELSE flag END WHERE id = ?2", params![n, id])
+        }
+        "label" => {
+            let color = LABELS.iter().find(|(_, l)| l.eq_ignore_ascii_case(v)).map(|(c, _)| *c).unwrap_or("");
+            c.execute("UPDATE file SET color = ?1 WHERE id = ?2", params![color, id])
+        }
+        "caption" | "keywords" | "creator" | "rights" => c.execute(&format!("UPDATE file SET {field} = ?1 WHERE id = ?2"), params![v, id]),
+        _ => Ok(0),
+    }
+    .map(|_| ())
+}
+
+fn load(c: &Connection) -> rusqlite::Result<Vec<Row>> {
+    let mut s = c.prepare(
+        "SELECT f.id, f.dest_rel, f.rating, f.color, f.flag, f.caption, f.keywords, f.creator, f.rights, f.xmp_dirty,
+                x.size, x.mtime_ns, x.hash, x.seen, x.base
+         FROM file f LEFT JOIN xmp_state x ON x.file_id = f.id WHERE f.state = 'committed' ORDER BY f.id",
+    )?;
+    let rows = s.query_map([], |r| {
+        let state = match r.get::<_, Option<i64>>(10)? {
+            Some(size) => Some(State { size, mtime_ns: r.get(11)?, hash: r.get(12)?, seen: from_json(&r.get::<_, String>(13)?), base: from_json(&r.get::<_, String>(14)?) }),
+            None => None,
+        };
+        Ok(Row {
+            id: r.get(0)?,
+            dest_rel: r.get(1)?,
+            ours: ours_from(r.get(2)?, &r.get::<_, String>(3)?, &r.get::<_, String>(4)?, [r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?]),
+            dirty: r.get(9)?,
+            state,
+        })
+    })?;
+    rows.collect()
+}
+
+fn save_state(c: &Connection, id: i64, rel: &str, p: &Path, seen: &Fields, base: &Fields) -> Result<(), String> {
+    let m = std::fs::metadata(p).map_err(|e| e.to_string())?;
+    let hash = file_hash(p).ok_or("kunde inte läsa sidecar")?;
+    c.execute(
+        "INSERT OR REPLACE INTO xmp_state (file_id, sidecar, hash, size, mtime_ns, seen, base) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![id, rel, hash, m.len() as i64, mtime_ns(&m), to_json(seen), to_json(base)],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Synkar alla importerade filer mot sina sidecars. Säker att köra ofta: gör bara något för filer som är
+/// ändrade i katalogen eller vars sidecar ändrats utanför appen.
+pub fn sync(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Report, String> {
+    let rows = load(c).map_err(|e| e.to_string())?;
+    let mut rep = Report::default();
+    // (rad, relativ sökväg, full sökväg, finns, ändrad utanför appen)
+    let mut work = vec![];
+    for r in rows {
+        let rel = sidecar_rel(&r.dest_rel);
+        let p = job.join(&rel);
+        let md = std::fs::metadata(&p).ok();
+        let changed = match (&md, &r.state) {
+            (Some(_), None) => true, // fanns innan vi kände till den, t.ex. från Lightroom
+            (Some(m), Some(s)) if m.len() as i64 != s.size || mtime_ns(m) != s.mtime_ns => {
+                // Bara rörd (samma innehåll)? Uppdatera tiden och gå vidare.
+                if file_hash(&p).as_deref() == Some(s.hash.as_str()) {
+                    c.execute("UPDATE xmp_state SET mtime_ns = ?1 WHERE file_id = ?2", params![mtime_ns(m), r.id]).map_err(|e| e.to_string())?;
+                    false
+                } else {
+                    true
+                }
+            }
+            _ => false,
+        };
+        let missing_again = md.is_none() && r.state.is_some();
+        if r.dirty || changed || missing_again {
+            work.push((r, rel, p, md.is_some(), changed));
+        }
+    }
+    let to_read: Vec<PathBuf> = work.iter().filter(|w| w.4).map(|w| w.2.clone()).collect();
+    let theirs_map = read_theirs(et, &to_read)?;
+
+    for (r, rel, p, exists, changed) in work {
+        let theirs: Option<Fields> = if !exists {
+            None
+        } else if changed {
+            match theirs_map.get(&norm_path(&p.to_string_lossy())) {
+                Some(t) => Some(t.clone()),
+                None => {
+                    rep.errors.push(format!("{}: kunde inte läsas", p.display()));
+                    continue;
+                }
+            }
+        } else {
+            r.state.as_ref().map(|s| s.seen.clone())
+        };
+        let base = r.state.as_ref().map(|s| s.base.clone());
+        let (mut to_write, mut new_base, mut conflicts) = (Fields::new(), Fields::new(), vec![]);
+        let mut pulled = false;
+        for f in FIELDS {
+            let t = theirs.as_ref().map(|t| t.get(f).cloned().unwrap_or_default());
+            let mut o = r.ours.get(f).cloned().unwrap_or_default();
+            // En etikett som inte är en av våra färger (t.ex. Bridges "Select") ägs av det andra programmet:
+            // katalogen kan inte visa den, men den får inte raderas för det.
+            if f == "label" && o.is_empty() && t.as_ref().is_some_and(|t| !t.is_empty() && !LABELS.iter().any(|(_, l)| l.eq_ignore_ascii_case(t))) {
+                o = t.clone().unwrap();
+            }
+            let b = base.as_ref().map(|b| b.get(f).cloned().unwrap_or_default());
+            let nb = match (&b, t) {
+                (_, None) => {
+                    if !o.is_empty() {
+                        to_write.insert(f.into(), o.clone());
+                    }
+                    o
+                }
+                (_, Some(t)) if t == o => t,
+                (None, Some(t)) if o.is_empty() => {
+                    apply_theirs(c, r.id, f, &t).map_err(|e| e.to_string())?;
+                    pulled = true;
+                    t
+                }
+                (None, Some(t)) if t.is_empty() => {
+                    to_write.insert(f.into(), o.clone());
+                    o
+                }
+                (Some(b), Some(t)) if &t == b => {
+                    to_write.insert(f.into(), o.clone());
+                    o
+                }
+                (Some(b), Some(t)) if &o == b => {
+                    apply_theirs(c, r.id, f, &t).map_err(|e| e.to_string())?;
+                    pulled = true;
+                    t
+                }
+                (b, Some(t)) => {
+                    conflicts.push((f, o.clone(), t));
+                    b.clone().unwrap_or_default() // basen står kvar tills användaren valt
+                }
+            };
+            new_base.insert(f.into(), nb);
+        }
+        c.execute("DELETE FROM xmp_conflict WHERE file_id = ?1", [r.id]).map_err(|e| e.to_string())?;
+        for (f, o, t) in &conflicts {
+            c.execute("INSERT INTO xmp_conflict (file_id, field, ours, theirs) VALUES (?1, ?2, ?3, ?4)", params![r.id, f, o, t]).map_err(|e| e.to_string())?;
+        }
+        rep.conflicts += conflicts.len();
+        rep.pulled += pulled as usize;
+        let mut seen = theirs.clone().unwrap_or_else(|| FIELDS.iter().map(|f| (f.to_string(), String::new())).collect());
+        if !to_write.is_empty() {
+            if let Err(e) = write(et, &p, &to_write) {
+                rep.errors.push(e);
+                continue; // katalogen står kvar som ändrad och försöker igen nästa gång
+            }
+            if exists { rep.written += 1 } else { rep.created += 1 }
+            seen.extend(to_write);
+        }
+        if p.exists() {
+            save_state(c, r.id, &rel, &p, &seen, &new_base)?;
+        }
+        c.execute("UPDATE file SET xmp_dirty = 0 WHERE id = ?1", [r.id]).map_err(|e| e.to_string())?;
+    }
+    Ok(rep)
+}
+
+pub struct Conflict {
+    pub file_id: i64,
+    pub name: String,
+    pub field: String,
+    pub ours: String,
+    pub theirs: String,
+}
+
+pub fn conflicts(c: &Connection) -> rusqlite::Result<Vec<Conflict>> {
+    let mut s = c.prepare("SELECT x.file_id, f.dest_rel, x.field, x.ours, x.theirs FROM xmp_conflict x JOIN file f ON f.id = x.file_id ORDER BY f.dest_rel, x.field")?;
+    let rows = s.query_map([], |r| Ok(Conflict { file_id: r.get(0)?, name: r.get(1)?, field: r.get(2)?, ours: r.get(3)?, theirs: r.get(4)? }))?;
+    rows.collect()
+}
+
+/// Löser en konflikt. `keep_theirs`: filens värde tas in i katalogen; annars skrivs katalogens värde vid nästa synk.
+/// I båda fallen blir filens värde ny bas, så att nästa synk ser det som överenskommet.
+pub fn resolve(c: &Connection, file_id: i64, field: &str, keep_theirs: bool) -> Result<(), String> {
+    let theirs: String = c
+        .query_row("SELECT theirs FROM xmp_conflict WHERE file_id = ?1 AND field = ?2", params![file_id, field], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or("ingen sådan konflikt")?;
+    let base: String = c.query_row("SELECT base FROM xmp_state WHERE file_id = ?1", [file_id], |r| r.get(0)).map_err(|e| e.to_string())?;
+    let mut base = from_json(&base);
+    base.insert(field.into(), theirs.clone());
+    if keep_theirs {
+        apply_theirs(c, file_id, field, &theirs).map_err(|e| e.to_string())?;
+    }
+    c.execute("UPDATE xmp_state SET base = ?1 WHERE file_id = ?2", params![to_json(&base), file_id]).map_err(|e| e.to_string())?;
+    c.execute("DELETE FROM xmp_conflict WHERE file_id = ?1 AND field = ?2", params![file_id, field]).map_err(|e| e.to_string())?;
+    c.execute("UPDATE file SET xmp_dirty = 1 WHERE id = ?1", [file_id]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// (filer med ändringar som inte skrivits, olösta konflikter)
+pub fn pending(c: &Connection) -> rusqlite::Result<(i64, i64)> {
+    c.query_row("SELECT (SELECT COUNT(*) FROM file WHERE xmp_dirty = 1), (SELECT COUNT(*) FROM xmp_conflict)", [], |r| Ok((r.get(0)?, r.get(1)?)))
+}
+
+/// All metadata i en fil (EXIF, IPTC, XMP, MakerNotes) som (grupp:tagg, värde), för metadatapanelen.
+pub fn all_tags(et: &mut ExifTool, path: &Path) -> Result<Vec<(String, String)>, String> {
+    let o = et.run(&["-j".into(), "-G1".into(), path.to_string_lossy().into_owned()]).map_err(|e| e.to_string())?;
+    if !o.errors.is_empty() && o.stdout.trim().is_empty() {
+        return Err(o.errors.join("; "));
+    }
+    let v: Value = serde_json::from_str(&o.stdout).map_err(|e| e.to_string())?;
+    let obj = v.as_array().and_then(|a| a.first()).and_then(Value::as_object).ok_or("tomt svar från ExifTool")?;
+    Ok(obj
+        .iter()
+        .filter(|(k, _)| *k != "SourceFile" && !k.starts_with("ExifTool:"))
+        .map(|(k, v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())))
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sidecar_names_never_collide_for_raw_and_jpeg_pairs() {
+        assert_eq!(super::sidecar_rel("IMG_0001.CR2"), "IMG_0001.xmp");
+        assert_eq!(super::sidecar_rel("IMG_0001.JPG"), "IMG_0001.JPG.xmp");
+        assert_eq!(super::sidecar_rel("utan_andelse"), "utan_andelse.xmp");
+    }
+}

@@ -1,13 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! Fotourval, steg 3: granskning. Gränssnittet ligger i ../ui; allt tungt görs i fotourval-core.
+//! Fotourval: granskning (steg 3) och metadata (steg 4). Gränssnittet ligger i ../ui; allt tungt görs i fotourval-core.
 //! Bilder levereras via protokollet `fu://` (på Windows `http://fu.localhost`): /t|s|f/<id>?p=<prioritet>.
+//! XMP synkas i en egen tråd var 2:a sekund: katalogens ändringar skrivs, andra programs ändringar hämtas in.
+use fotourval_core::exiftool::ExifTool;
 use fotourval_core::preview::{Item, Level, Previews};
 use fotourval_core::rusqlite::Connection;
-use fotourval_core::{cache, db, preview, query, sched};
+use fotourval_core::{cache, db, preview, query, sched, xmp};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use tauri::{http::Response, Manager, State};
 
 struct Job {
@@ -15,9 +18,22 @@ struct Job {
     items: HashMap<i64, Item>,
 }
 
+#[derive(Serialize, Clone, Default)]
+struct XmpStatus {
+    pending: i64,
+    conflicts: i64,
+    /// Ökar varje gång andra programs ändringar har hämtats in, så att gränssnittet vet när det ska läsa om.
+    pulled: u64,
+    error: Option<String>,
+}
+
 struct AppState {
     job: Mutex<Option<Job>>,
     previews: Previews,
+    generation: Arc<AtomicU64>,
+    xmp: Arc<Mutex<XmpStatus>>,
+    /// Egen ExifTool-process för metadatapanelen, så att den inte väntar på synken.
+    meta_et: Mutex<Option<ExifTool>>,
 }
 
 #[derive(Serialize)]
@@ -30,6 +46,74 @@ struct PhotoDto {
     rating: i64,
     color: String,
     flag: String,
+    caption: String,
+    keywords: String,
+    creator: String,
+    rights: String,
+    conflicts: Vec<String>,
+}
+
+fn dtos(c: &Connection) -> Result<Vec<PhotoDto>, String> {
+    Ok(query::photos(c)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|p| PhotoDto {
+            id: p.id,
+            name: p.name,
+            time: p.time,
+            estimated: p.estimated,
+            camera: p.camera,
+            rating: p.rating,
+            color: p.color,
+            flag: p.flag,
+            caption: p.caption,
+            keywords: p.keywords,
+            creator: p.creator,
+            rights: p.rights,
+            conflicts: p.conflicts,
+        })
+        .collect())
+}
+
+/// Synkar XMP för jobbet tills ett annat jobb öppnas (generationen ändras).
+fn start_xmp_sync(dir: PathBuf, gen: u64, current: Arc<AtomicU64>, status: Arc<Mutex<XmpStatus>>) {
+    std::thread::spawn(move || {
+        let mut et: Option<ExifTool> = None;
+        while current.load(Ordering::SeqCst) == gen {
+            let r = (|| -> Result<(i64, i64, usize), String> {
+                // Varje varv: utan ändringar kostar det bara en stat per sidecar och inget ExifTool-anrop.
+                // shortcut: för jobb med tiotusentals bilder bör filbevakning (notify) ersätta avsökningen.
+                let mut c = db::open(&dir).map_err(|e| e.to_string())?;
+                if et.is_none() {
+                    et = Some(ExifTool::start().map_err(|e| e.to_string())?);
+                }
+                let rep = xmp::sync(&mut c, &dir, et.as_mut().unwrap())?;
+                if let Some(e) = rep.errors.first() {
+                    return Err(e.clone());
+                }
+                let (p, k) = xmp::pending(&c).map_err(|e| e.to_string())?;
+                Ok((p, k, rep.pulled))
+            })();
+            {
+                let mut s = status.lock().unwrap();
+                match r {
+                    Ok((p, k, pulled)) => {
+                        s.pending = p;
+                        s.conflicts = k;
+                        s.error = None;
+                        if pulled > 0 {
+                            s.pulled += 1;
+                        }
+                    }
+                    Err(e) => {
+                        s.error = Some(e);
+                        et = None; // starta om ExifTool vid nästa varv om processen dog
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    });
 }
 
 #[tauri::command]
@@ -40,12 +124,19 @@ fn open_job(dir: String, st: State<AppState>) -> Result<Vec<PhotoDto>, String> {
     }
     let conn = db::open(&dir).map_err(|e| e.to_string())?;
     let items = query::items(&conn, &dir).map_err(|e| e.to_string())?.into_iter().map(|i| (i.id, i)).collect();
-    let photos = query::photos(&conn).map_err(|e| e.to_string())?;
+    let photos = dtos(&conn)?;
+    let gen = st.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    *st.xmp.lock().unwrap() = XmpStatus::default();
+    start_xmp_sync(dir.clone(), gen, st.generation.clone(), st.xmp.clone());
     *st.job.lock().unwrap() = Some(Job { conn, items });
-    Ok(photos
-        .into_iter()
-        .map(|p| PhotoDto { id: p.id, name: p.name, time: p.time, estimated: p.estimated, camera: p.camera, rating: p.rating, color: p.color, flag: p.flag })
-        .collect())
+    Ok(photos)
+}
+
+/// Läser om bilderna (efter klockkorrigering eller när andra program ändrat XMP).
+#[tauri::command]
+fn photos(st: State<AppState>) -> Result<Vec<PhotoDto>, String> {
+    let g = st.job.lock().unwrap();
+    dtos(&g.as_ref().ok_or("inget jobb öppet")?.conn)
 }
 
 #[tauri::command]
@@ -53,6 +144,83 @@ fn set_marks(ids: Vec<i64>, rating: Option<i64>, color: Option<String>, flag: Op
     let mut g = st.job.lock().unwrap();
     let job = g.as_mut().ok_or("inget jobb öppet")?;
     query::set_marks(&mut job.conn, &ids, rating, color.as_deref(), flag.as_deref())
+}
+
+#[tauri::command]
+fn set_text(ids: Vec<i64>, field: String, value: String, st: State<AppState>) -> Result<usize, String> {
+    let mut g = st.job.lock().unwrap();
+    let job = g.as_mut().ok_or("inget jobb öppet")?;
+    query::set_text(&mut job.conn, &ids, &field, &value)
+}
+
+#[tauri::command]
+fn xmp_status(st: State<AppState>) -> XmpStatus {
+    st.xmp.lock().unwrap().clone()
+}
+
+#[derive(Serialize)]
+struct ConflictDto {
+    id: i64,
+    field: String,
+    ours: String,
+    theirs: String,
+}
+
+#[tauri::command]
+fn conflicts(st: State<AppState>) -> Result<Vec<ConflictDto>, String> {
+    let g = st.job.lock().unwrap();
+    let c = &g.as_ref().ok_or("inget jobb öppet")?.conn;
+    Ok(xmp::conflicts(c).map_err(|e| e.to_string())?.into_iter().map(|k| ConflictDto { id: k.file_id, field: k.field, ours: k.ours, theirs: k.theirs }).collect())
+}
+
+#[tauri::command]
+fn resolve(id: i64, field: String, keep_theirs: bool, st: State<AppState>) -> Result<(), String> {
+    let g = st.job.lock().unwrap();
+    xmp::resolve(&g.as_ref().ok_or("inget jobb öppet")?.conn, id, &field, keep_theirs)
+}
+
+/// All metadata i originalfilen, för metadatapanelen.
+#[tauri::command]
+async fn metadata(id: i64, app: tauri::AppHandle) -> Result<Vec<(String, String)>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        let path = st.job.lock().unwrap().as_ref().and_then(|j| j.items.get(&id).map(|i| i.path.clone())).ok_or("okänd bild")?;
+        let mut et = st.meta_et.lock().unwrap();
+        if et.is_none() {
+            *et = Some(ExifTool::start().map_err(|e| e.to_string())?);
+        }
+        let r = xmp::all_tags(et.as_mut().unwrap(), &path);
+        if r.is_err() {
+            *et = None;
+        }
+        r
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+struct CameraDto {
+    id: i64,
+    name: String,
+    offset_ms: i64,
+    files: i64,
+}
+
+#[tauri::command]
+fn cameras(st: State<AppState>) -> Result<Vec<CameraDto>, String> {
+    let g = st.job.lock().unwrap();
+    let c = &g.as_ref().ok_or("inget jobb öppet")?.conn;
+    Ok(query::cameras(c).map_err(|e| e.to_string())?.into_iter().map(|(id, name, offset_ms, files)| CameraDto { id, name, offset_ms, files }).collect())
+}
+
+/// Klockkorrigering för ett kamerahus. Ändrar bara katalogens ordning, aldrig filerna.
+#[tauri::command]
+fn set_offset(camera: i64, ms: i64, st: State<AppState>) -> Result<Vec<PhotoDto>, String> {
+    let mut g = st.job.lock().unwrap();
+    let job = g.as_mut().ok_or("inget jobb öppet")?;
+    query::set_offset(&job.conn, camera, ms).map_err(|e| e.to_string())?;
+    dtos(&job.conn) // förhandsvisningarna beror inte på tiden, bara listans ordning ändras
 }
 
 /// Användaren tittar på `current`: P0 för den, P1 för grannarna; köade P0/P1 för andra bilder avbryts.
@@ -94,7 +262,7 @@ fn main() {
     let cache = cache::Cache::new(cache::default_dir(), 20 << 30).expect("kunde inte skapa cachemappen");
     let previews = Previews::new(cache, sched::Scheduler::default_threads(), preview::SCREEN_EDGE);
     tauri::Builder::default()
-        .manage(AppState { job: Mutex::new(None), previews })
+        .manage(AppState { job: Mutex::new(None), previews, generation: Arc::default(), xmp: Arc::default(), meta_et: Mutex::new(None) })
         .register_asynchronous_uri_scheme_protocol("fu", |ctx, req, responder| {
             let app = ctx.app_handle().clone();
             let st = app.state::<AppState>();
@@ -113,7 +281,9 @@ fn main() {
                 responder.respond(resp);
             }));
         })
-        .invoke_handler(tauri::generate_handler![open_job, set_marks, focus, startup_args, save_report, quit])
+        .invoke_handler(tauri::generate_handler![
+            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, focus, startup_args, save_report, quit
+        ])
         .run(tauri::generate_context!())
         .expect("kunde inte starta Fotourval");
 }

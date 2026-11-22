@@ -46,6 +46,12 @@ pub struct Photo {
     pub rating: i64,
     pub color: String,
     pub flag: String,
+    pub caption: String,
+    pub keywords: String,
+    pub creator: String,
+    pub rights: String,
+    /// Fält med XMP-konflikt som användaren behöver lösa.
+    pub conflicts: Vec<String>,
 }
 
 /// Importerade bilder med märkning, i tidslinjens ordning (samma ordning som `items`).
@@ -53,7 +59,8 @@ pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
     let mut s = c.prepare(
         "SELECT f.id, f.name, f.capture_ns + c.clock_offset_ms * 1000000 AS t, f.capture_estimated,
                 CASE WHEN c.model LIKE c.make || '%' THEN c.model ELSE trim(c.make || ' ' || c.model) END,
-                f.rating, f.color, f.flag
+                f.rating, f.color, f.flag, f.caption, f.keywords, f.creator, f.rights,
+                (SELECT group_concat(field) FROM xmp_conflict x WHERE x.file_id = f.id)
          FROM file f JOIN camera c ON c.id = f.camera_id
          WHERE f.state = 'committed' ORDER BY t, c.serial, f.name, f.id",
     )?;
@@ -67,9 +74,44 @@ pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
             rating: r.get(5)?,
             color: r.get(6)?,
             flag: r.get(7)?,
+            caption: r.get(8)?,
+            keywords: r.get(9)?,
+            creator: r.get(10)?,
+            rights: r.get(11)?,
+            conflicts: r.get::<_, Option<String>>(12)?.map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default(),
         })
     })?;
     rows.collect()
+}
+
+/// Sätter bildtext, nyckelord, kreatör eller upphovsrätt på flera bilder. Radbrytningar blir mellanslag
+/// (ExifTool tar emot argument radvis).
+pub fn set_text(c: &mut Connection, ids: &[i64], field: &str, value: &str) -> Result<usize, String> {
+    if !["caption", "keywords", "creator", "rights"].contains(&field) {
+        return Err(format!("okänt fält {field}"));
+    }
+    let value = value.replace(['\r', '\n'], " ");
+    let value = if field == "keywords" { normalize_keywords(&value) } else { value.trim().to_string() };
+    let tx = c.transaction().map_err(|e| e.to_string())?;
+    let mut n = 0;
+    for id in ids {
+        n += tx
+            .execute(&format!("UPDATE file SET {field} = ?1, xmp_dirty = 1 WHERE id = ?2 AND state = 'committed'"), params![value, id])
+            .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(n)
+}
+
+/// "bröllop;  trappa,,Kyrka " → "bröllop, trappa, Kyrka" (komma eller semikolon skiljer, dubbletter bort).
+pub fn normalize_keywords(s: &str) -> String {
+    let mut out: Vec<&str> = vec![];
+    for k in s.split([',', ';']).map(str::trim).filter(|k| !k.is_empty()) {
+        if !out.iter().any(|o| o.eq_ignore_ascii_case(k)) {
+            out.push(k);
+        }
+    }
+    out.join(", ")
 }
 
 /// Sätter betyg, färg och/eller flagga på flera bilder i en transaktion. `None` = ändra inte.
@@ -88,7 +130,7 @@ pub fn set_marks(c: &mut Connection, ids: &[i64], rating: Option<i64>, color: Op
     for id in ids {
         n += tx
             .execute(
-                "UPDATE file SET rating = COALESCE(?1, rating), color = COALESCE(?2, color), flag = COALESCE(?3, flag) WHERE id = ?4 AND state = 'committed'",
+                "UPDATE file SET rating = COALESCE(?1, rating), color = COALESCE(?2, color), flag = COALESCE(?3, flag), xmp_dirty = 1 WHERE id = ?4 AND state = 'committed'",
                 params![rating, color, flag, id],
             )
             .map_err(|e| e.to_string())?;

@@ -1,4 +1,4 @@
-# Fotourval – granskningsappen (steg 3)
+# Fotourval – granskningsappen (steg 3 och 4)
 
 Det här är en Tauri 2-app ovanpå `../core`. Gränssnittet ligger i `ui/` och är skrivet i ren HTML, CSS och JS. Allt tungt arbete görs i kärnan.
 
@@ -20,9 +20,16 @@ Jobbet måste vara importerat först med `fu import` (se `core`). Det kräver sa
 | 6–9 | röd, gul, grön, blå (samma färg igen tar bort den) |
 | P / X / U | välj / avvisa / ta bort flagga |
 | Ctrl+A, Ctrl-klick, Shift-klick | flerval i rutnätet; märkning gäller alla markerade |
+| I | metadatapanelen: bildtext, nyckelord, kreatör och upphovsrätt (gäller alla markerade), konflikter och all EXIF/IPTC/XMP med filter |
+| Ctrl+F | sök i namn, kamera, bildtext, nyckelord och kreatör |
 | F9 | spara mätrapport (Event Timing) i `reports/` |
 
 Filtret tillämpas när det ändras, inte när en bild märks, så en bild man just avvisat försvinner inte under markören.
+
+## Metadata och XMP
+- En tråd synkar XMP var 2:a sekund (`xmp::sync` i core). Statusraden visar *XMP: sparat*, *n väntar*, *n konflikter* eller *fel*. Klick på statusen går till första bilden med konflikt.
+- Ändringar från andra program hämtas in och syns i appen inom några sekunder. När samma fält ändrats på båda sidor visas en gul konfliktruta i panelen med **Behåll Urvals** och **Ta filens**, och bilden märks *⚠ konflikt* i rutnätet.
+- **Kameror** i verktygsraden: klockkorrigering per kamerahus i sekunder. Den ändrar bara ordningen i jobbet, aldrig filerna.
 
 ## Hur bilderna levereras
 Bilderna hämtas via protokollet `fu://` (på Windows `http://fu.localhost`) som `/t|s|f/<id>?p=<prioritet>`. Rutnätet använder T med P2 och storbilden S med P0 för aktuell bild och P1 för tre bilder framåt och en bakåt. Vid varje bildbyte avbryter `focus` köade P0/P1 för bilder man har lämnat, och varje avbruten begäran får ett svar, så att inga bilder blir hängande.
@@ -34,5 +41,5 @@ Bilderna hämtas via protokollet `fu://` (på Windows `http://fu.localhost`) som
 ## Kända luckor
 - RAW-avkodning (L2) saknas. 100 % visar kamerans inbäddade bild, vilket för Fuji och äldre Canon är för litet för att bedöma skärpan. Märket säger det.
 - Zoomen centrerar och följer inte fokuspunkten. Panorering sker med rullningslisterna.
-- Betyg och märkning sparas bara i katalogen. XMP kommer i steg 4.
 - RAW+JPEG visas som två bilder tills paren grupperas.
+- Dialogen för kameror och klockkorrigering är inte kontrollerad visuellt; klockkorrigeringen i sig är testad i core.

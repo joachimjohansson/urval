@@ -916,6 +916,7 @@ dependencies = [
  "cc",
  "kamadak-exif",
  "rusqlite",
+ "serde_json",
  "xxhash-rust",
 ]
 

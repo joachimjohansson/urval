@@ -2,12 +2,14 @@
 pub mod cache;
 pub mod copy;
 pub mod db;
+pub mod exiftool;
 pub mod import;
 pub mod meta;
 pub mod preview;
 pub mod query;
 pub mod sched;
 pub mod volume;
+pub mod xmp;
 
 /// Samma rusqlite-version som kärnan använder, för appar som håller en katalogkoppling öppen.
 pub use rusqlite;

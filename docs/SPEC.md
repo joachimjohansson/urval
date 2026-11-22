@@ -457,6 +457,46 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
 - Kontrollerat visuellt med skärmbilder av appens fönster (`bench/shot.ps1`, PrintWindow): rutnätet, storbilden med stående bilder rättvända, 100 % med märket *Kamerans inbäddade JPEG 1024×1536*, och märkning som finns kvar efter omstart.
 - **Luckor:** ingen L2 (för Fuji och äldre Canon är 100 % för litet för skärpebedömning, vilket märket säger), zoomen följer inte fokuspunkten, ingen XMP (steg 4), RAW+JPEG visas som två bilder, bildbyte under import är inte mätt i appen, och bara Windows är testat.
 
+### Status steg 4 – metadata och XMP (2026-11-22, `core/` och `app/`)
+- **Kärnan:**
+  - ExifTool körs som långlivad process. Fel knyts till rätt kommando via `-echo4`.
+  - Katalogen har fått bildtext, nyckelord, kreatör och upphovsrätt samt XMP-tillstånd per fil (`seen` och `base`) och konflikter.
+  - `xmp::sync` skriver ändrade bilder och hämtar in andra programs ändringar med trevägssammanslagning per fält.
+  - Kommandon: `fu mark`, `fu xmp`, `fu conflicts`, `fu resolve` och `fu meta`.
+- **Beslut:**
+  - Sidecar heter `IMG.xmp` för RAW och `IMG.JPG.xmp` för andra format.
+  - Avvisad skrivs som `xmp:Rating = -1`.
+  - Vald (pick) finns bara i katalogen.
+  - En okänd etikett (t.ex. "Select") behålls i filen.
+  - Originalen ändras aldrig.
+- **Kriterium 8–10 är testade automatiskt** (`tests/xmp.rs`, 7 tester, ExifTool som "annat program"):
+  - värdena kan läsas av andra verktyg
+  - original-JPEG har samma kontrollsumma efteråt
+  - avvisad fungerar åt båda hållen
+  - en ändring i ett annat fält slås ihop och främmande taggar överlever
+  - samma fält ändrat på båda sidor blir konflikt, och filen skrivs inte över, inte heller vid nästa synk, medan fält utan konflikt ändå skrivs
+  - konflikter kan lösas åt båda hållen
+  - en befintlig sidecar tas in
+  - en fil som bara har rörts räknas inte som ändrad
+
+  Core har nu **31 gröna tester**.
+- **Appen:**
+  - XMP-synk i bakgrunden var 2:a sekund med status i statusraden.
+  - Metadatapanelen (`I`) har massändring av text, konfliktrutor med två val och all EXIF/IPTC/XMP med filter.
+  - Sökning (Ctrl+F) och dialogen **Kameror** för klockkorrigering.
+- **Kontrollerat i riktiga appen** med testjobbet:
+  - Märkning skrevs till sidecar (*XMP: sparat*).
+  - Ett annat programs betyg hämtades in och syntes inom några sekunder.
+  - En riktig konflikt (katalogen 4, filen 1) visades med konfliktruta, *⚠ konflikt* och *XMP: 1 konflikt*, och filen stod kvar på 1.
+  - Sökningen "6D" gav 182 av 247.
+
+  Dialogen för kameror är inte kontrollerad visuellt.
+- **Luckor:**
+  - Ändringar upptäcks genom avsökning, inte filbevakning (för tiotusentals bilder behövs notify).
+  - Radbrytningar i bildtext blir mellanslag.
+  - Lightroom läser inte `IMG.JPG.xmp`, så inbäddning i exporterade kopior återstår.
+  - XMP har inte testats mot Lightroom, Capture One eller Photo Mechanic (A3).
+
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 
 ---

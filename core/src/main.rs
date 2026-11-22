@@ -11,7 +11,74 @@ const USAGE: &str = "Användning:
   fu offset <jobbmapp> <kamera-id> <ms>      sätt klockkorrigering för ett kamerahus
   fu verify <jobbmapp>                       läs om alla importerade filer och jämför kontrollsummor
   fu previews <jobbmapp> [--screen <px>]     skapa miniatyrer (P2) och skärmbilder (P4) för hela jobbet
-  fu preview <jobbmapp> <filnamn> [thumb|screen|full]   skriv ut sökvägen till en förhandsvisning (P0)";
+  fu preview <jobbmapp> <filnamn> [thumb|screen|full]   skriv ut sökvägen till en förhandsvisning (P0)
+  fu mark <jobbmapp> <filnamn> [rating=0-5] [color=red|…|] [flag=pick|reject|] [caption=…] [keywords=…] [creator=…] [rights=…]
+  fu xmp <jobbmapp>                          skriv ändringar till XMP-sidecars och hämta in ändringar från andra program
+  fu conflicts <jobbmapp>                    olösta XMP-konflikter
+  fu resolve <jobbmapp> <filnamn> <fält> ours|theirs   lös en konflikt
+  fu meta <jobbmapp> <filnamn>               all metadata i filen (EXIF, IPTC, XMP)";
+
+fn file_id(c: &fotourval_core::rusqlite::Connection, name: &str) -> Result<i64, String> {
+    c.query_row("SELECT id FROM file WHERE dest_rel = ?1 AND state = 'committed'", [name], |r| r.get(0)).map_err(|_| format!("{name} finns inte bland importerade filer"))
+}
+
+fn metadata_cmd(cmd: &str, job: &Path, args: &[String]) -> Result<ExitCode, String> {
+    use fotourval_core::{exiftool::ExifTool, xmp};
+    let mut c = db::open(job).map_err(|e| e.to_string())?;
+    match cmd {
+        "mark" => {
+            let id = file_id(&c, args.get(2).ok_or(USAGE)?)?;
+            for kv in &args[3..] {
+                let (k, v) = kv.split_once('=').ok_or(USAGE)?;
+                match k {
+                    "rating" => query::set_marks(&mut c, &[id], Some(v.parse().map_err(|_| "betyget måste vara ett tal")?), None, None),
+                    "color" => query::set_marks(&mut c, &[id], None, Some(v), None),
+                    "flag" => query::set_marks(&mut c, &[id], None, None, Some(v)),
+                    _ => query::set_text(&mut c, &[id], k, v),
+                }?;
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "xmp" => {
+            let mut et = ExifTool::start().map_err(|e| e.to_string())?;
+            let t0 = std::time::Instant::now();
+            let r = xmp::sync(&mut c, job, &mut et)?;
+            println!(
+                "skapade {}, skrev {}, hämtade in {}, konflikter {}, fel {} ({:.1} s)",
+                r.created, r.written, r.pulled, r.conflicts, r.errors.len(), t0.elapsed().as_secs_f64()
+            );
+            r.errors.iter().take(5).for_each(|e| println!("  {e}"));
+            Ok(if r.errors.is_empty() && r.conflicts == 0 { ExitCode::SUCCESS } else { ExitCode::from(2) })
+        }
+        "conflicts" => {
+            for k in xmp::conflicts(&c).map_err(|e| e.to_string())? {
+                println!("{}\t{}\tkatalogen: {:?}\tfilen: {:?}", k.name, k.field, k.ours, k.theirs);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "resolve" => {
+            let id = file_id(&c, args.get(2).ok_or(USAGE)?)?;
+            let field = args.get(3).ok_or(USAGE)?;
+            let keep_theirs = match args.get(4).map(String::as_str) {
+                Some("theirs") => true,
+                Some("ours") => false,
+                _ => return Err(USAGE.into()),
+            };
+            xmp::resolve(&c, id, field, keep_theirs)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        "meta" => {
+            let name = args.get(2).ok_or(USAGE)?;
+            file_id(&c, name)?;
+            let mut et = ExifTool::start().map_err(|e| e.to_string())?;
+            for (k, v) in xmp::all_tags(&mut et, &job.join(name))? {
+                println!("{k}\t{v}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        _ => Err(USAGE.into()),
+    }
+}
 
 fn previews(job: &Path, args: &[String]) -> Result<ExitCode, String> {
     use fotourval_core::{cache, preview, sched};
@@ -127,6 +194,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         }
         "previews" => previews(&job, args),
         "preview" => preview_one(&job, args),
+        "mark" | "xmp" | "conflicts" | "resolve" | "meta" => metadata_cmd(cmd, &job, args),
         _ => Err(USAGE.into()),
     }
 }
