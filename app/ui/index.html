@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Fotourval</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="bar">
+    <input id="dir" placeholder="Jobbmapp, t.ex. D:\Jobb\2026-06-14 Andersson" spellcheck="false" aria-label="Jobbmapp">
+    <button id="open">Öppna</button>
+    <label>Betyg <select id="f-rating">
+      <option value="0">Alla</option><option value="1">★ och mer</option><option value="2">★★ och mer</option>
+      <option value="3">★★★ och mer</option><option value="4">★★★★ och mer</option><option value="5">★★★★★</option>
+    </select></label>
+    <label>Flagga <select id="f-flag">
+      <option value="all">Alla</option><option value="pick">Valda</option><option value="notreject">Ej avvisade</option><option value="reject">Avvisade</option>
+    </select></label>
+    <label>Färg <select id="f-color">
+      <option value="all">Alla</option><option value="red">Röd</option><option value="yellow">Gul</option>
+      <option value="green">Grön</option><option value="blue">Blå</option><option value="">Ingen</option>
+    </select></label>
+  </header>
+
+  <main>
+    <div id="grid" tabindex="-1"><div id="spacer"></div></div>
+    <div id="loupe" hidden>
+      <div id="stage"></div>
+      <div id="badge"></div>
+    </div>
+  </main>
+
+  <footer id="status">
+    <span id="count">Inget jobb öppet</span>
+    <span id="current"></span>
+    <span id="help">←→ bläddra · Enter storbild · Esc rutnät · Z 100 % · 1–5 betyg · 0 nollställ · 6–9 färg · P välj · X avvisa · U ta bort flagga</span>
+  </footer>
+  <div id="toast" role="status" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>
