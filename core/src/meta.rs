@@ -12,6 +12,8 @@ pub struct Meta {
     /// regeln är att alla kameror utan uttrycklig korrigering antas gå i samma lokala tid.
     pub capture_ns: i64,
     pub estimated: bool,
+    /// För video: längd i ms och kodek (från ffprobe).
+    pub video: Option<(i64, String)>,
 }
 
 // shortcut: läser bara de första 512 kB (där EXIF ligger i JPEG/CR2/NEF/ARW/DNG) och faller sedan tillbaka på hela filen;
@@ -23,6 +25,18 @@ const RAW_EXT: &[&str] = &["cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2
 /// EXIF först (har delsekunder och samma märkessträngar oavsett format); för RAW-filer fyller LibRaw i
 /// det som saknas: tid för RAF/CR3 och serienummer som bara finns i tillverkarens MakerNotes (Canon, Fuji).
 pub fn read(path: &Path, mtime_ns: i64) -> Meta {
+    if crate::video::is_video(&path.to_string_lossy()) {
+        // shortcut: utan ffprobe får video mtime som uppskattad tid och okänd längd.
+        let v = crate::video::probe(path).unwrap_or_default();
+        return Meta {
+            make: v.make,
+            model: v.model,
+            serial: String::new(),
+            capture_ns: v.capture_ns.unwrap_or(mtime_ns),
+            estimated: v.capture_ns.is_none(),
+            video: Some((v.duration_ms, v.codec)),
+        };
+    }
     let mut m = read_exif(path, mtime_ns);
     let is_raw = path.extension().and_then(|e| e.to_str()).is_some_and(|e| RAW_EXT.contains(&e.to_ascii_lowercase().as_str()));
     if is_raw && (m.estimated || m.serial.is_empty() || m.make.is_empty()) {
@@ -114,7 +128,7 @@ fn read_exif(path: &Path, mtime_ns: i64) -> Meta {
         exif::Reader::new().read_from_container(&mut f).ok()
     });
     let Some(ex) = ex else {
-        return Meta { make: String::new(), model: String::new(), serial: String::new(), capture_ns: mtime_ns, estimated: true };
+        return Meta { make: String::new(), model: String::new(), serial: String::new(), capture_ns: mtime_ns, estimated: true, video: None };
     };
     let ascii = |tag| {
         ex.get_field(tag, exif::In::PRIMARY)
@@ -135,7 +149,7 @@ fn read_exif(path: &Path, mtime_ns: i64) -> Meta {
         Some(t) => (civil_ns(t.year as i64, t.month as i64, t.day as i64, t.hour as i64, t.minute as i64, t.second as i64) + subsec_ns, false),
         None => (mtime_ns, true),
     };
-    Meta { make: ascii(exif::Tag::Make), model: ascii(exif::Tag::Model), serial: ascii(exif::Tag::BodySerialNumber), capture_ns, estimated }
+    Meta { make: ascii(exif::Tag::Make), model: ascii(exif::Tag::Model), serial: ascii(exif::Tag::BodySerialNumber), capture_ns, estimated, video: None }
 }
 
 fn parse(b: &[u8]) -> Option<exif::Exif> {

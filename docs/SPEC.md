@@ -231,6 +231,20 @@ Ska publiceras som verifierad tabell per OS. Kolumner: **igenkänning · miniaty
 
 **Video verifieras med container och kodek var för sig, per OS.** Förväntat läge innan mätning: H.264/MP4 spelas på alla tre. HEVC på Windows kräver systemets HEVC-tillägg, och på Linux beror det på GStreamer-plugins. ProRes och XAVC-varianter är osäkra. Reservvägen är en proxyfil i H.264 som skapas med ffmpeg i bakgrunden.
 
+**Uppmätt på Windows 11 / WebView2** (2026-11-22, `app/bench/video-matrix.ps1`). Mätmetod: avkodad bildruta och uppspelningstid som går framåt i appen. "Proxy" = kärnans H.264-kopia, provad på samma sätt.
+
+| Container | H.264 | H.264 10-bit | HEVC | HEVC 10-bit | AV1 | VP9 | MPEG-4 Part 2 | MPEG-2 | ProRes | MJPEG |
+|---|---|---|---|---|---|---|---|---|---|---|
+| MP4 | direkt (även med AAC) | direkt | direkt | direkt | direkt | direkt | proxy | – | – | – |
+| MOV | direkt | – | direkt | – | – | – | – | – | proxy | proxy |
+| MKV | direkt | – | direkt | – | – | – | – | – | – | – |
+| WebM | – | – | – | – | direkt | direkt | – | – | – | – |
+| MTS / M2TS (AVCHD) | proxy | – | proxy | – | – | – | – | proxy | – | – |
+| AVI | – | – | – | – | – | – | proxy | – | – | proxy |
+| MXF | – | – | – | – | – | – | – | proxy | – | – |
+
+12 av 22 kombinationer spelas direkt. Alla 10 övriga spelas via proxy (felet var alltid `MEDIA_ERR_SRC_NOT_SUPPORTED`). "–" = inte provad. HEVC spelas direkt därför att den här datorn har HEVC-avkodning i hårdvara och Windows. Utan det tar proxyn över automatiskt. macOS (WKWebView) och Linux (WebKitGTK) är inte mätta.
+
 Varje cell i matrisen fylls av ett automatiskt test på ett testbibliotek med minst en fil per kameramodell och format (avsnitt 7.2). En cell är *verifierad* först när testet går igenom på det OS:et.
 
 ---
@@ -546,6 +560,28 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Ingen export av kamerans bildstil från RAW.
   - Appens ikon är en platshållare.
   - Produktnamnet är fortfarande arbetsnamnet *Fotourval*.
+
+### Status steg 7 – video (2026-11-22, `core/` och `app/`)
+- **Kärnan (`video.rs`):**
+  - `ffprobe` ger längd, kodek, upplösning, rotation, kamera och tid. UTC räknas om till lokal väggklocka med Windows faktiska sommartidsavvikelse.
+  - `ffmpeg` ger en rättvänd bildruta för miniatyr och skärmbild.
+  - H.264-proxy med libx264, eller `h264_mf` i en LGPL-build, cachad efter innehåll.
+  - Katalogen har fått `duration_ms` och `codec`. Export hoppar över video som JPEG och kopierar den orörd som original.
+  - Kommandot `fu video`.
+- **Testat** (`tests/video.rs`, 3 tester, plus enhetstest för tidsomräkning): tid och längd, miniatyr för liggande och stående klipp, proxyn är H.264/MP4 och återanvänds, och export. Core har nu **47 gröna tester**.
+- **Appen:**
+  - Uppspelning i storbilden via asset-protokollet (Range och spolning, bara jobbmappen och proxymappen tillåtna).
+  - Automatisk proxy när uppspelningen misslyckas.
+  - Mellanslag för att spela och pausa.
+  - ▶ och längd i rutnätet.
+  - Läget `--video-matrix`.
+- **Kontrollerat i appen:** H.264 spelas direkt. MTS/MPEG-2 misslyckas, och proxyn skapas och spelas med märket *Uppspelningskopia (H.264) · originalet är mpeg2video*. Två fel från skärmbilderna är rättade: märket låg över videons kontroller, och tomma fält syntes i statusraden. **Kodekmatrisen** för Windows finns i avsnitt 5.
+- **Luckor:**
+  - Tiden i AVCHD/MTS ligger i MDPM-data som ffprobe inte visar, så MTS-klipp får uppskattad tid.
+  - Omräkningen från UTC använder dagens sommartid, inte inspelningsdagens.
+  - Video får ingen metadata inbäddad vid export.
+  - Installationsprogrammet har ingen FFmpeg än (en LGPL-build ska följa med).
+  - Testjobbet har inga riktiga videoklipp, så allt är provat med syntetiska klipp.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

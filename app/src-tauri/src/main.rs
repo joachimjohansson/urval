@@ -52,6 +52,8 @@ struct PhotoDto {
     creator: String,
     rights: String,
     conflicts: Vec<String>,
+    duration_ms: i64,
+    codec: String,
 }
 
 fn dtos(c: &Connection) -> Result<Vec<PhotoDto>, String> {
@@ -72,8 +74,33 @@ fn dtos(c: &Connection) -> Result<Vec<PhotoDto>, String> {
             creator: p.creator,
             rights: p.rights,
             conflicts: p.conflicts,
+            duration_ms: p.duration_ms,
+            codec: p.codec,
         })
         .collect())
+}
+
+/// Sökvägen som `<video>` ska spela: originalet, eller med `proxy` en H.264-kopia (skapas vid behov).
+#[tauri::command]
+async fn video_src(id: i64, proxy: bool, app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        let item = st.job.lock().unwrap().as_ref().and_then(|j| j.items.get(&id).cloned()).ok_or("okänt klipp")?;
+        let p = if proxy { fotourval_core::video::ensure_proxy(&item.path, &item.content)? } else { item.path };
+        Ok(p.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Kodekmatrisen (bench/video-matrix.ps1): filerna i en mapp, som appen sedan provar att spela upp.
+#[tauri::command]
+fn matrix_files(dir: String, app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    let dir = PathBuf::from(dir);
+    app.asset_protocol_scope().allow_directory(&dir, false).map_err(|e| e.to_string())?;
+    let mut v: Vec<String> = std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().filter(|e| e.path().is_file()).map(|e| e.path().to_string_lossy().into_owned()).collect();
+    v.sort();
+    Ok(v)
 }
 
 /// Synkar XMP för jobbet tills ett annat jobb öppnas (generationen ändras).
@@ -118,11 +145,15 @@ fn start_xmp_sync(dir: PathBuf, gen: u64, current: Arc<AtomicU64>, status: Arc<M
 }
 
 #[tauri::command]
-fn open_job(dir: String, st: State<AppState>) -> Result<Vec<PhotoDto>, String> {
+fn open_job(dir: String, st: State<AppState>, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
     let dir = PathBuf::from(dir.trim());
     if !dir.join(db::CATALOG_DIR).join("catalog.db").exists() {
         return Err(format!("{} är inget jobb (ingen katalog). Importera först med fu import.", dir.display()));
     }
+    // Videon spelas via asset-protokollet (stöder Range, så att man kan spola); bara jobbmappen och proxyerna är tillåtna.
+    let scope = app.asset_protocol_scope();
+    scope.allow_directory(&dir, false).map_err(|e| e.to_string())?;
+    let _ = scope.allow_directory(cache::default_dir().join("proxies"), false);
     let conn = db::open(&dir).map_err(|e| e.to_string())?;
     let items = query::items(&conn, &dir).map_err(|e| e.to_string())?.into_iter().map(|i| (i.id, i)).collect();
     let photos = dtos(&conn)?;
@@ -425,7 +456,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, focus,
+            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, video_src, matrix_files, focus,
             startup_args, save_report, quit
         ])
         .run(tauri::generate_context!())

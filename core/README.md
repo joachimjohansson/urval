@@ -23,7 +23,15 @@ cargo build --release
 .\target\release\fu.exe rename D:\Jobb\2026-06-14 --undo      # ångra senaste (--resume / --rollback efter avbrott)
 .\target\release\fu.exe export D:\Jobb\2026-06-14 E:\Leverans --picks --size 2048 --run   # valda som JPEG 2048 px
 .\target\release\fu.exe export D:\Jobb\2026-06-14 E:\Original --min-rating 3 --original --run
+.\target\release\fu.exe video D:\Jobb\2026-06-14 00001.MTS --proxy   # längd, kodek; skapa uppspelningskopia
 ```
+
+## Video (steg 7, `src/video.rs`, testat i `tests/video.rs`)
+- `ffprobe` och `ffmpeg` körs som separata processer (`FU_FFMPEG` eller PATH). Vid distribution ska det vara en LGPL-build.
+- **Import:** längd, kodek, upplösning, rotation och kamera. Tiden tas från `com.apple.quicktime.creationdate` (med offset) eller `creation_time`. Tider i UTC räknas om till datorns lokala väggklocka, så att klippen hamnar rätt bland bilderna. Utan tid används filens ändringstid, märkt som uppskattad.
+- **Förhandsvisning:** en bildruta 10 % in i klippet (högst 5 s), rättvänd. Den används för miniatyr, skärmbild och affisch.
+- **Proxy** (`fu video <jobb> <fil> --proxy`, `video::ensure_proxy`): H.264/AAC i MP4, långsida högst 1920, med `faststart`. Den skapas med libx264 om ffmpeg har den, annars med Windows egen kodare `h264_mf`, som fungerar i en LGPL-build. Proxyn cachas efter innehåll i `cache/proxies`.
+- **Export:** video hoppas över vid JPEG-export, med en notering. Vid originalexport kopieras klippen orörda.
 
 ## Export (steg 6, `src/export.rs`, testat i `tests/export.rs`)
 - **Urval:** `--picks`, `--min-rating`, `--not-rejected` och `--color` kombineras. Appen skickar i stället de id:n som visas eller är markerade.

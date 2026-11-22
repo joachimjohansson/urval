@@ -139,9 +139,9 @@ fn discover(job: &Path, source: i64, root: &Path) -> Result<usize, String> {
             .map_err(|e| e.to_string())?;
         let name = p.file_name().unwrap().to_string_lossy().into_owned();
         tx.execute(
-            "INSERT INTO file (source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7, ?8)",
-            params![source, rel, name, size, mt, cam, m.capture_ns, m.estimated],
+            "INSERT INTO file (source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, duration_ms, codec)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7, ?8, ?9, ?10)",
+            params![source, rel, name, size, mt, cam, m.capture_ns, m.estimated, m.video.as_ref().map_or(0, |v| v.0), m.video.as_ref().map_or("", |v| v.1.as_str())],
         )
         .map_err(|e| e.to_string())?;
         added += 1;

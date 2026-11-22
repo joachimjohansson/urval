@@ -10,6 +10,7 @@ pub mod preview;
 pub mod query;
 pub mod rename;
 pub mod sched;
+pub mod video;
 pub mod volume;
 pub mod xmp;
 

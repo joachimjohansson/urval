@@ -68,6 +68,8 @@ fn migrate(c: &Connection) -> rusqlite::Result<()> {
         ("creator", "TEXT NOT NULL DEFAULT ''"),  // dc:creator
         ("rights", "TEXT NOT NULL DEFAULT ''"),   // dc:rights
         ("xmp_dirty", "INTEGER NOT NULL DEFAULT 0"), // 1 = katalogen har ändringar som inte skrivits till XMP
+        ("duration_ms", "INTEGER NOT NULL DEFAULT 0"), // video: längd
+        ("codec", "TEXT NOT NULL DEFAULT ''"),          // video: kodek enligt ffprobe
     ] {
         if !have.iter().any(|h| h == col) {
             c.execute_batch(&format!("ALTER TABLE file ADD COLUMN {col} {def}"))?;

@@ -64,6 +64,8 @@ pub struct Plan {
     pub items: Vec<Planned>,
     pub problems: Vec<String>,
     pub photos: usize,
+    /// Videoklipp som inte tas med vid JPEG-export.
+    pub skipped: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -148,6 +150,7 @@ pub fn plan(c: &Connection, job: &Path, dest: &Path, sel: &Selection, mode: Mode
                 let pick = m.iter().find(|r| is_jpeg(&r.1)).or_else(|| m.iter().find(|r| is_raw(&r.1)));
                 match pick {
                     Some(r) => p.items.push(Planned { src: r.1.clone(), out: format!("{}.jpg", stem(&r.1)), raw: is_raw(&r.1), sidecar: None, text: r.5.clone() }),
+                    None if m.iter().all(|r| crate::video::is_video(&r.1)) => p.skipped.extend(m.iter().map(|r| r.1.clone())),
                     None => p.problems.push(format!("{}: formatet kan inte exporteras som JPEG än", m[0].1)),
                 }
             }
@@ -167,7 +170,7 @@ pub fn plan(c: &Connection, job: &Path, dest: &Path, sel: &Selection, mode: Mode
         }
     }
     if p.items.is_empty() && p.problems.is_empty() {
-        p.problems.push("urvalet är tomt".into());
+        p.problems.push(if p.skipped.is_empty() { "urvalet är tomt".into() } else { format!("urvalet har bara videoklipp ({}), som inte kan exporteras som JPEG; välj originalfiler", p.skipped.len()) });
     }
     Ok(p)
 }
@@ -356,6 +359,11 @@ pub fn run(job: &Path, dest: &Path, plan: &Plan, mode: Mode, threads: usize, pro
                 }
                 args.extend(text_args(&it.text, false, true));
                 to
+            }
+            (Mode::Original, None) if crate::video::is_video(&it.src) => {
+                // shortcut: ExifTool kan skriva XMP i MP4/MOV men inte i MTS/AVI; video kopieras orörd tills vidare.
+                rep.exported += 1;
+                continue;
             }
             (Mode::Original, None) => {
                 args.extend(text_args(&it.text, true, false));

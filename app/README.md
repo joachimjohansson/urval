@@ -34,6 +34,11 @@ Skriptet kopierar ExifTool från den lokala installationen (eller `FU_EXIFTOOL`)
 
 Filtret tillämpas när det ändras, inte när en bild märks, så en bild man just avvisat försvinner inte under markören.
 
+## Video
+Video spelas i storbilden via Tauris asset-protokoll, som stöder `Range` och därmed spolning. Bara jobbmappen och proxymappen är tillåtna. Om WebView inte kan spela klippet skapas en H.264-proxy automatiskt, och märket säger det: *Uppspelningskopia (H.264) · originalet är mpeg2video*. Mellanslag startar och pausar. Rutnätet visar ▶ och längden.
+
+`bench/video-matrix.ps1` mäter vilka kombinationer av container och kodek som spelas direkt i appens WebView. Skriptet skapar 22 testklipp med ffmpeg, spelar dem i appen (`--video-matrix`) och provar proxyn för de klipp som misslyckas. Resultatet hamnar i `reports/video-matrix-<os>.json`, och tabellen för Windows finns i `docs/SPEC.md`.
+
 ## Metadata och XMP
 - En tråd synkar XMP var 2:a sekund (`xmp::sync` i core). Statusraden visar *XMP: sparat*, *n väntar*, *n konflikter* eller *fel*. Klick på statusen går till första bilden med konflikt.
 - Ändringar från andra program hämtas in och syns i appen inom några sekunder. När samma fält ändrats på båda sidor visas en gul konfliktruta i panelen med **Behåll Urvals** och **Ta filens**, och bilden märks *⚠ konflikt* i rutnätet.

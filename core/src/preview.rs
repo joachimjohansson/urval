@@ -115,6 +115,11 @@ fn source_jpeg(path: &Path, io: &Io) -> Result<(Vec<u8>, u8), String> {
     if RAW_EXT.contains(&ext.as_str()) {
         return io.read(|| raw_thumb(path));
     }
+    if crate::video::is_video(&path.to_string_lossy()) {
+        // ffmpeg vrider bildrutan enligt klippets rotation, så orienteringen är redan 1.
+        let info = io.read(|| crate::video::probe(path))?;
+        return io.read(|| crate::video::frame_jpeg(path, info.duration_ms)).map(|b| (b, 1));
+    }
     if ext == "jpg" || ext == "jpeg" {
         let b = io.read(|| std::fs::read(path)).map_err(|e| format!("{}: {e}", path.display()))?;
         let o = jpeg_orientation(&b);

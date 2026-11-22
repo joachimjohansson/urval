@@ -21,7 +21,24 @@ const USAGE: &str = "Användning:
        mall: text och {datum[:YYYYMMDD]} {tid[:hhmmss]} {jobb} {kamera} {original} {löpnr[:4]}
   fu rename <jobbmapp> --resume | --rollback | --undo   avbrutet namnbyte: slutför / rulla tillbaka; ångra senaste
   fu export <jobbmapp> <leveransmapp> [--original | --size <px>] [--quality <1-100>] [--picks] [--min-rating <n>]
-            [--not-rejected] [--color <färg>] [--run]   förhandsgranska export av ett urval; --run genomför den";
+            [--not-rejected] [--color <färg>] [--run]   förhandsgranska export av ett urval; --run genomför den
+  fu video <jobbmapp> <filnamn> [--proxy]   klippets längd, kodek och upplösning; --proxy skapar uppspelningskopia";
+
+fn video_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
+    use fotourval_core::video;
+    let c = db::open(job).map_err(|e| e.to_string())?;
+    let name = args.get(2).ok_or(USAGE)?;
+    let hash: String = c.query_row("SELECT hash FROM file WHERE dest_rel = ?1 AND state = 'committed'", [name], |r| r.get(0)).map_err(|_| format!("{name} finns inte bland importerade filer"))?;
+    let path = job.join(name);
+    let i = video::probe(&path)?;
+    println!("{} ms, {} {}×{}, container {}, rotation {}°", i.duration_ms, i.codec, i.width, i.height, i.container, i.rotation);
+    if args.iter().any(|a| a == "--proxy") {
+        let t0 = std::time::Instant::now();
+        let p = video::ensure_proxy(&path, &hash)?;
+        println!("proxy: {} ({:.1} s)", p.display(), t0.elapsed().as_secs_f64());
+    }
+    Ok(ExitCode::SUCCESS)
+}
 
 fn export_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
     use fotourval_core::export::{self, Mode, Selection};
@@ -41,6 +58,9 @@ fn export_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
         println!("{} → {}{}", it.src, it.out, it.sidecar.as_ref().map(|s| format!(" + {s}")).unwrap_or_default());
     }
     println!("{} bilder, {} filer, {} problem", plan.photos, plan.items.len(), plan.problems.len());
+    if !plan.skipped.is_empty() {
+        println!("hoppar över {} videoklipp (kan inte exporteras som JPEG)", plan.skipped.len());
+    }
     plan.problems.iter().take(10).for_each(|p| println!("  PROBLEM: {p}"));
     if !plan.problems.is_empty() {
         return Ok(ExitCode::from(2));
@@ -273,6 +293,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "mark" | "xmp" | "conflicts" | "resolve" | "meta" => metadata_cmd(cmd, &job, args),
         "rename" => rename_cmd(&job, args),
         "export" => export_cmd(&job, args),
+        "video" => video_cmd(&job, args),
         _ => Err(USAGE.into()),
     }
 }

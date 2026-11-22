@@ -52,6 +52,9 @@ pub struct Photo {
     pub rights: String,
     /// Fält med XMP-konflikt som användaren behöver lösa.
     pub conflicts: Vec<String>,
+    /// Video: längd i ms (0 för bilder) och kodek.
+    pub duration_ms: i64,
+    pub codec: String,
 }
 
 /// Importerade bilder med märkning, i tidslinjens ordning (samma ordning som `items`).
@@ -60,7 +63,7 @@ pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
         "SELECT f.id, f.dest_rel, f.capture_ns + c.clock_offset_ms * 1000000 AS t, f.capture_estimated,
                 CASE WHEN c.model LIKE c.make || '%' THEN c.model ELSE trim(c.make || ' ' || c.model) END,
                 f.rating, f.color, f.flag, f.caption, f.keywords, f.creator, f.rights,
-                (SELECT group_concat(field) FROM xmp_conflict x WHERE x.file_id = f.id)
+                (SELECT group_concat(field) FROM xmp_conflict x WHERE x.file_id = f.id), f.duration_ms, f.codec
          FROM file f JOIN camera c ON c.id = f.camera_id
          WHERE f.state = 'committed' ORDER BY t, c.serial, f.name, f.id",
     )?;
@@ -79,6 +82,8 @@ pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
             creator: r.get(10)?,
             rights: r.get(11)?,
             conflicts: r.get::<_, Option<String>>(12)?.map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default(),
+            duration_ms: r.get(13)?,
+            codec: r.get(14)?,
         })
     })?;
     rows.collect()

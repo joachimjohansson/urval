@@ -30,7 +30,9 @@ function toast(msg) {
 function status() {
   const p = view[cur];
   $('count').textContent = all.length ? `${view.length} av ${all.length} bilder${sel.size > 1 ? ` · ${sel.size} markerade` : ''}` : 'Inget jobb öppet';
-  $('current').textContent = p ? `${p.name} · ${p.time}${p.estimated ? ' (uppskattad)' : ''} · ${p.camera} · ${'★'.repeat(p.rating) || '–'}${p.flag === 'pick' ? ' · vald' : p.flag === 'reject' ? ' · avvisad' : ''}` : '';
+  $('current').textContent = p
+    ? [p.name, `${p.time}${p.estimated ? ' (uppskattad)' : ''}`, p.camera, '★'.repeat(p.rating) || '–', p.flag === 'pick' ? 'vald' : p.flag === 'reject' ? 'avvisad' : ''].filter(Boolean).join(' · ')
+    : '';
   schedulePanel();
 }
 
@@ -78,7 +80,7 @@ function paint(el, p, i) {
   el.classList.toggle('reject', p.flag === 'reject');
   const b = el.lastChild;
   b.className = `badge ${p.color}`;
-  b.textContent = `${'★'.repeat(p.rating)}${p.flag === 'pick' ? ' ⚑' : ''}${p.conflicts?.length ? ' ⚠ konflikt' : ''}`;
+  b.textContent = `${isVideo(p) ? `▶ ${fmtDur(p.duration_ms)} ` : ''}${'★'.repeat(p.rating)}${p.flag === 'pick' ? ' ⚑' : ''}${p.conflicts?.length ? ' ⚠ konflikt' : ''}`;
 }
 
 function renderGrid() {
@@ -165,6 +167,7 @@ async function show() {
   near.forEach((n) => load(n.id, 1));
   const keep = new Set([p.id, ...near.map((n) => n.id)]);
   for (const id of pre.keys()) if (!keep.has(id)) pre.delete(id);
+  if (isVideo(p)) return showVideo(p);
   let img;
   try { img = await e.p; } catch {
     if (view[cur]?.id === p.id && mode === 'loupe' && !zoomed) { $('stage').replaceChildren(); $('badge').textContent = 'Ingen förhandsvisning för den här filen'; }
@@ -175,9 +178,66 @@ async function show() {
   $('badge').textContent = '';
 }
 
+// ---------- video (steg 7) ----------
+const VIDEO = /\.(mp4|mov|m4v|mts|m2ts|avi|mxf|mkv|webm|3gp)$/i;
+const isVideo = (p) => !!p && (p.duration_ms > 0 || VIDEO.test(p.name));
+const fmtDur = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const asset = (path) => window.__TAURI__.core.convertFileSrc(path);
+
+/// Spelar originalet; misslyckas det (kodek eller container som WebView inte klarar) skapas en H.264-kopia.
+async function showVideo(p) {
+  const v = document.createElement('video');
+  Object.assign(v, { controls: true, preload: 'metadata', poster: url('s', p.id, 0) });
+  $('stage').replaceChildren(v);
+  $('badge').textContent = `Video · ${fmtDur(p.duration_ms)} · ${p.codec || 'okänd kodek'}`;
+  let triedProxy = false;
+  v.addEventListener('error', async () => {
+    if (triedProxy || view[cur]?.id !== p.id) {
+      if (view[cur]?.id === p.id) $('badge').textContent = `Klippet kan inte spelas upp (${v.error?.message || 'okänt fel'})`;
+      return;
+    }
+    triedProxy = true;
+    $('badge').textContent = `${p.codec || 'Formatet'} kan inte spelas direkt – skapar uppspelningskopia …`;
+    try {
+      const src = await invoke('video_src', { id: p.id, proxy: true });
+      if (view[cur]?.id !== p.id) return;
+      v.src = asset(src);
+      $('badge').textContent = `Uppspelningskopia (H.264) · ${fmtDur(p.duration_ms)} · originalet är ${p.codec}`;
+    } catch (err) {
+      $('badge').textContent = `Ingen uppspelning: ${err}`;
+    }
+  });
+  try { v.src = asset(await invoke('video_src', { id: p.id, proxy: false })); } catch (err) { $('badge').textContent = String(err); }
+}
+
+/// Kodekmatrisen: provar att faktiskt spela varje fil (avkodad bildruta och tid som går), sparar rapporten och avslutar.
+async function runMatrix(dir) {
+  $('grid').hidden = true;
+  $('loupe').hidden = false;
+  const results = [];
+  for (const f of await invoke('matrix_files', { dir })) {
+    const v = document.createElement('video');
+    Object.assign(v, { muted: true, preload: 'auto' });
+    $('stage').replaceChildren(v);
+    $('badge').textContent = f;
+    const r = await new Promise((res) => {
+      const t = setTimeout(() => res({ ok: false, why: 'tidsgräns' }), 10000);
+      v.addEventListener('loadeddata', () => {
+        v.play().then(() => setTimeout(() => { clearTimeout(t); res({ ok: v.videoWidth > 0 && v.currentTime > 0, w: v.videoWidth, h: v.videoHeight, t: v.currentTime }); }, 800),
+          (err) => { clearTimeout(t); res({ ok: false, why: `play: ${err}` }); });
+      }, { once: true });
+      v.addEventListener('error', () => { clearTimeout(t); res({ ok: false, why: `${v.error?.code ?? ''} ${v.error?.message ?? ''}`.trim() }); }, { once: true });
+      v.src = asset(f);
+    });
+    results.push({ file: f.split(/[\\/]/).pop(), ...r });
+  }
+  await invoke('save_report', { json: JSON.stringify({ kind: 'video-matrix', when: new Date().toISOString(), ua: navigator.userAgent, results }, null, 2) });
+  await invoke('quit');
+}
+
 async function toggleZoom() {
   const p = view[cur];
-  if (mode !== 'loupe' || !p) return;
+  if (mode !== 'loupe' || !p || isVideo(p)) return;
   zoomed = !zoomed;
   if (!zoomed) { show(); return; }
   $('badge').textContent = 'Laddar full upplösning…';
@@ -262,6 +322,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'x' || k === 'X') mark({ flag: 'reject' });
   else if (k === 'u' || k === 'U') mark({ flag: '' });
   else if (k === 'z' || k === 'Z') toggleZoom();
+  else if (k === ' ' && mode === 'loupe' && $('stage').querySelector('video')) { const v = $('stage').querySelector('video'); v.paused ? v.play() : v.pause(); }
   else if ((k === 'a' || k === 'A') && (e.ctrlKey || e.metaKey) && mode === 'grid') { sel = new Set(view.map((p) => p.id)); renderGrid(); status(); }
   else if (k === 'i' || k === 'I') togglePanel();
   else if ((k === 'f' || k === 'F') && (e.ctrlKey || e.metaKey)) $('search').focus();
@@ -612,6 +673,8 @@ async function saveReport() {
 
 (async () => {
   const args = await invoke('startup_args');
+  const m = args.indexOf('--video-matrix');
+  if (m >= 0 && args[m + 1]) return runMatrix(args[m + 1]);
   const d = args.find((a) => !a.startsWith('--'));
   if (!d) return;
   await openJob(d);
