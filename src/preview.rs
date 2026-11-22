@@ -3,8 +3,9 @@
 //! RAW: kamerans inbäddade JPEG via LibRaw. JPEG: själva filen. Allt roteras enligt orienteringen.
 use crate::cache::Cache;
 use crate::sched::{Io, Prio, Scheduler, P_NEIGHBOR, P_VISIBLE};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 pub const THUMB_EDGE: u32 = 320;
 pub const SCREEN_EDGE: u32 = 2560;
@@ -146,16 +147,47 @@ pub fn render(path: &Path, level: Level, screen_edge: u32, io: &Io) -> Result<Ve
 }
 
 pub type Done = Box<dyn FnOnce(Result<PathBuf, String>) + Send>;
+type Waiters = Arc<Mutex<HashMap<String, Vec<Done>>>>;
+
+/// Följer med uppgiften i kön. Tas uppgiften bort utan att köras (avbruten) får alla väntande ett fel,
+/// så att t.ex. en bildbegäran från gränssnittet aldrig blir hängande.
+struct Pending {
+    waiters: Waiters,
+    key: String,
+    ran: bool,
+}
+
+impl Pending {
+    fn finish(mut self, r: Result<PathBuf, String>) {
+        self.ran = true;
+        let ws = self.waiters.lock().unwrap().remove(&self.key).unwrap_or_default();
+        for w in ws {
+            w(r.clone());
+        }
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if !self.ran {
+            let ws = self.waiters.lock().unwrap().remove(&self.key).unwrap_or_default();
+            for w in ws {
+                w(Err("avbruten".into()));
+            }
+        }
+    }
+}
 
 pub struct Previews {
     cache: Arc<Cache>,
     pub sched: Scheduler,
     screen_edge: u32,
+    waiters: Waiters,
 }
 
 impl Previews {
     pub fn new(cache: Cache, threads: usize, screen_edge: u32) -> Self {
-        Previews { cache: Arc::new(cache), sched: Scheduler::new(threads), screen_edge }
+        Previews { cache: Arc::new(cache), sched: Scheduler::new(threads), screen_edge, waiters: Waiters::default() }
     }
 
     fn key(&self, item: &Item, level: Level) -> String {
@@ -172,19 +204,32 @@ impl Previews {
         self.cache.get(&self.key(item, level))
     }
 
-    /// Ber om en förhandsvisning. `done` anropas direkt vid cacheträff, annars när den är skapad.
-    /// Om samma bild och nivå redan är köad höjs bara prioriteten, och `done` för det nya anropet anropas inte.
+    /// Ber om en förhandsvisning. `done` anropas alltid exakt en gång: direkt vid cacheträff, när bilden är
+    /// skapad, eller med fel om uppgiften avbryts. Flera begäranden av samma bild och nivå delar en uppgift;
+    /// en senare begäran med högre prioritet flyttar fram den.
     pub fn request(&self, item: &Item, level: Level, prio: Prio, done: Done) {
         if let Some(p) = self.cached(item, level) {
             return done(Ok(p));
         }
+        let tk = Self::task_key(item, level);
+        {
+            let mut w = self.waiters.lock().unwrap();
+            if let Some(list) = w.get_mut(&tk) {
+                list.push(done);
+                drop(w);
+                self.sched.submit(&tk, prio, Some(&item.device), |_| {}); // höjer bara prioriteten
+                return;
+            }
+            w.insert(tk.clone(), vec![done]);
+        }
+        let pending = Pending { waiters: self.waiters.clone(), key: tk.clone(), ran: false };
         let (cache, key, it, edge) = (self.cache.clone(), self.key(item, level), item.clone(), self.screen_edge);
-        self.sched.submit(&Self::task_key(item, level), prio, Some(&item.device), move |io| {
+        self.sched.submit(&tk, prio, Some(&item.device), move |io| {
             let r = match cache.get(&key) {
                 Some(p) => Ok(p),
                 None => render(&it.path, level, edge, io).and_then(|b| cache.put(&key, &b).map_err(|e| e.to_string())),
             };
-            done(r);
+            pending.finish(r);
         });
     }
 

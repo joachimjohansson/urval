@@ -8,3 +8,6 @@ pub mod preview;
 pub mod query;
 pub mod sched;
 pub mod volume;
+
+/// Samma rusqlite-version som kärnan använder, för appar som håller en katalogkoppling öppen.
+pub use rusqlite;

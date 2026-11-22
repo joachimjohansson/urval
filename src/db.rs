@@ -52,5 +52,21 @@ pub fn open(job: &Path) -> rusqlite::Result<Connection> {
     c.busy_timeout(Duration::from_secs(30))?;
     c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;")?;
     c.execute_batch(SCHEMA)?;
+    migrate(&c)?;
     Ok(c)
+}
+
+/// Kolumner som tillkommit efter att katalogen skapats. Lägger bara till det som saknas.
+fn migrate(c: &Connection) -> rusqlite::Result<()> {
+    let have: Vec<String> = c.prepare("SELECT name FROM pragma_table_info('file')")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    for (col, def) in [
+        ("rating", "INTEGER NOT NULL DEFAULT 0"), // 0–5 stjärnor
+        ("color", "TEXT NOT NULL DEFAULT ''"),    // '', red, yellow, green, blue, purple
+        ("flag", "TEXT NOT NULL DEFAULT ''"),     // '', pick, reject
+    ] {
+        if !have.iter().any(|h| h == col) {
+            c.execute_batch(&format!("ALTER TABLE file ADD COLUMN {col} {def}"))?;
+        }
+    }
+    Ok(())
 }

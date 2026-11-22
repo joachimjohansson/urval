@@ -36,6 +36,67 @@ pub fn timeline(c: &Connection) -> rusqlite::Result<Vec<Row>> {
     rows.collect()
 }
 
+#[derive(Debug, Clone)]
+pub struct Photo {
+    pub id: i64,
+    pub name: String,
+    pub time: String,
+    pub estimated: bool,
+    pub camera: String,
+    pub rating: i64,
+    pub color: String,
+    pub flag: String,
+}
+
+/// Importerade bilder med märkning, i tidslinjens ordning (samma ordning som `items`).
+pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
+    let mut s = c.prepare(
+        "SELECT f.id, f.name, f.capture_ns + c.clock_offset_ms * 1000000 AS t, f.capture_estimated,
+                CASE WHEN c.model LIKE c.make || '%' THEN c.model ELSE trim(c.make || ' ' || c.model) END,
+                f.rating, f.color, f.flag
+         FROM file f JOIN camera c ON c.id = f.camera_id
+         WHERE f.state = 'committed' ORDER BY t, c.serial, f.name, f.id",
+    )?;
+    let rows = s.query_map([], |r| {
+        Ok(Photo {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            time: meta::format_ns(r.get(2)?),
+            estimated: r.get(3)?,
+            camera: r.get(4)?,
+            rating: r.get(5)?,
+            color: r.get(6)?,
+            flag: r.get(7)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// Sätter betyg, färg och/eller flagga på flera bilder i en transaktion. `None` = ändra inte.
+pub fn set_marks(c: &mut Connection, ids: &[i64], rating: Option<i64>, color: Option<&str>, flag: Option<&str>) -> Result<usize, String> {
+    if rating.is_some_and(|r| !(0..=5).contains(&r)) {
+        return Err("betyget måste vara 0–5".into());
+    }
+    if color.is_some_and(|c| !["", "red", "yellow", "green", "blue", "purple"].contains(&c)) {
+        return Err("okänd färg".into());
+    }
+    if flag.is_some_and(|f| !["", "pick", "reject"].contains(&f)) {
+        return Err("okänd flagga".into());
+    }
+    let tx = c.transaction().map_err(|e| e.to_string())?;
+    let mut n = 0;
+    for id in ids {
+        n += tx
+            .execute(
+                "UPDATE file SET rating = COALESCE(?1, rating), color = COALESCE(?2, color), flag = COALESCE(?3, flag) WHERE id = ?4 AND state = 'committed'",
+                params![rating, color, flag, id],
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(n)
+}
+
 /// Importerade filer som förhandsvisningsobjekt, i tidslinjens ordning.
 pub fn items(c: &Connection, job: &Path) -> rusqlite::Result<Vec<crate::preview::Item>> {
     let device = crate::volume::identity(job).0;

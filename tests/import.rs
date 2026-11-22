@@ -325,6 +325,25 @@ fn same_body_with_different_make_case_is_one_camera() {
 }
 
 #[test]
+fn marks_are_saved_in_catalog_and_validated() {
+    use fotourval_core::{db, query};
+    let t = Tmp::new("marks");
+    let (a, job) = (t.join("kortA"), t.join("jobb"));
+    card(&a, &CANON, 4, 0);
+    assert!(import(&job, &[&a], &[]).status.success());
+    let mut c = db::open(&job).unwrap();
+    let ids: Vec<i64> = query::photos(&c).unwrap().iter().map(|p| p.id).collect();
+    assert_eq!(query::set_marks(&mut c, &ids[..3], Some(4), None, Some("pick")).unwrap(), 3);
+    assert_eq!(query::set_marks(&mut c, &ids[1..2], None, Some("red"), None).unwrap(), 1);
+    assert!(query::set_marks(&mut c, &ids, Some(9), None, None).is_err());
+    assert!(query::set_marks(&mut c, &ids, None, Some("rosa"), None).is_err());
+    drop(c);
+    let p = query::photos(&db::open(&job).unwrap()).unwrap();
+    let marks: Vec<(i64, &str, &str)> = p.iter().map(|p| (p.rating, p.color.as_str(), p.flag.as_str())).collect();
+    assert_eq!(marks, [(4, "", "pick"), (4, "red", "pick"), (4, "", "pick"), (0, "", "")]);
+}
+
+#[test]
 fn file_without_exif_time_is_marked_estimated() {
     let t = Tmp::new("noexif");
     let (a, job) = (t.join("kortA"), t.join("jobb"));

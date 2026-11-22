@@ -115,6 +115,37 @@ fn second_request_comes_from_cache() {
 }
 
 #[test]
+fn every_request_is_answered_once_even_when_shared_or_cancelled() {
+    let t = Tmp::new("waiters");
+    let prev = Previews::new(Cache::new(t.0.join("cache"), 1 << 30).unwrap(), 1, preview::SCREEN_EDGE);
+    // Håll den enda arbetaren upptagen så att begärandena hinner köas.
+    let (release, gate) = mpsc::channel::<()>();
+    prev.sched.submit("block", 0, None, move |_| {
+        gate.recv().ok();
+    });
+    let items: Vec<Item> = (0..3)
+        .map(|k| {
+            let p = t.0.join(format!("{k}.jpg"));
+            fs::write(&p, photo(1200, 800, None, k as u8)).unwrap();
+            Item { id: k, path: p, content: format!("c{k}"), device: "d".into() }
+        })
+        .collect();
+    let (tx, rx) = mpsc::channel::<(i64, bool)>();
+    for (it, prio) in [(&items[0], 4), (&items[0], 0), (&items[1], 1), (&items[2], 1)] {
+        let (tx, id) = (tx.clone(), it.id);
+        prev.request(it, Level::Screen, prio, Box::new(move |r| tx.send((id, r.is_ok())).unwrap()));
+    }
+    // Användaren bläddrar vidare: grannen 2 behövs inte längre.
+    prev.sched.cancel_where(|k, _| k.starts_with("preview:2:"));
+    release.send(()).unwrap();
+    prev.sched.wait_idle();
+    drop(tx);
+    let mut got: Vec<(i64, bool)> = rx.iter().collect();
+    got.sort();
+    assert_eq!(got, [(0, true), (0, true), (1, true), (2, false)]);
+}
+
+#[test]
 fn unsupported_format_gives_an_error_not_a_crash() {
     let t = Tmp::new("unsup");
     let p = t.0.join("bild.heic");
