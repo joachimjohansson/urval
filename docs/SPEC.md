@@ -429,7 +429,7 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - **Pipeline prövad** (`pipelined`, `reports/r4-import-pipeline.txt`): en kopieringstråd och en verifieringstråd per kort, med en kö på 2 filer. Resultatet var 157–177 MB/s mot 172–175 MB/s utan pipeline, alltså **ingen förbättring**. Samtliga metoder, robocopy inräknad, hamnar på 157–221 MB/s. Flaskhalsen är diskens skrivhastighet när källa och destination delar samma NVMe, och fsync är bara väntan på att disken ska ta emot datan. Den fulla verifieringen når 79–82 % av bästa robocopy och 87–88 % av `robocopy /J` i samma varv. Pipelinen behålls som kandidat för fallet med **separata enheter** (kortläsning och skrivning till SSD kan då överlappa). Det är där den måste mätas innan den väljs eller avfärdas. Den här datorns NVMe skriver bara cirka 200 MB/s utan avbrott (troligen Defender eller BitLocker), vilket gör den olämplig som referensmaskin för R4.
   - **Säkerhet, verifierat:** 247 av 247 filer, 0 fel. En andra körning mot samma destination vägrar med *os error 183* utan att skriva över något och lämnar inga `.part`-filer. **Viktigt fynd:** `std::fs::rename` skriver över målfilen på Windows (`MOVEFILE_REPLACE_EXISTING`). Slutnamnet sätts därför med hårdlänk följd av radering, eftersom hårdlänken misslyckas om namnet finns. På FAT32/exFAT-destinationer, som saknar hårdlänkar, behövs en annan lösning (till exempel `MoveFileExW` utan ersättningsflagga).
 
-### Status steg 1 – katalog och importmotor (2026-11-22, `C:\dev\fotourval\core`)
+### Status steg 1 – katalog och importmotor (2026-11-22, `core/`)
 - Kommandot `fu` med `import`, `status`, `list`, `cameras`, `offset` och `verify`. Katalogen är SQLite (WAL, `synchronous=FULL`) och varje fil har ett tillstånd i en tillståndsmaskin. Det finns en tråd per källa. Kopieringen följer R4: xxh3-128, fsync, tillbakaläsning förbi cachen och hårdlänk. Fotograferingstiden läses med EXIF i Rust (R3).
 - **Acceptanskriterier 1–6 är testade automatiskt** (`tests/import.rs`, 9 tester, gröna 4 gånger i följd): två kort parallellt, krasch vid fem olika steg och två tidpunkter (10 fall), aldrig överskrivning, idempotent omimport, ordning oberoende av importordning, utdraget kort, full disk och klockkorrigering utan att filerna ändras. Utdraget kort och full disk är **simulerade** med felinjektion.
 - Riktiga data: 245 RAW och 2 HEIC (6,6 GB) importerades på 47,6 s från en källa, och `verify` hittade 0 avvikelser.
@@ -442,7 +442,7 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
 - **Mätt på 247 riktiga bilder** (Ryzen 5 PRO 6650U, 11 trådar): T och S för alla tog **6,7 s med kall cache (37 bilder/s)** och 0,1 s med varm cache. Cachen blev 73 MB. En enskild P0-förfrågan med tom cache: S för Canon 6D CR2 tar **166 ms** (inom målet ≤ 250 ms för kall cache), RAF 30 ms och iPhone-DNG 245 ms. F tar 5–7 ms när ingen rotation behövs, men 216 ms för en stående iPhone-DNG som måste roteras och kodas om. Stående RAW-bilder visas rättvända.
 - **Luckor:** HEIC/TIFF/PNG/WebP har ingen förhandsvisning (2 HEIC i testmappen gav fel som väntat). L2 (RAW-avkodning med cropbox och uppackning i förväg) är inte flyttad från spiken. Speglade orienteringar behandlas som 1. Bara byggt för Windows.
 
-### Status steg 3 – granskningsgränssnitt (2026-11-22, `C:\dev\fotourval\app`)
+### Status steg 3 – granskningsgränssnitt (2026-11-22, `app/`)
 - Tauri-appen ovanpå core har:
   - virtualiserat rutnät (T, P2)
   - storbild (S: P0 för aktuell bild, P1 för tre bilder framåt och en bakåt; köade P0/P1 avbryts vid bildbyte)
@@ -457,7 +457,7 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
 - Kontrollerat visuellt med skärmbilder av appens fönster (`bench/shot.ps1`, PrintWindow): rutnätet, storbilden med stående bilder rättvända, 100 % med märket *Kamerans inbäddade JPEG 1024×1536*, och märkning som finns kvar efter omstart.
 - **Luckor:** ingen L2 (för Fuji och äldre Canon är 100 % för litet för skärpebedömning, vilket märket säger), zoomen följer inte fokuspunkten, ingen XMP (steg 4), RAW+JPEG visas som två bilder, bildbyte under import är inte mätt i appen, och bara Windows är testat.
 
-**Projektets placering:** källkoden ligger i `C:\dev\fotourval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
+**Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 
 ---
 

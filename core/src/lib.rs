@@ -1,4 +1,4 @@
-//! Fotourvals kärna: katalog och importmotor (steg 1 i docs/SPEC.md i spike-viewer).
+//! Fotourvals kärna: katalog och importmotor (se docs/SPEC.md i repots rot).
 pub mod cache;
 pub mod copy;
 pub mod db;

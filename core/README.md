@@ -1,6 +1,6 @@
 # fotourval-core
 
-Katalog och importmotor för Fotourval. Det här är steg 1 i byggordningen i `spike-viewer/docs/SPEC.md`, och det finns inget gränssnitt än.
+Katalog och importmotor för Fotourval. Det här är steg 1 i byggordningen i [docs/SPEC.md](../docs/SPEC.md), och det finns inget gränssnitt än.
 
 ## Kommandon
 ```powershell
