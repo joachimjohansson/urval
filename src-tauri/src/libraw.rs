@@ -24,6 +24,119 @@ extern "C" {
     fn libraw_get_raw_height(d: *mut c_void) -> c_int;
     fn libraw_get_iparams(d: *mut c_void) -> *const c_char;
     fn libraw_strerror(e: c_int) -> *const c_char;
+    fn libraw_unpack(d: *mut c_void) -> c_int;
+    fn libraw_dcraw_process(d: *mut c_void) -> c_int;
+    fn libraw_dcraw_make_mem_image(d: *mut c_void, errc: *mut c_int) -> *mut Processed;
+    fn libraw_set_demosaic(d: *mut c_void, value: c_int);
+    fn fu_set_cropbox(d: *mut c_void, x: c_uint, y: c_uint, w: c_uint, h: c_uint);
+}
+
+/// Tider för en full RAW-avkodning till 8-bitars RGB (L2).
+#[allow(dead_code)] // används bara av decode_bench
+pub struct Decoded {
+    pub camera: String,
+    pub width: u32,
+    pub height: u32,
+    pub open_unpack_ms: f64,
+    pub process_ms: f64,
+    pub to_rgb_ms: f64,
+}
+
+/// demosaic: 0 = linjär, 1 = VNG, 2 = PPG, 3 = AHD (LibRaws standard), 11 = DHT, 12 = AAHD.
+#[allow(dead_code)]
+pub fn decode(buf: &[u8], demosaic: i32) -> Result<Decoded, String> {
+    decode_crop(buf, demosaic, None)
+}
+
+/// Packar upp en gång och avkodar sedan två olika områden ur samma handtag.
+/// Svarar på om uppackningen kan göras i förväg och bara områdesavkodningen vid zoom.
+/// Returnerar (öppna + packa upp, första området, andra området) i ms.
+#[allow(dead_code)]
+pub fn crop_after_unpack(buf: &[u8], (w, hh): (u32, u32)) -> Result<(f64, f64, f64), String> {
+    use std::time::Instant;
+    unsafe {
+        let h = Handle(libraw_init(0));
+        let t0 = Instant::now();
+        let r = libraw_open_buffer(h.0, buf.as_ptr().cast(), buf.len());
+        if r != 0 {
+            return Err(err(r));
+        }
+        let r = libraw_unpack(h.0);
+        if r != 0 {
+            return Err(err(r));
+        }
+        let unpack = t0.elapsed().as_secs_f64() * 1e3;
+        let (rw, rh) = (libraw_get_raw_width(h.0) as u32, libraw_get_raw_height(h.0) as u32);
+        let (w, hh) = (w.min(rw), hh.min(rh));
+        let mut times = [0.0; 2];
+        for (k, (x, y)) in [((rw - w) / 2, (rh - hh) / 2), (0, 0)].into_iter().enumerate() {
+            let t = Instant::now();
+            fu_set_cropbox(h.0, x, y, w, hh);
+            let r = libraw_dcraw_process(h.0);
+            if r != 0 {
+                return Err(err(r));
+            }
+            let mut e = 0;
+            let p = libraw_dcraw_make_mem_image(h.0, &mut e);
+            if p.is_null() {
+                return Err(err(e));
+            }
+            libraw_dcraw_clear_mem(p);
+            times[k] = t.elapsed().as_secs_f64() * 1e3;
+        }
+        Ok((unpack, times[0], times[1]))
+    }
+}
+
+/// Som `decode`, men med `crop = Some((bredd, höjd))` avkodas bara ett centrerat område.
+#[allow(dead_code)]
+pub fn decode_crop(buf: &[u8], demosaic: i32, crop: Option<(u32, u32)>) -> Result<Decoded, String> {
+    use std::time::Instant;
+    let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1e3;
+    unsafe {
+        let d = libraw_init(0);
+        if d.is_null() {
+            return Err("libraw_init misslyckades".into());
+        }
+        let h = Handle(d);
+        libraw_set_demosaic(h.0, demosaic);
+        let t0 = Instant::now();
+        let r = libraw_open_buffer(h.0, buf.as_ptr().cast(), buf.len());
+        if r != 0 {
+            return Err(err(r));
+        }
+        let r = libraw_unpack(h.0);
+        if r != 0 {
+            return Err(err(r));
+        }
+        if let Some((w, hh)) = crop {
+            let (rw, rh) = (libraw_get_raw_width(h.0) as u32, libraw_get_raw_height(h.0) as u32);
+            let (w, hh) = (w.min(rw), hh.min(rh));
+            fu_set_cropbox(h.0, (rw - w) / 2, (rh - hh) / 2, w, hh);
+        }
+        let t1 = Instant::now();
+        let r = libraw_dcraw_process(h.0);
+        if r != 0 {
+            return Err(err(r));
+        }
+        let t2 = Instant::now();
+        let mut e = 0;
+        let p = libraw_dcraw_make_mem_image(h.0, &mut e);
+        if p.is_null() {
+            return Err(err(e));
+        }
+        let t3 = Instant::now();
+        let out = Decoded {
+            camera: camera(libraw_get_iparams(h.0)),
+            width: (*p).width as u32,
+            height: (*p).height as u32,
+            open_unpack_ms: ms(t0, t1),
+            process_ms: ms(t1, t2),
+            to_rgb_ms: ms(t2, t3),
+        };
+        libraw_dcraw_clear_mem(p);
+        Ok(out)
+    }
 }
 
 pub struct Embedded {
