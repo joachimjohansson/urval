@@ -17,8 +17,9 @@ CREATE TABLE IF NOT EXISTS source (
 );
 CREATE TABLE IF NOT EXISTS camera (
     id              INTEGER PRIMARY KEY,
-    make            TEXT NOT NULL,
-    model           TEXT NOT NULL,
+    -- NOCASE: samma kamera heter 'FUJIFILM' i EXIF och 'Fujifilm' i LibRaw.
+    make            TEXT NOT NULL COLLATE NOCASE,
+    model           TEXT NOT NULL COLLATE NOCASE,
     serial          TEXT NOT NULL,     -- '' när kameran inte anger serienummer
     clock_offset_ms INTEGER NOT NULL DEFAULT 0,
     UNIQUE (make, model, serial)

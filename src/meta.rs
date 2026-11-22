@@ -18,7 +18,92 @@ pub struct Meta {
 // RAF och CR3 stöds inte av kamadak-exif och får mtime som uppskattad tid tills en egen läsare finns (se SPEC, R3).
 const HEAD: u64 = 512 * 1024;
 
+const RAW_EXT: &[&str] = &["cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl"];
+
+/// EXIF först (har delsekunder och samma märkessträngar oavsett format); för RAW-filer fyller LibRaw i
+/// det som saknas: tid för RAF/CR3 och serienummer som bara finns i tillverkarens MakerNotes (Canon, Fuji).
 pub fn read(path: &Path, mtime_ns: i64) -> Meta {
+    let mut m = read_exif(path, mtime_ns);
+    let is_raw = path.extension().and_then(|e| e.to_str()).is_some_and(|e| RAW_EXT.contains(&e.to_ascii_lowercase().as_str()));
+    if is_raw && (m.estimated || m.serial.is_empty() || m.make.is_empty()) {
+        if let Some(r) = raw::read(path) {
+            if m.estimated {
+                if let Some((y, mo, d, h, mi, s)) = r.time {
+                    m.capture_ns = civil_ns(y, mo, d, h, mi, s);
+                    m.estimated = false;
+                }
+            }
+            if m.make.is_empty() {
+                (m.make, m.model) = (r.make, r.model);
+            }
+            if m.serial.is_empty() {
+                m.serial = if r.body_serial.is_empty() { r.internal_serial } else { r.body_serial };
+            }
+        }
+    }
+    m
+}
+
+mod raw {
+    use std::path::Path;
+
+    #[repr(C)]
+    struct FuRawMeta {
+        has_time: i32,
+        year: i32,
+        mon: i32,
+        day: i32,
+        hour: i32,
+        min: i32,
+        sec: i32,
+        make: [u8; 64],
+        model: [u8; 64],
+        body_serial: [u8; 64],
+        internal_serial: [u8; 64],
+    }
+
+    extern "C" {
+        fn fu_raw_meta_read(path: *const u16, out: *mut FuRawMeta) -> i32;
+    }
+
+    pub struct Raw {
+        pub time: Option<(i64, i64, i64, i64, i64, i64)>,
+        pub make: String,
+        pub model: String,
+        pub body_serial: String,
+        pub internal_serial: String,
+    }
+
+    fn s(b: &[u8; 64]) -> String {
+        let n = b.iter().position(|&c| c == 0).unwrap_or(64);
+        String::from_utf8_lossy(&b[..n]).trim().to_string()
+    }
+
+    #[cfg(windows)]
+    pub fn read(path: &Path) -> Option<Raw> {
+        use std::os::windows::ffi::OsStrExt;
+        let w: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut m = std::mem::MaybeUninit::<FuRawMeta>::uninit();
+        if unsafe { fu_raw_meta_read(w.as_ptr(), m.as_mut_ptr()) } != 0 {
+            return None;
+        }
+        let m = unsafe { m.assume_init() };
+        Some(Raw {
+            time: (m.has_time != 0).then(|| (m.year as i64, m.mon as i64, m.day as i64, m.hour as i64, m.min as i64, m.sec as i64)),
+            make: s(&m.make),
+            model: s(&m.model),
+            body_serial: s(&m.body_serial),
+            internal_serial: s(&m.internal_serial),
+        })
+    }
+
+    #[cfg(not(windows))]
+    pub fn read(_: &Path) -> Option<Raw> {
+        None // shortcut: libraw_open_file med UTF-8-sökväg när kärnan byggs på macOS/Linux
+    }
+}
+
+fn read_exif(path: &Path, mtime_ns: i64) -> Meta {
     let head = File::open(path).and_then(|f| {
         let mut b = Vec::new();
         f.take(HEAD).read_to_end(&mut b)?;

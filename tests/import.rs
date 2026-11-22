@@ -313,6 +313,18 @@ fn clock_offset_reorders_timeline_without_touching_files() {
 }
 
 #[test]
+fn same_body_with_different_make_case_is_one_camera() {
+    let t = Tmp::new("case");
+    let (a, b, job) = (t.join("kortA"), t.join("kortB"), t.join("jobb"));
+    card(&a, &Cam { make: "FUJIFILM", model: "X100S", serial: "F9", prefix: "DSCF" }, 2, 0);
+    card(&b, &Cam { make: "Fujifilm", model: "X100S", serial: "F9", prefix: "DSCG" }, 2, 1);
+    assert!(import(&job, &[&a, &b], &[]).status.success());
+    let cams = String::from_utf8_lossy(&fu(&[&job], "cameras", &[]).stdout).to_string();
+    assert_eq!(cams.lines().count(), 1, "{cams}");
+    assert!(cams.contains("4 filer"), "{cams}");
+}
+
+#[test]
 fn file_without_exif_time_is_marked_estimated() {
     let t = Tmp::new("noexif");
     let (a, job) = (t.join("kortA"), t.join("jobb"));

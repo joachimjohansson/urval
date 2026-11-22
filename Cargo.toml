@@ -15,3 +15,6 @@ path = "src/main.rs"
 rusqlite = { version = "0.32", features = ["bundled"] }
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 kamadak-exif = "0.6"
+
+[build-dependencies]
+cc = "1"

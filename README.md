@@ -23,8 +23,11 @@ Katalogen är en SQLite-fil i `<jobb>\.fotourval\catalog.db`. `import` avslutas 
 
 Felinjektion för testerna: `FU_CRASH=<n>:<copied|synced|verified|linked|committed>`, `FU_FAIL_SOURCE=<del av sökväg>:<n>`, `FU_DISK_FULL_AFTER=<n>`.
 
+## Metadata
+EXIF läses först med `kamadak-exif`, som ger delsekunder och samma märkessträngar oavsett format. För RAW-filer fyller LibRaw (`src/rawmeta.c`) i det som saknas: tid för RAF och CR3, och serienummer från tillverkarens MakerNotes (Canon CR2, Fuji). Kamerans identitet är okänslig för versaler, eftersom `FUJIFILM` i EXIF och `Fujifilm` i LibRaw är samma kamera. Bygget kräver LibRaw från vcpkg, se `build.rs`.
+
 ## Kända luckor
-- RAF och CR3 läses inte av `kamadak-exif` och får mtime som uppskattad tid.
-- Serienummer läses bara ur `BodySerialNumber`. Canons och Fujis MakerNotes läses inte, så ett kamerahus kan bli två.
+- LibRaw ger bara hela sekunder. Bilder i serie från RAF/CR3 med samma sekund sorteras på filnamn.
+- JPEG från kameror som bara har serienumret i MakerNotes (Fuji) saknar serienummer. RAW+JPEG från samma kamerahus kan då bli två kameror tills paren grupperas (asset-steget).
 - Läsning förbi cachen och ledigt utrymme är bara implementerat för Windows. Slutnamnet sätts med hårdlänk, vilket saknas på FAT32/exFAT.
 - Utdragna kort och full disk är simulerade. Ett test med riktiga kort och VHDX-avbilder återstår.
