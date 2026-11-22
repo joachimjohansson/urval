@@ -170,7 +170,7 @@ async function runBench() {
 
 async function save() {
   const report = {
-    when: new Date().toISOString(), folder, files: files.length, mode,
+    when: new Date().toISOString(), folder, files: files.length, mode, import_load: await invoke('import_stats'),
     ua: navigator.userAgent, screen: [screen.width, screen.height, devicePixelRatio],
     frame_period_ms: await framePeriod(), focused: document.hasFocus(), visibility: document.visibilityState,
     settings: { AHEAD, BEHIND, BENCH_STEPS, BENCH_PAUSE_MS },

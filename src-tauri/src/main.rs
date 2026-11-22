@@ -129,12 +129,80 @@ fn startup_args() -> Vec<String> {
     std::env::args().skip(1).collect()
 }
 
+#[derive(Default, Serialize)]
+struct ImportStats {
+    files: u64,
+    bytes: u64,
+    errors: u64,
+    secs: f64,
+    mb_per_s: f64,
+}
+
+static IMPORT: Mutex<Option<(Instant, u64, u64, u64)>> = Mutex::new(None);
+
+/// Importlast för R1: `kort` trådar läser var sin halva av mappen, skriver, synkar, läser tillbaka,
+/// jämför kontrollsumma och raderar kopian. Upprepas tills appen stängs.
+// shortcut: tillbakaläsningen går via OS-cachen (ingen FILE_FLAG_NO_BUFFERING), så den riktiga importen läser mer från disk.
+fn start_import_load(dir: PathBuf, cards: usize) {
+    use std::hash::{DefaultHasher, Hasher};
+    use std::io::Write;
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_file()).collect();
+    files.sort();
+    let dest = std::env::temp_dir().join(format!("fotourval-importlast-{}", std::process::id()));
+    std::fs::create_dir_all(&dest).ok();
+    *IMPORT.lock().unwrap() = Some((Instant::now(), 0, 0, 0));
+    let hash = |b: &[u8]| {
+        let mut h = DefaultHasher::new();
+        h.write(b);
+        h.finish()
+    };
+    for k in 0..cards {
+        let mine: Vec<PathBuf> = files.iter().skip(k).step_by(cards).cloned().collect();
+        let dest = dest.clone();
+        std::thread::spawn(move || loop {
+            for src in &mine {
+                let res = (|| -> std::io::Result<usize> {
+                    let buf = std::fs::read(src)?;
+                    let want = hash(&buf);
+                    let out = dest.join(format!("{k}-{}", src.file_name().unwrap().to_string_lossy()));
+                    let mut f = std::fs::File::options().write(true).create_new(true).open(&out)?;
+                    f.write_all(&buf)?;
+                    f.sync_all()?;
+                    drop(f);
+                    let ok = hash(&std::fs::read(&out)?) == want;
+                    std::fs::remove_file(&out)?;
+                    if ok { Ok(buf.len()) } else { Err(std::io::Error::other("kontrollsumman stämmer inte")) }
+                })();
+                let mut g = IMPORT.lock().unwrap();
+                let s = g.as_mut().unwrap();
+                match res {
+                    Ok(n) => { s.1 += 1; s.2 += n as u64; }
+                    Err(_) => s.3 += 1,
+                }
+            }
+        });
+    }
+}
+
+#[tauri::command]
+fn import_stats() -> Option<ImportStats> {
+    let (t0, files, bytes, errors) = (*IMPORT.lock().unwrap())?;
+    let secs = t0.elapsed().as_secs_f64();
+    Some(ImportStats { files, bytes, errors, secs, mb_per_s: bytes as f64 / 1e6 / secs })
+}
+
 #[tauri::command]
 fn quit(app: tauri::AppHandle) {
     app.exit(0)
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--import-load") {
+        if let Some(d) = args.iter().find(|a| !a.starts_with("--")) {
+            start_import_load(PathBuf::from(d), 2);
+        }
+    }
     tauri::Builder::default()
         .manage(Spike::default())
         .register_asynchronous_uri_scheme_protocol("fotourval", |ctx, req, responder| {
@@ -154,7 +222,7 @@ fn main() {
                 responder.respond(resp.unwrap());
             });
         })
-        .invoke_handler(tauri::generate_handler![open_folder, stat, scan_all, save_report, startup_args, quit])
+        .invoke_handler(tauri::generate_handler![open_folder, stat, scan_all, save_report, startup_args, import_stats, quit])
         .run(tauri::generate_context!())
         .expect("kunde inte starta appen");
 }
