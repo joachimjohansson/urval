@@ -170,7 +170,7 @@ pub fn set_marks(c: &mut Connection, ids: &[i64], rating: Option<i64>, color: Op
 pub fn items(c: &Connection, job: &Path) -> rusqlite::Result<Vec<crate::preview::Item>> {
     let device = crate::volume::identity(job).0;
     let mut s = c.prepare(
-        "SELECT f.id, f.dest_rel, f.hash, f.capture_ns + c.clock_offset_ms * 1000000 AS t
+        "SELECT f.id, f.dest_rel, COALESCE(f.hash, printf('q%d-%d-%d', f.id, f.size, f.mtime_ns)), f.capture_ns + c.clock_offset_ms * 1000000 AS t
          FROM file f JOIN camera c ON c.id = f.camera_id
          WHERE f.state = 'committed' ORDER BY t, c.serial, f.name, f.id",
     )?;
@@ -197,7 +197,7 @@ pub fn set_offset(c: &Connection, camera: i64, ms: i64) -> rusqlite::Result<usiz
 /// Läser om varje importerad fil förbi OS-cachen och jämför med katalogens kontrollsumma.
 /// Returnerar (kontrollerade, avvikelser med beskrivning).
 pub fn verify(c: &Connection, job: &Path) -> rusqlite::Result<(usize, Vec<String>)> {
-    let mut s = c.prepare("SELECT dest_rel, hash FROM file WHERE state = 'committed' ORDER BY id")?;
+    let mut s = c.prepare("SELECT dest_rel, hash FROM file WHERE state = 'committed' AND hash IS NOT NULL ORDER BY id")?;
     let rows: Vec<(String, String)> = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     let mut buf = Buf::new();
     let bad = rows

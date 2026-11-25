@@ -8,7 +8,7 @@ cd src-tauri; cargo build --release
 .\target\release\fotourval.exe "D:\Jobb\2026-06-14"            # öppnar jobbet i rutnätet
 .\target\release\fotourval.exe "D:\Jobb\2026-06-14" --loupe    # direkt i storbild
 ```
-Jobbet måste vara importerat först med `fu import` (se `core`). Det kräver samma vcpkg-LibRaw som kärnan.
+Vilken mapp som helst går att öppna. En vanlig mapp öppnas där den ligger, utan att något kopieras: bilderna registreras i en katalog i `.fotourval` i mappen, och nya, ändrade och borttagna filer följs med varje gång mappen öppnas. Ett jobb som importerats med `fu import` (se `core`) öppnas som vanligt. Bygget kräver samma vcpkg-LibRaw som kärnan.
 
 ## Installationsprogram (Windows)
 ```powershell
@@ -20,11 +20,11 @@ Skriptet kopierar ExifTool från den lokala installationen (eller `FU_EXIFTOOL`)
 | Tangent | Gör |
 |---|---|
 | ← → (↑ ↓ i rutnätet) | bläddra; med Shift utökas markeringen |
-| Enter / Esc / G | storbild / tillbaka / rutnät |
-| Z | 100 % (kamerans inbäddade bild i full storlek, märket visar källa och upplösning) |
+| Enter / Esc / G | storbild / tillbaka / rutnät (även **◀ Rutnät** eller dubbelklick i storbilden); i storbilden går ← → runt |
+| Z | 100 %: kamerans inbäddade bild i full storlek, eller RAW-avkodad när den inbäddade är under 3000 px (Fuji, äldre Canon, cirka 2 s). Märket visar källa och upplösning |
 | 1–5, 0 | betyg, nollställ |
 | 6–9 | röd, gul, grön, blå (samma färg igen tar bort den) |
-| P / X / U | välj / avvisa / ta bort flagga |
+| P / X / U | välj / avvisa / ta bort flagga (även knapparna **Välj** och **Avvisa**, som växlar) |
 | Ctrl+A, Ctrl-klick, Shift-klick | flerval i rutnätet; märkning gäller alla markerade |
 | I | metadatapanelen: bildtext, nyckelord, kreatör, upphovsrätt och de fällbara nyhetsfälten (gäller alla markerade; ett värde med `{ }` är en mall per bild), konflikter och all EXIF/IPTC/XMP med filter |
 | Ctrl+F | sök i namn, kamera, bildtext, nyckelord och kreatör |
@@ -32,7 +32,7 @@ Skriptet kopierar ExifTool från den lokala installationen (eller `FU_EXIFTOOL`)
 | Ctrl+E | exportera markerade eller alla som visas: JPEG i vald storlek eller originalfiler, med förlopp. *Mottagare* väljer en profil (t.ex. Getty) som sätter format och storlek och kontrollerar varje bild före leverans |
 | F9 | spara mätrapport (Event Timing) i `reports/` |
 
-Filtret tillämpas när det ändras, inte när en bild märks, så en bild man just avvisat försvinner inte under markören.
+Rullistorna efter *Visa:* är filter och ändrar inga bilder. Filtret tillämpas när det ändras, inte när en bild märks, så en bild man just avvisat försvinner inte under markören. Visar filtret inga bilder står det så, med knappen *Visa alla bilder*.
 
 ## Video
 Video spelas i storbilden via Tauris asset-protokoll, som stöder `Range` och därmed spolning. Bara jobbmappen och proxymappen är tillåtna. Om WebView inte kan spela klippet skapas en H.264-proxy automatiskt, och märket säger det: *Uppspelningskopia (H.264) · originalet är mpeg2video*. Mellanslag startar och pausar. Rutnätet visar ▶ och längden.
@@ -79,7 +79,7 @@ Bilderna hämtas via protokollet `fu://` (på Windows `http://fu.localhost`) som
 - `bench/shot.ps1 -Job <jobb> -Out <mapp>` tar skärmbilder av bara appens fönster efter en följd av tangenter.
 
 ## Kända luckor
-- RAW-avkodning (L2) saknas. 100 % visar kamerans inbäddade bild, vilket för Fuji och äldre Canon är för litet för att bedöma skärpan. Märket säger det.
+- RAW-avkodningen (L2) avkodar hela bilden vid zoom, så 100 % tar cirka 2 s för Fuji och äldre Canon. Kamerans bildstil (t.ex. svartvit filmsimulering) följer inte med i den avkodade bilden.
 - Zoomen centrerar och följer inte fokuspunkten. Panorering sker med rullningslisterna.
 - RAW+JPEG visas som två bilder tills paren grupperas.
 - Dialogen för kameror och klockkorrigering är inte kontrollerad visuellt; klockkorrigeringen i sig är testad i core.

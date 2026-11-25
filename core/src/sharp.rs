@@ -10,7 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 
 /// Höjs när analysen ändras, så att gamla resultat räknas om.
-pub const VERSION: i64 = 1;
+pub const VERSION: i64 = 2; // 2: RAW-avkodad bild (L2) när den inbäddade är för liten
 /// Rutor längs bildens långsida.
 const TILES: usize = 16;
 /// Minsta gradientenergi (på 0–255) för att en ruta ska räknas: annars är den för slät för att bedömas.

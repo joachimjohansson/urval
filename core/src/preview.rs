@@ -35,7 +35,7 @@ impl Level {
         match self {
             Level::Thumb => "t",
             Level::Screen => "s",
-            Level::Full => "f",
+            Level::Full => "f2", // 2: RAW-avkodad när den inbäddade bilden är för liten, så äldre cache gäller inte
         }
     }
 }
@@ -145,9 +145,27 @@ pub(crate) fn raw_thumb(path: &Path) -> Result<(Vec<u8>, u8), String> {
     Err(format!("{}: RAW-förhandsvisning är bara byggd för Windows än", path.display()))
 }
 
+/// Kommentar (JPEG COM) i början av en RAW-avkodad bild, så att gränssnittet kan säga varifrån 100 % kommer.
+pub const RAW_MARK: &[u8] = b"Urval L2 RAW";
+
+fn mark_raw(j: &[u8]) -> Vec<u8> {
+    let mut o = vec![0xFF, 0xD8, 0xFF, 0xFE];
+    o.extend(((RAW_MARK.len() + 2) as u16).to_be_bytes());
+    o.extend(RAW_MARK);
+    o.extend(&j[2..]);
+    o
+}
+
 /// Skapar en förhandsvisning utan cache och schemaläggare.
 pub fn render(path: &Path, level: Level, screen_edge: u32, io: &Io) -> Result<Vec<u8>, String> {
     let (jpeg, orientation) = source_jpeg(path, io)?;
+    let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+    if level == Level::Full && RAW_EXT.contains(&ext.as_str()) && crate::export::jpeg_long_edge(&jpeg) < crate::export::FULL_EMBEDDED_MIN {
+        // L2: den inbäddade bilden är för liten för 100 % och skärpebedömning (Fuji, äldre Canon), så RAW-filen avkodas.
+        // shortcut: LibRaw läser filen själv utanför enhetens lås och hela bilden avkodas (sekunder); cropbox och
+        // uppackning i förväg (SPEC R2) behövs om 100 % ska gå under 0,5 s.
+        return crate::export::decode_raw_jpeg(path, 0, 92, true).map(|j| mark_raw(&j));
+    }
     match level {
         Level::Full if orientation == 1 => Ok(jpeg),
         Level::Full => scale_jpeg(&jpeg, 0, orientation).map(|r| r.0),
@@ -252,5 +270,18 @@ impl Previews {
         for n in neighbors {
             self.request(n, Level::Screen, P_NEIGHBOR, Box::new(|_| {}));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn raw_mark_is_a_valid_jpeg_comment_and_still_decodes() {
+        let rgb: Vec<u8> = (0..64 * 48 * 3).map(|i| (i % 251) as u8).collect();
+        let j = super::encode_rgb(&rgb, 64, 48, 90).unwrap();
+        let m = super::mark_raw(&j);
+        assert!(m.windows(super::RAW_MARK.len()).take(16).any(|w| w == super::RAW_MARK), "märket ska ligga i början");
+        let (_, w, h) = super::decode_rgb(&m).unwrap();
+        assert_eq!((w, h), (64, 48));
     }
 }

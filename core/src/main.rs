@@ -55,7 +55,7 @@ fn video_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
     use fotourval_core::video;
     let c = db::open(job).map_err(|e| e.to_string())?;
     let name = args.get(2).ok_or(USAGE)?;
-    let hash: String = c.query_row("SELECT hash FROM file WHERE dest_rel = ?1 AND state = 'committed'", [name], |r| r.get(0)).map_err(|_| format!("{name} finns inte bland importerade filer"))?;
+    let hash: String = c.query_row("SELECT COALESCE(hash, printf('q%d-%d-%d', id, size, mtime_ns)) FROM file WHERE dest_rel = ?1 AND state = 'committed'", [name], |r| r.get(0)).map_err(|_| format!("{name} finns inte bland importerade filer"))?;
     let path = job.join(name);
     let i = video::probe(&path)?;
     println!("{} ms, {} {}×{}, container {}, rotation {}°", i.duration_ms, i.codec, i.width, i.height, i.container, i.rotation);

@@ -9,6 +9,10 @@
   <header id="bar">
     <input id="dir" placeholder="Jobbmapp, t.ex. D:\Jobb\2026-06-14 Andersson" spellcheck="false" aria-label="Jobbmapp">
     <button id="open">Öppna</button>
+    <button id="to-grid" hidden title="Tillbaka till rutnätet (Esc eller G)">◀ Rutnät</button>
+    <button id="mark-pick" aria-pressed="false" title="Välj bilden (P); tryck igen för att ta bort">Välj</button>
+    <button id="mark-reject" aria-pressed="false" title="Avvisa bilden (X); tryck igen för att ta bort">Avvisa</button>
+    <span class="muted" title="Filtren nedan visar bara bilder som matchar; de ändrar inga bilder">Visa:</span>
     <label>Betyg <select id="f-rating">
       <option value="0">Alla</option><option value="1">★ och mer</option><option value="2">★★ och mer</option>
       <option value="3">★★★ och mer</option><option value="4">★★★★ och mer</option><option value="5">★★★★★</option>
@@ -34,6 +38,7 @@
   <div id="body">
     <main>
       <div id="grid" tabindex="-1"><div id="spacer"></div></div>
+      <div id="empty" hidden><p>Inga bilder matchar filtret.</p><button id="empty-reset">Visa alla bilder</button></div>
       <div id="loupe" hidden>
         <div id="stage"></div>
         <div id="sharp-region" hidden></div>

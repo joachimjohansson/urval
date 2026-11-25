@@ -21,7 +21,7 @@ use std::sync::Mutex;
 
 const RAW_EXT: &[&str] = &["cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl"];
 /// Vid export i full storlek räcker kamerans inbäddade bild om långsidan är minst så här stor.
-const FULL_EMBEDDED_MIN: u32 = 3000;
+pub(crate) const FULL_EMBEDDED_MIN: u32 = 3000;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
@@ -216,24 +216,25 @@ pub fn plan_for(c: &Connection, job: &Path, dest: &Path, sel: &Selection, mode: 
 
 extern "C" {
     #[cfg(windows)]
-    fn fu_raw_decode_rgb(path: *const u16, half: i32, rgb: *mut *mut u8, w: *mut i32, h: *mut i32) -> i32;
+    fn fu_raw_decode_rgb(path: *const u16, flags: i32, rgb: *mut *mut u8, w: *mut i32, h: *mut i32) -> i32;
     fn fu_free(p: *mut std::os::raw::c_void);
     fn fu_rgb_to_jpeg(rgb: *mut u8, w: i32, h: i32, max_edge: i32, quality: i32, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong, ow: *mut i32, oh: *mut i32) -> i32;
 }
 
 #[cfg(windows)]
-fn decode_raw_jpeg(path: &Path, max_edge: u32, quality: i32) -> Result<Vec<u8>, String> {
+/// `fast`: X-Trans med ett pass, för förhandsvisning; exporten använder full kvalitet.
+pub(crate) fn decode_raw_jpeg(path: &Path, max_edge: u32, quality: i32, fast: bool) -> Result<Vec<u8>, String> {
     use std::os::windows::ffi::OsStrExt;
     let w: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let (mut rgb, mut iw, mut ih) = (std::ptr::null_mut(), 0, 0);
     // Halv storlek räcker oftast vid nedskalad export och är flera gånger snabbare; blir den för liten
     // avkodas filen igen i full storlek.
-    if max_edge > 0 && unsafe { fu_raw_decode_rgb(w.as_ptr(), 1, &mut rgb, &mut iw, &mut ih) } == 0 && (iw.max(ih) as u32) < max_edge {
+    if max_edge > 0 && unsafe { fu_raw_decode_rgb(w.as_ptr(), 1 | if fast { 2 } else { 0 }, &mut rgb, &mut iw, &mut ih) } == 0 && (iw.max(ih) as u32) < max_edge {
         unsafe { fu_free(rgb.cast()) };
         rgb = std::ptr::null_mut();
     }
     if rgb.is_null() {
-        match unsafe { fu_raw_decode_rgb(w.as_ptr(), 0, &mut rgb, &mut iw, &mut ih) } {
+        match unsafe { fu_raw_decode_rgb(w.as_ptr(), if fast { 2 } else { 0 }, &mut rgb, &mut iw, &mut ih) } {
             0 => {}
             e => return Err(format!("{}: RAW-avkodningen misslyckades ({e})", path.display())),
         }
@@ -247,11 +248,11 @@ fn decode_raw_jpeg(path: &Path, max_edge: u32, quality: i32) -> Result<Vec<u8>, 
 }
 
 #[cfg(not(windows))]
-fn decode_raw_jpeg(path: &Path, _: u32, _: i32) -> Result<Vec<u8>, String> {
+pub(crate) fn decode_raw_jpeg(path: &Path, _: u32, _: i32, _: bool) -> Result<Vec<u8>, String> {
     Err(format!("{}: RAW-avkodning är bara byggd för Windows än", path.display()))
 }
 
-fn jpeg_long_edge(j: &[u8]) -> u32 {
+pub(crate) fn jpeg_long_edge(j: &[u8]) -> u32 {
     let mut i = 2;
     while i + 9 < j.len() {
         if j[i] != 0xFF {
@@ -276,7 +277,7 @@ fn render(path: &Path, raw: bool, max_edge: u32, quality: i32) -> Result<(Vec<u8
                 return preview::scale_jpeg_q(&emb, max_edge, o, quality).map(|r| (r.0, false, None));
             }
         }
-        return decode_raw_jpeg(path, max_edge, quality).map(|b| (b, true, None));
+        return decode_raw_jpeg(path, max_edge, quality, false).map(|b| (b, true, None));
     }
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let o = jpeg_orientation(&bytes);

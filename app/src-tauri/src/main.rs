@@ -449,9 +449,11 @@ fn live_status(st: State<AppState>) -> LiveStatus {
 #[tauri::command]
 fn open_job(dir: String, st: State<AppState>, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
     let dir = PathBuf::from(dir.trim());
-    if !dir.join(db::CATALOG_DIR).join("catalog.db").exists() {
-        return Err(format!("{} är inget jobb (ingen katalog). Importera först med fu import.", dir.display()));
+    if !dir.is_dir() {
+        return Err(format!("{} är ingen mapp", dir.display()));
     }
+    // En vanlig mapp öppnas där den ligger, utan import; ett importerat jobb lämnas som det är.
+    fotourval_core::import::adopt(&dir)?;
     // Videon spelas via asset-protokollet (stöder Range, så att man kan spola); bara jobbmappen och proxyerna är tillåtna.
     let scope = app.asset_protocol_scope();
     scope.allow_directory(&dir, false).map_err(|e| e.to_string())?;

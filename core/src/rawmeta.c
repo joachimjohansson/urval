@@ -44,17 +44,19 @@ int fu_raw_meta_read(const wchar_t *path, fu_raw_meta *out) {
 int fu_jpeg_encode_rgb(const unsigned char *rgb, int w, int h, int quality, unsigned char **out, unsigned long *out_len);
 
 /* Full RAW-avkodning till 8-bitars sRGB med kamerans vitbalans, rättvänd enligt flip (LibRaws minnesbild
-   är redan roterad). För export när kamerans inbäddade bild är för liten. Frigörs med fu_free. 0 = ok. */
-int fu_raw_decode_rgb(const wchar_t *path, int half, unsigned char **rgb, int *w, int *h) {
+   är redan roterad). För export och 100 % när kamerans inbäddade bild är för liten. Frigörs med fu_free. 0 = ok.
+   flags: 1 = halv storlek, 2 = snabb (X-Trans med ett pass i stället för tre: cirka 3× snabbare). */
+int fu_raw_decode_rgb(const wchar_t *path, int flags, unsigned char **rgb, int *w, int *h) {
     *rgb = NULL;
     libraw_data_t *d = libraw_init(0);
     if (!d) return -1;
-    d->params.half_size = half; /* 2×2-block blir en pixel: ingen demosaicing, flera gånger snabbare */
+    d->params.half_size = flags & 1; /* 2×2-block blir en pixel: ingen demosaicing, flera gånger snabbare */
     d->params.use_camera_wb = 1;
     d->params.output_bps = 8;
     d->params.output_color = 1; /* sRGB */
     int r = libraw_open_wfile(d, path);
     if (r == 0) r = libraw_unpack(d);
+    if (r == 0 && (flags & 2) && d->idata.filters == 9) d->params.user_qual = 2; /* LibRaw: X-Trans + kvalitet 2 = ett pass */
     if (r == 0) r = libraw_dcraw_process(d);
     if (r == 0) {
         int e = 0;

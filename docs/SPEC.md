@@ -45,6 +45,7 @@ Dessa styr planen. Säg till om något är fel, särskilt A1–A3.
 ## 2. Omfattning per etapp
 
 ### v1 – första användbara versionen (etapp 1–6 i byggordningen)
+**Beslut 2026-11-23:** v1 är för **Windows**. macOS och Linux kommer efter v1. Det som återstår till v1 står under *Kvar till v1 (Windows)* i avsnitt 10.
 - Källor: minneskort, interna och externa diskar, lokalt synkade molnmappar (med varning för platshållarfiler). Nätverksmappar som destination och enkel källa.
 - Parallell import från flera kort till ett jobb, med status och fel per källa, verifierad kopiering, återupptagning och skydd mot överskrivning.
 - Stabil tidsordning, klockkorrigering per kamerahus, regel för lika och saknade tidsstämplar.
@@ -424,12 +425,35 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2** *S3, WebDAV, Google Drive, Dropbox och Box byggda, se status steg 11; OneDrive återstår.*
 12. Galleri- och kundplattformar och överföringstjänster efter verifiering (6.5). Skärpebedömning (9). **→ v3** *Plattformarna är kontrollerade och skärpebedömningen byggd, se status steg 12; ingen plattform är byggd än.*
 
+**Kvar till v1 (Windows), genomgånget 2026-11-23** mot omfattningen i avsnitt 2 och kriterierna i avsnitt 8:
+- **Byggsteg:**
+  - **A. Format:** förhandsvisning och JPEG-export för HEIC/HEIF, TIFF, PNG och WebP.
+  - **B. RAW-avkodning i bakgrunden (L2)** för 100 % och skärpebedömning när den inbäddade bilden är för liten. *Första delen byggd 2026-11-25; cropbox och uppackning i förväg återstår.*
+  - **C. RAW+JPEG som en bild** i rutnätet, märkning och filter.
+  - **D. Det mindre:**
+    - sortering
+    - varning för platshållarfiler i molnsynkade mappar
+    - formatmatris för bilder (kriterium 12)
+    - mätning av alla mål i 7.1 på referensdatorn (kriterium 13)
+- **Kontroller som kräver dig:**
+  - import från riktiga kortläsare
+  - XMP i Lightroom, Capture One eller Photo Mechanic (kriterium 8, A3)
+  - live-flödet med din kamera
+  - skärpebedömningen på ett gallrat jobb
+- **Beslut som är dina:**
+  - licens (A1)
+  - kameror (A2)
+  - nästa program (A3)
+  - appens namn och ikon
+  - kodsignering av installationsprogrammet
+
 **Att göra (inte schemalagt):**
+- macOS och Linux (efter v1): paket, mätningar och formatmatris per OS.
 - Publicering till Instagram, Threads och Facebook (6.6).
 - Lösa trådar från v1:
   - appens namn och ikon
   - kodsignering av installationsprogrammet
-  - mätningar på macOS och Linux och med riktiga kortläsare
+  - mätningar med riktiga kortläsare (macOS och Linux efter v1)
   - en LGPL-build av FFmpeg i installationsprogrammet
   - tiden i AVCHD/MTS-klipp
 
@@ -907,10 +931,33 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
 - **Tid:** 0,25 s per bild på 24 MP (6000×4000 JPEG, läsning och avkodning inräknade) på en kärna, alltså ungefär fyra minuter för 1 000 bilder i bakgrunden.
 - **Kontrollerat i appen** med JPEG-filer från ffmpeg (skarpa och oskarpa med σ 3, 5 och 6): bedömningen kördes i bakgrunden när jobbet öppnades och märkte de tre oskarpa (σ 3 med medelsäkerhet). Rutan och förklaringen syns i storbilden. Kontrollerat med skärmbilder.
 - **Luckor:**
-  - **Inte utvärderat mot riktiga bilder.** Tröskeln är kalibrerad på syntetiska motiv. Kamerans egen uppskärpning av den inbäddade bilden höjer värdena, och verklig objektivmjukhet kan skilja sig. Kör `fu sharpness <jobb> --on --run` på ett jobb du redan gallrat; andelen flaggade bland dina val visar om tröskeln behöver justeras.
+  - **Första utvärderingen mot riktiga bilder (2026-11-25, 247 bilder, 14 valda eller ≥ 3 stjärnor):** 180 bedömda, 10 flaggade. 1 av 14 valda flaggades (7 %): `Privat-240921-184.cr2`, låg säkerhet, 0,538 mot tröskeln 0,55, och bilden är skarp enligt dig. Underlaget är för litet för att flytta tröskeln; utvärdera igen med fler valda och avvisade bilder. 67 kunde inte bedömas (52 RAF, 13 CR2/DNG med för liten inbäddad bild, 2 HEIC), vilket stärker behovet av L2.
+  - **Inte utvärderat mot ett större material.** Tröskeln är kalibrerad på syntetiska motiv. Kamerans egen uppskärpning av den inbäddade bilden höjer värdena, och verklig objektivmjukhet kan skilja sig. Kör `fu sharpness <jobb> --on --run` på ett jobb du redan gallrat; andelen flaggade bland dina val visar om tröskeln behöver justeras.
   - Autofokuspunkten från MakerNotes används inte än. Den skulle kunna säga att fokus hamnat bakom motivet, men bedömningen bygger bara på den skarpaste regionen.
   - Små inbäddade bilder (äldre Canon, Fuji) bedöms inte, eftersom RAW-avkodning (L2) saknas.
   - Video bedöms inte.
+
+### Öppna en mapp utan import (2026-11-25, `core/` och `app/`)
+- Appen öppnar vilken mapp som helst. En mapp utan katalog registreras där den ligger (`import::adopt`): ingen kopia och ingen verifiering, `dest_rel` är sökvägen i mappen och katalogen hamnar i `.fotourval` i mappen.
+- Varje öppning går igenom mappen igen: nya filer läggs till, ändrade får ny storlek och tid (märkningen behålls), borttagna blir `missing` och kommer tillbaka om de dyker upp igen.
+- Ingen kontrollsumma räknas vid öppningen, så att den inte läser alla bilder. Förhandsvisningarnas cachenyckel blir id, storlek och tid i stället, och `fu verify` hoppar över de här filerna.
+- En mapp som redan är ett importerat jobb lämnas orörd. XMP-filer i mappen räknas som sidecars, inte som egna bilder.
+- I storbilden går bläddringen runt (sista → första). **◀ Rutnät** i verktygsraden eller dubbelklick på bilden går tillbaka till rutnätet.
+- **Testat:** `tests/import.rs` (2 nya tester): filerna används på plats, ny, ändrad, borttagen och återkommen fil, märkningen kvar, och att ett importerat jobb inte registreras om.
+- **Luckor:** ingen mappväljare (mappen skrivs in i fältet eller anges vid start). Namnbyte (F2) i en sådan mapp byter namn på originalfilerna.
+
+### RAW-avkodning (L2), första delen (2026-11-25, `core/` och `app/`)
+- Nivån *full* (100 % och skärpebedömning) avkodar RAW-filen med LibRaw när kamerans inbäddade bild har kortare långsida än 3000 px, samma regel som exporten. Övriga RAW-filer och alla nivåer under *full* använder den inbäddade bilden som förut.
+- Förhandsvisningen avkodar X-Trans (Fuji) med ett pass i stället för tre (LibRaw `user_qual` 2), cirka 3× snabbare. Exporten avkodar som förut med full kvalitet.
+- Den avkodade bilden får en JPEG-kommentar (`RAW_MARK`), och märket i appen säger *100 % · RAW-avkodad*. Cachenyckeln för *full* är ny (`f2`) och skärpebedömningen har version 2, så äldre resultat räknas om.
+- **Mätt** på referensdatorn, hela bilden, från fil till JPEG: Fuji X100S RAF 1,7–1,8 s (5,4 s första gången, kall disk), Canon 1Ds Mark II CR2 1,5 s. Canon 6D CR2 har stor inbäddad bild och avkodas inte (0,1 s).
+- **Testat:** enhetstest för märket. Avkodningen är kontrollerad på riktiga filer (vändning, storlek, utseende); testerna har inga RAW-filer.
+- **Skärpebedömning med L2 på Testbilder** (247 bilder): 245 bedömda (före: 180), bara 2 HEIC kvar. 12 flaggade, 1 av 15 valda (samma falsklarm som förut).
+- **Fuji är inte kalibrerat för L2.** RAF-bilderna får median 1,38 mot 0,87 för CR2, och `Privat-240921-058.raf`, som är tydligt rörelseoskarp i 100 %, får 0,63 och flaggas inte. Ett eller tre X-Trans-pass ger samma värde (0,630 mot 0,630), så det är analysen och inte avkodningen. Troligen räknas X-Trans-strukturen och bruset i en RAW-avkodad bild utan kantutjämningsfilter och brusreducering som fin detalj. Behöver kalibreras mot handbedömda Fuji-bilder (avvisade oskarpa) innan flaggorna för Fuji går att lita på.
+- **Luckor:**
+  - Kamerans bildstil följer inte med. En svartvit filmsimulering i Fuji visas i färg i 100 %, medan rutnät och storbild visar den inbäddade svartvita bilden.
+  - Hela bilden avkodas vid zoom (cirka 2 s). Cropbox och uppackning i förväg (R2) behövs för målet ≤ 0,5 s.
+  - LibRaw läser filen utanför enhetens lås i schemaläggaren.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

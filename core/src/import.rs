@@ -155,6 +155,70 @@ fn discover(job: &Path, source: i64, root: &Path) -> Result<usize, String> {
     Ok(added)
 }
 
+/// Öppnar en vanlig mapp som jobb utan att kopiera: filerna registreras där de ligger (`dest_rel` = sökvägen i mappen).
+/// Körs varje gång mappen öppnas: nya filer läggs till, ändrade får ny storlek och tid (märkningen behålls),
+/// borttagna blir `missing` och kommer tillbaka om de dyker upp igen.
+/// En mapp som redan är ett importerat jobb (katalog med andra källor) lämnas orörd; returnerar då `None`.
+/// Ingen kontrollsumma räknas, så att öppningen inte läser alla bilder; `hash` är NULL för de här filerna.
+pub fn adopt(dir: &Path) -> Result<Option<usize>, String> {
+    let mut c = db::open(dir).map_err(|e| e.to_string())?;
+    let (vol, root) = volume::identity(dir);
+    let sources: Vec<(String, String)> = c.prepare("SELECT volume, root FROM source").and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()).map_err(|e| e.to_string())?;
+    if sources.iter().any(|s| *s != (vol.clone(), root.clone())) {
+        return Ok(None);
+    }
+    let source = register(&c, dir).map_err(|e| e.to_string())?;
+    let mut files = vec![];
+    walk(dir, &mut files).map_err(|e| format!("{}: {e}", dir.display()))?;
+    // XMP-filerna här är bildernas sidecars (appen skriver dem själv), inte egna bilder.
+    files.retain(|p| !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xmp")));
+    files.sort();
+    let known: std::collections::HashMap<String, (i64, i64, i64)> = c
+        .prepare("SELECT dest_rel, id, size, mtime_ns FROM file WHERE source_id = ?1")
+        .and_then(|mut s| s.query_map([source], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?.collect())
+        .map_err(|e| e.to_string())?;
+    let mut seen = std::collections::HashSet::new();
+    let (mut changed, mut new) = (vec![], vec![]);
+    for p in files {
+        let md = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+        let rel = p.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
+        let (size, mt) = (md.len() as i64, mtime_ns(&md));
+        match known.get(&rel) {
+            Some(&(id, s, m)) => {
+                seen.insert(id);
+                if (s, m) != (size, mt) {
+                    changed.push((id, size, mt));
+                }
+            }
+            None => new.push((meta::read(&p, mt), p, rel, size, mt)),
+        }
+    }
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    for &(id, ..) in known.values() {
+        let state = if seen.contains(&id) { "committed" } else { "missing" };
+        tx.execute("UPDATE file SET state = ?1 WHERE id = ?2", params![state, id]).map_err(|e| e.to_string())?;
+    }
+    for (id, size, mt) in changed {
+        tx.execute("UPDATE file SET size = ?1, mtime_ns = ?2 WHERE id = ?3", params![size, mt, id]).map_err(|e| e.to_string())?;
+    }
+    let added = new.len();
+    for (m, p, rel, size, mt) in new {
+        tx.execute("INSERT OR IGNORE INTO camera (make, model, serial) VALUES (?1, ?2, ?3)", params![m.make, m.model, m.serial]).map_err(|e| e.to_string())?;
+        let cam: i64 = tx
+            .query_row("SELECT id FROM camera WHERE make = ?1 AND model = ?2 AND serial = ?3", params![m.make, m.model, m.serial], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        tx.execute(
+            "INSERT INTO file (source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, duration_ms, codec, dest_rel)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'committed', ?6, ?7, ?8, ?9, ?10, ?2)",
+            params![source, rel, name, size, mt, cam, m.capture_ns, m.estimated, m.video.as_ref().map_or(0, |v| v.0), m.video.as_ref().map_or("", |v| v.1.as_str())],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(Some(added))
+}
+
 /// Efter en krasch: ta bort `.part`-filer och avgör varje fil som stod i `copying`.
 fn recover(c: &Connection, job: &Path, buf: &mut Buf) -> Result<(), String> {
     for e in std::fs::read_dir(job).map_err(|e| e.to_string())?.flatten() {

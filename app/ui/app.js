@@ -37,6 +37,9 @@ function status() {
   $('current').textContent = p
     ? [p.name, `${p.time}${p.estimated ? ' (uppskattad)' : ''}`, p.camera, '★'.repeat(p.rating) || '–', p.flag === 'pick' ? 'vald' : p.flag === 'reject' ? 'avvisad' : ''].filter(Boolean).join(' · ')
     : '';
+  $('mark-pick').setAttribute('aria-pressed', String(p?.flag === 'pick'));
+  $('mark-reject').setAttribute('aria-pressed', String(p?.flag === 'reject'));
+  $('empty').hidden = view.length > 0 || !all.length;
   schedulePanel();
 }
 
@@ -260,10 +263,16 @@ async function toggleZoom() {
   zoomed = !zoomed;
   showRegion();
   if (!zoomed) { show(); return; }
-  $('badge').textContent = 'Laddar full upplösning…';
+  $('badge').textContent = RAW.test(p.name) ? 'Laddar full upplösning (RAW-avkodning kan ta några sekunder)…' : 'Laddar full upplösning…';
   const img = new Image();
-  img.src = url('f', p.id, 0);
-  try { await img.decode(); } catch { if (zoomed) $('badge').textContent = 'Ingen förhandsvisning i full upplösning'; return; }
+  let fromRaw = false;
+  try {
+    const blob = await (await fetch(url('f', p.id, 0))).blob();
+    // Kärnan märker RAW-avkodade bilder (L2) med en JPEG-kommentar i början; se RAW_MARK i core/src/preview.rs.
+    fromRaw = new TextDecoder('latin1').decode(await blob.slice(0, 32).arrayBuffer()).includes('Urval L2 RAW');
+    img.src = URL.createObjectURL(blob);
+    try { await img.decode(); } finally { URL.revokeObjectURL(img.src); } // bilden är avkodad; blobben behövs inte mer
+  } catch { if (zoomed) $('badge').textContent = 'Ingen förhandsvisning i full upplösning'; return; }
   if (!zoomed || view[cur]?.id !== p.id) return;
   img.style.width = `${img.naturalWidth / devicePixelRatio}px`; // 100 % = en bildpunkt per skärmpunkt
   const box = document.createElement('div');
@@ -272,8 +281,7 @@ async function toggleZoom() {
   $('stage').replaceChildren(box);
   box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
   box.scrollTop = (box.scrollHeight - box.clientHeight) / 2;
-  // shortcut: RAW-avkodning (L2) saknas än; märket visar ärligt att 100 % är kamerans inbäddade bild.
-  $('badge').textContent = `100 % · ${RAW.test(p.name) ? 'Kamerans inbäddade JPEG' : 'Originalfil'} ${img.naturalWidth}×${img.naturalHeight}`;
+  $('badge').textContent = `100 % · ${fromRaw ? 'RAW-avkodad' : RAW.test(p.name) ? 'Kamerans inbäddade JPEG' : 'Originalfil'} ${img.naturalWidth}×${img.naturalHeight}`;
 }
 
 function setMode(m) {
@@ -281,6 +289,7 @@ function setMode(m) {
   zoomed = false;
   $('grid').hidden = m !== 'grid';
   $('loupe').hidden = m !== 'loupe';
+  $('to-grid').hidden = m !== 'loupe';
   showRegion();
   if (m === 'grid') { pre.clear(); layout(); ensureVisible(); renderGrid(); grid.focus(); }
   else show();
@@ -289,7 +298,8 @@ function setMode(m) {
 
 // ---------- navigering och märkning ----------
 function move(d, extend) {
-  const n = Math.max(0, Math.min(view.length - 1, cur + d));
+  // I storbild går bläddringen runt (sista → första); i rutnätet stannar den vid kanten.
+  const n = mode === 'loupe' && Math.abs(d) === 1 ? (cur + d + view.length) % view.length : Math.max(0, Math.min(view.length - 1, cur + d));
   if (n === cur || !view.length) return;
   dir = Math.sign(d);
   cur = n;
@@ -373,8 +383,20 @@ async function openJob(d) {
 }
 
 $('open').onclick = () => openJob($('dir').value);
-for (const [id, key] of [['f-rating', 'rating'], ['f-flag', 'flag'], ['f-color', 'color'], ['f-sharp', 'sharp']]) {
+$('to-grid').onclick = () => setMode('grid');
+$('loupe').addEventListener('dblclick', () => setMode('grid'));
+const FILTERS = [['f-rating', 'rating'], ['f-flag', 'flag'], ['f-color', 'color'], ['f-sharp', 'sharp']];
+for (const [id, key] of FILTERS) {
   $(id).onchange = (e) => { filt[key] = key === 'rating' ? +e.target.value : e.target.value; e.target.blur(); applyFilter(); };
+}
+$('empty-reset').onclick = () => {
+  for (const [id, key] of FILTERS) { $(id).selectedIndex = 0; filt[key] = key === 'rating' ? 0 : $(id).value; }
+  $('search').value = ''; filt.text = '';
+  applyFilter();
+};
+// Knapparna växlar: samma flagga igen tar bort den (tangenterna P/X sätter, U tar bort).
+for (const [id, flag] of [['mark-pick', 'pick'], ['mark-reject', 'reject']]) {
+  $(id).onclick = (e) => { e.currentTarget.blur(); mark({ flag: view[cur]?.flag === flag ? '' : flag }); };
 }
 
 // ---------- metadata, XMP och kameror (steg 4) ----------

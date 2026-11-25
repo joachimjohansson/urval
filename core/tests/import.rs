@@ -353,3 +353,52 @@ fn file_without_exif_time_is_marked_estimated() {
     let o = fu(&[&job], "list", &[]);
     assert!(String::from_utf8_lossy(&o.stdout).lines().next().unwrap().contains(" ~\t"), "{}", text(&o));
 }
+
+#[test]
+fn plain_folder_opens_in_place_without_copying_and_follows_changes() {
+    use fotourval_core::{db, import, query};
+    let t = Tmp::new("adopt");
+    let dir = t.join("mapp");
+    let names = card(&dir, &CANON, 3, 0);
+    let sub = dir.join("DCIM").join("100CAM");
+    assert_eq!(import::adopt(&dir).unwrap(), Some(3));
+    let c = db::open(&dir).unwrap();
+    let items = query::items(&c, &dir).unwrap();
+    assert_eq!(items.iter().map(|i| i.path.clone()).collect::<Vec<_>>(), names.iter().map(|n| sub.join(n)).collect::<Vec<_>>(), "filerna ska användas där de ligger");
+    assert!(items.iter().all(|i| !i.content.is_empty()));
+    let mut c = c;
+    query::set_marks(&mut c, &[items[0].id], Some(5), None, Some("pick")).unwrap();
+    drop(c);
+
+    // Ny fil, ändrad fil och borttagen fil; märkningen på den ändrade ska finnas kvar.
+    fs::write(sub.join("NY.JPG"), jpeg(None, b"ny")).unwrap();
+    fs::write(sub.join("IMG_0002.xmp"), b"<x:xmpmeta/>").unwrap(); // sidecar, ingen egen bild
+    fs::write(sub.join(&names[0]), jpeg(None, b"redigerad")).unwrap();
+    fs::remove_file(sub.join(&names[2])).unwrap();
+    assert_eq!(import::adopt(&dir).unwrap(), Some(1));
+    let c = db::open(&dir).unwrap();
+    let after = query::items(&c, &dir).unwrap();
+    assert_eq!(after.len(), 3);
+    assert!(!after.iter().any(|i| i.path.ends_with(&names[2])));
+    let first = after.iter().find(|i| i.id == items[0].id).unwrap();
+    assert_ne!(first.content, items[0].content, "ändrad fil ska få ny cachenyckel");
+    let p = query::photos(&c).unwrap();
+    assert_eq!(p.iter().find(|p| p.id == items[0].id).map(|p| (p.rating, p.flag.as_str())), Some((5, "pick")));
+    drop(c);
+    fs::write(sub.join(&names[2]), b"tillbaka").unwrap();
+    assert_eq!(import::adopt(&dir).unwrap(), Some(0));
+    assert_eq!(query::items(&db::open(&dir).unwrap(), &dir).unwrap().len(), 4);
+    let v = fu(&[&dir], "verify", &[]);
+    assert!(v.status.success(), "{}", text(&v));
+}
+
+#[test]
+fn imported_job_is_not_adopted_again() {
+    use fotourval_core::import;
+    let t = Tmp::new("noadopt");
+    let (a, job) = (t.join("kortA"), t.join("jobb"));
+    card(&a, &CANON, 3, 0);
+    assert!(import(&job, &[&a], &[]).status.success());
+    assert_eq!(import::adopt(&job).unwrap(), None);
+    assert_complete(&job, 3);
+}

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "ui/index.html"
+        ],
+        "createdAt": "2026-11-25T20:53:34.378Z",
+        "reason": "Claude: index.html is a dense photo-culling tool UI (toolbar, grid, status bar) with no headings by design; finding predates this session"
+      }
+    ]
+  }
+}
