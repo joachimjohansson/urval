@@ -302,6 +302,7 @@ async function zoomIn(rel) {
   } catch { if (zoomed) $('badge').textContent = 'Ingen förhandsvisning i full upplösning'; return; }
   if (!zoomed || view[cur]?.id !== p.id) return;
   img.style.width = `${img.naturalWidth / devicePixelRatio}px`; // 100 % = en bildpunkt per skärmpunkt
+  img.draggable = false; // webbläsarens egen bilddragning skulle annars ta över musen
   const box = document.createElement('div');
   box.className = 'zoom';
   box.append(img);
@@ -416,6 +417,20 @@ async function openJob(d) {
 $('open').onclick = () => openJob($('dir').value);
 $('to-grid').onclick = () => setMode('grid');
 $('loupe').addEventListener('dblclick', () => setMode('grid'));
+// Inzoomat: klicka och dra för att flytta bilden (som att skrolla, men med handen).
+$('stage').addEventListener('pointerdown', (e) => {
+  const box = e.target.closest('.zoom');
+  if (!box || e.button !== 0) return;
+  const start = { x: e.clientX, y: e.clientY, left: box.scrollLeft, top: box.scrollTop };
+  box.setPointerCapture(e.pointerId);
+  box.classList.add('dragging');
+  const move = (ev) => { box.scrollLeft = start.left - (ev.clientX - start.x); box.scrollTop = start.top - (ev.clientY - start.y); };
+  const end = () => { box.classList.remove('dragging'); box.removeEventListener('pointermove', move); box.removeEventListener('pointerup', end); box.removeEventListener('pointercancel', end); };
+  box.addEventListener('pointermove', move);
+  box.addEventListener('pointerup', end);
+  box.addEventListener('pointercancel', end);
+  e.preventDefault();
+});
 $('f-sort').onchange = (e) => { filt.sort = e.target.value; e.target.blur(); applyFilter(); };
 
 // Kamerans färger i 100 %: sparas mellan körningar. Är man inzoomad laddas 100 % om med den nya inställningen.
