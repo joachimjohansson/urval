@@ -437,7 +437,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
     - mätning av alla mål i 7.1 på referensdatorn (kriterium 13)
 - **Kontroller som kräver dig:**
   - import från riktiga kortläsare
-  - XMP i Lightroom, Capture One eller Photo Mechanic (kriterium 8, A3)
+  - XMP i Lightroom, Capture One eller Photo Mechanic (kriterium 8, A3). *2026-11-26: betygen följer med till Lightroom Classic (kontrollerat av dig); färg, avvisning och text är inte kontrollerade.*
   - live-flödet med din kamera
   - skärpebedömningen på ett gallrat jobb
 - **Beslut som är dina:**
@@ -611,7 +611,7 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Ändringar upptäcks genom avsökning, inte filbevakning (för tiotusentals bilder behövs notify).
   - Radbrytningar i bildtext blir mellanslag.
   - Lightroom läser inte `IMG.JPG.xmp`, så inbäddning i exporterade kopior återstår.
-  - XMP har inte testats mot Lightroom, Capture One eller Photo Mechanic (A3).
+  - XMP mot Lightroom Classic: betygen följer med (2026-11-26). Färgetiketter, avvisning (betyg −1) och text är inte kontrollerade, och inte heller Capture One eller Photo Mechanic (A3).
 
 ### Status steg 5 – namnbyte (2026-11-22, `core/` och `app/`)
 - **Kärnan (`rename.rs`):**
@@ -977,6 +977,28 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
 - XMP-filer visas inte som bilder i rutnätet, inte heller i importerade jobb.
 - **Testat:** `tests/rename.rs`, Fuji-par där JPEG saknar serienummer: en bild i listan, märkningen på båda och original-exporten med båda filerna. Befintliga tester för namnbyte (par delar nummer) och export är gröna med den nya regeln.
 - **Luckor:** sekunden kan i sällsynta fall skilja mellan RAW och JPEG (avrundning över en sekundgräns), och då blir det två bilder. Skärpebedömningen körs på båda filerna men visar den synliga.
+
+### Märkning inbäddad i JPEG, HEIC, TIFF och DNG (2026-11-26, `core/`)
+- **Beslut (ditt):** JPEG, HEIC, TIFF och DNG får märkningen inbäddad i själva filen, utöver sidecarn, eftersom Lightroom Classic inte läser sidecars för de formaten. Det ändrar originalfilerna i en mapp som öppnats utan import. Övriga RAW-format ändras aldrig.
+- Samma fält som i sidecarn (betyg, etikett, text) skrivs med ExifTool när synken skriver sidecarn. ExifTool skriver via en temporär fil och rör inte bilddatan. Katalogen får filens nya storlek, tid och, för importerade filer, kontrollsumma, så att `verify` och nästa öppning av mappen inte ser filen som ändrad utifrån.
+- **Testat:** `tests/xmp.rs` läser fälten direkt ur JPEG- och TIFF-filen, jämför pixlarna (JPEG) och ExifTools `ImageDataHash` (TIFF) före och efter, kontrollerar att omärkta bilder är orörda och att `verify` är grön. Kontrollerat på kopior av dina filer: iPhone-HEIC (pixlarna identiska), iPhone-DNG och Lightroom-DNG (`ImageDataHash` identisk, LibRaw avkodar dem som förut).
+- **Luckor:**
+  - Bara åt ena hållet: ändringar som Lightroom bäddar in i en JPEG hämtas inte in (sidecars hämtas in som förut).
+  - Märkning som redan var synkad innan ändringen bäddas in först när bilden märks igen.
+  - Förhandsvisningen räknas om efter varje ändring av en inbäddad fil, eftersom cachenyckeln följer filens innehåll.
+
+### Konvertering till DNG (2026-11-26, `core/` och `app/`)
+- **Varför:** mindre filer. Mätt på kopior av dina filer (förlustfri DNG med förhandsvisning i full storlek): Fuji X100S RAF 54–67 % av originalet, Canon 6D CR2 84–87 %, Canon 1Ds Mark II CR2 102 %. Sex filer gick från 157 MB till 111 MB.
+- **Verktyg:** Adobe DNG Converter 19.0 (gratis, stängd källkod, installerad med winget), körs som eget program som FFmpeg och ExifTool. `FU_DNG_CONVERTER` pekar på en annan plats.
+- **Flöde per fil** (`core/src/dng.rs`): XMP-synken körs först, eftersom konverteraren läser sidecarn och då tar med märkningen. Sedan konverteras filen (`-c -p2`) till en tillfällig mapp och kontrolleras mot originalet: bildstorlek (DNG:s `DefaultCropSize` mot originalets bildstorlek), kameramodell och tid enligt ExifTool, och att LibRaw kan öppna den. Därefter läggs DNG-filen där originalet låg, katalogens rad pekar om till den (samma id, så märkning och bedömning finns kvar), och originalet flyttas till `RAW-original/` i jobbet. Ingenting skrivs över och inga original tas bort.
+- 100 % blir snabbare: förhandsvisningen i full storlek gör att L2-avkodningen inte behövs (8 ms mot cirka 2 s för Fuji).
+- **Appen:** *Till DNG* i verktygsraden konverterar markerade bilder, eller alla som visas, efter en fråga, och öppnar sedan jobbet på nytt. **CLI:** `fu dng <jobb> [filnamn]...`.
+- **Testat:** `tests/dng.rs` mot en riktig RAW-fil (`FU_TEST_RAW`), i en mapp som öppnats utan import: märkningen ligger i DNG-filen och i katalogen, originalet ligger orört i `RAW-original`, nästa öppning hittar inget nytt och en andra körning gör inget. Kontrollerat i appen på kopior av två RAF och i CLI på kopior av tre RAF och tre CR2 (`verify` grön).
+- **Luckor:**
+  - Kamerans bildstil följer inte med i förhandsvisningen (Fujis filmsimuleringar blir Adobes tolkning), och tillverkarnas egna program kan inte läsa DNG.
+  - Ingen journal: avbryts konverteringen mellan stegen ligger båda filerna kvar, och filen rapporteras som *finns redan* nästa gång och måste redas ut för hand.
+  - XMP-synken i appen kan köra samtidigt som konverteringen.
+  - Bara Windows-sökvägen till konverteraren.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

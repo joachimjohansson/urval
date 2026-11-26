@@ -4,6 +4,7 @@ pub mod cache;
 pub mod copy;
 pub mod db;
 pub mod dest;
+pub mod dng;
 pub mod dropbox;
 pub mod exiftool;
 pub mod export;

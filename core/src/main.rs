@@ -7,6 +7,7 @@ const USAGE: &str = "Användning:
   fu import <jobbmapp> <källa>... [--force]   importera, verifiera och återuppta
   fu import <jobbmapp> --from <mottagare>[:/<mapp>]   hämta nya bilder från en S3-, WebDAV-, Dropbox- eller Box-mottagare och importera dem
   fu status <jobbmapp>                       status per källa
+  fu dng <jobbmapp> [filnamn]...              konvertera RAW till DNG (Adobe DNG Converter); originalen flyttas till RAW-original/
   fu list <jobbmapp>                         tidslinjen i jobbets ordning
   fu cameras <jobbmapp>                      kamerahus och klockkorrigering
   fu offset <jobbmapp> <kamera-id> <ms>      sätt klockkorrigering för ett kamerahus
@@ -572,6 +573,23 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 0 => Err(format!("kamera {cam} finns inte")),
                 _ => Ok(ExitCode::SUCCESS),
             }
+        }
+        "dng" => {
+            let c = open(&job)?;
+            let names: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
+            let ids: Vec<i64> = if names.is_empty() {
+                c.prepare("SELECT id FROM file WHERE state = 'committed'").and_then(|mut s| s.query_map([], |r| r.get(0))?.collect()).map_err(|e| e.to_string())?
+            } else {
+                names.iter().map(|n| c.query_row("SELECT id FROM file WHERE dest_rel = ?1", [n.as_str()], |r| r.get(0)).map_err(|_| format!("{n} finns inte i jobbet"))).collect::<Result<_, _>>()?
+            };
+            drop(c);
+            let r = fotourval_core::dng::convert(&job, &ids, &|i, n| if n > 0 { eprint!("\rkonverterar {i}/{n}") })?;
+            eprintln!();
+            println!("konverterade {}, {:.1} MB → {:.1} MB, hoppade över {}, fel {}", r.converted, r.bytes_before as f64 / 1e6, r.bytes_after as f64 / 1e6, r.skipped.len(), r.errors.len());
+            for m in r.skipped.iter().chain(&r.errors) {
+                println!("  {m}");
+            }
+            Ok(if r.errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(2) })
         }
         "sharpness" => {
             use fotourval_core::sharp;

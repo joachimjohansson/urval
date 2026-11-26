@@ -713,6 +713,25 @@ for (const id of ['exp-dest', 'exp-mode', 'exp-size', 'exp-quality', 'exp-sel', 
   $(id).addEventListener(['exp-dest', 'exp-quality', 'exp-correct'].includes(id) ? 'input' : 'change', () => { clearTimeout(expTimer); expTimer = setTimeout(expPreview, 200); });
 }
 
+// ---------- DNG ----------
+$('dng-open').onclick = async (e) => {
+  e.currentTarget.blur();
+  const targets = sel.size > 1 ? view.filter((p) => sel.has(p.id)) : view;
+  const raws = targets.filter((p) => [p.name, ...(p.pair || [])].some((n) => RAW.test(n) && !/\.dng$/i.test(n)));
+  if (!raws.length) return toast('Inga RAW-filer att konvertera bland bilderna som visas.');
+  if (!confirm(`Konvertera ${raws.length} bild${raws.length > 1 ? 'er' : ''} till DNG med Adobe DNG Converter?
+
+DNG-filen läggs där originalet låg, med märkningen. Originalen flyttas till mappen RAW-original i jobbet och tas inte bort.`)) return;
+  const btn = $('dng-open');
+  btn.disabled = true;
+  try {
+    toast(await invoke('dng_convert', { ids: raws.map((p) => p.id) }));
+    await openJob($('dir').value);
+  } catch (err) { toast(`DNG-konverteringen misslyckades: ${err}`); }
+  finally { btn.disabled = false; btn.textContent = 'Till DNG'; }
+};
+window.__TAURI__.event.listen('dng-progress', (e) => { const [i, n] = e.payload; $('dng-open').textContent = i < n ? `DNG ${i}/${n}` : 'Till DNG'; });
+
 $('exp-open').onclick = (e) => {
   e.currentTarget.blur();
   if (!all.length) return toast('Öppna ett jobb först');

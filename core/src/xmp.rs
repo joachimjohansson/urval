@@ -2,7 +2,11 @@
 //! hämtar in ändringar som andra program gjort och slår ihop per fält i tre vägar:
 //! bas = senast överenskommet värde, vår = katalogen, deras = filen.
 //! - deras == bas → skriv vårt; vår == bas → ta deras; lika → inget; annars konflikt (inget skrivs över).
-//! - Originalfiler ändras aldrig. Fält vi inte hanterar (Lightroom-inställningar, andra namnrymder) lämnas orörda.
+//! - RAW-filer ändras aldrig, utom DNG. JPEG, HEIC, TIFF och DNG får dessutom samma fält inbäddade i filen,
+//!   eftersom Lightroom Classic inte läser sidecars för dem; bilddatan rörs inte (ExifTool skriver via en temporär fil) och katalogen får filens
+//!   nya storlek, tid och kontrollsumma. shortcut: bara åt ena hållet; ändringar som andra program bäddar in i filen
+//!   hämtas inte in, bara de i sidecars.
+//! - Fält vi inte hanterar (Lightroom-inställningar, andra namnrymder) lämnas orörda.
 //! - Sidecar: `IMG_0001.xmp` för RAW (Adobes konvention), `IMG_0001.JPG.xmp` för andra format, så att RAW+JPEG aldrig delar fil.
 use crate::exiftool::ExifTool;
 use crate::fields::{self, TEXT_FIELDS};
@@ -297,6 +301,12 @@ pub fn sync(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Report,
                 continue; // katalogen står kvar som ändrad och försöker igen nästa gång
             }
             if exists { rep.written += 1 } else { rep.created += 1 }
+            if embeds(&r.dest_rel) {
+                if let Err(e) = embed(c, et, r.id, &job.join(&r.dest_rel), &to_write) {
+                    rep.errors.push(e);
+                    continue; // sidecarn är skriven men filen inte: försök igen nästa gång
+                }
+            }
             seen.extend(to_write);
         }
         if p.exists() {
@@ -305,6 +315,23 @@ pub fn sync(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Report,
         c.execute("UPDATE file SET xmp_dirty = 0 WHERE id = ?1", [r.id]).map_err(|e| e.to_string())?;
     }
     Ok(rep)
+}
+
+/// Format där märkningen också bäddas in i själva filen: Lightroom Classic läser inte sidecars för dem
+/// (JPEG, HEIC, TIFF och DNG; DNG är den enda RAW-filen som ändras).
+fn embeds(dest_rel: &str) -> bool {
+    dest_rel.rsplit_once('.').is_some_and(|(_, e)| ["jpg", "jpeg", "heic", "heif", "hif", "tif", "tiff", "dng"].contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Skriver fälten i filen och för in filens nya storlek, tid och (för importerade filer) kontrollsumma i katalogen,
+/// så att `verify` och öppningen av mappen inte ser filen som ändrad utifrån.
+fn embed(c: &Connection, et: &mut ExifTool, id: i64, path: &Path, fields: &Fields) -> Result<(), String> {
+    write(et, path, fields)?;
+    let m = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let had_hash: bool = c.query_row("SELECT hash IS NOT NULL FROM file WHERE id = ?1", [id], |r| r.get(0)).map_err(|e| e.to_string())?;
+    let hash = if had_hash { Some(crate::copy::hash_file(path, &mut crate::copy::Buf::new(), false).map_err(|e| format!("{}: {e}", path.display()))?.0) } else { None };
+    c.execute("UPDATE file SET size = ?1, mtime_ns = ?2, hash = COALESCE(?3, hash) WHERE id = ?4", params![m.len() as i64, mtime_ns(&m), hash, id]).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 pub struct Conflict {

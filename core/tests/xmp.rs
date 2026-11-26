@@ -66,10 +66,12 @@ fn external(p: &Path, tags: &[&str]) {
 }
 
 #[test]
-fn marks_and_text_are_written_to_a_sidecar_others_can_read_and_original_is_untouched() {
+fn marks_and_text_are_written_to_a_sidecar_and_into_the_jpeg_without_touching_the_pixels() {
     let Some((_t, job)) = job("write", 2) else { return };
     let mut buf = Buf::new();
-    let before = hash_file(&job.join("IMG_0000.JPG"), &mut buf, false).unwrap();
+    let pixels = |p: &std::path::Path| fotourval_core::preview::decode_rgb(&std::fs::read(p).unwrap()).unwrap();
+    let before = pixels(&job.join("IMG_0000.JPG"));
+    let untouched = hash_file(&job.join("IMG_0001.JPG"), &mut buf, false).unwrap();
     assert!(fu(&["mark", j(&job), "IMG_0000.JPG", "rating=4", "color=red", "caption=Brud & brudgum på trappan", "keywords=bröllop; trappa, bröllop"]).0);
     let (ok, out) = fu(&["xmp", j(&job)]);
     assert!(ok && out.contains("skapade 1,"), "{out}");
@@ -80,7 +82,14 @@ fn marks_and_text_are_written_to_a_sidecar_others_can_read_and_original_is_untou
     assert_eq!(v["Description"], "Brud & brudgum på trappan");
     assert_eq!(v["Subject"], "bröllop, trappa");
     assert!(!job.join("IMG_0001.JPG.xmp").exists(), "omärkt bild ska inte få sidecar");
-    assert_eq!(before, hash_file(&job.join("IMG_0000.JPG"), &mut buf, false).unwrap(), "originalet ändrades");
+    // Lightroom Classic läser inte sidecars för JPEG, så samma fält bäddas in i filen; bilddatan är densamma.
+    let inside = read(&job.join("IMG_0000.JPG"));
+    assert_eq!((inside["Rating"].clone(), inside["Label"].clone()), (4.into(), "Red".into()));
+    assert_eq!(inside["Description"], "Brud & brudgum på trappan");
+    assert!(before == pixels(&job.join("IMG_0000.JPG")), "bilddatan ändrades");
+    assert_eq!(untouched, hash_file(&job.join("IMG_0001.JPG"), &mut buf, false).unwrap(), "omärkt bild ska inte röras");
+    let (ok, out) = fu(&["verify", j(&job)]);
+    assert!(ok, "katalogen ska ha filens nya kontrollsumma: {out}");
     let (ok, out) = fu(&["xmp", j(&job)]);
     assert!(ok && out.starts_with("skapade 0, skrev 0, hämtade in 0, konflikter 0"), "andra synken ska inte göra något: {out}");
 }
@@ -191,4 +200,34 @@ fn touched_but_unchanged_sidecar_is_not_treated_as_a_change() {
     fs::File::options().write(true).open(&side).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
     let (ok, out) = fu(&["xmp", j(&job)]);
     assert!(ok && out.starts_with("skapade 0, skrev 0, hämtade in 0, konflikter 0"), "{out}");
+}
+
+/// TIFF får också märkningen inbäddad (Lightroom Classic läser inte sidecars för TIFF och DNG); bilddatan är densamma
+/// enligt ExifTools ImageDataHash. Filen skapas med ffmpeg; testet hoppas över utan ffmpeg.
+#[test]
+fn marks_are_embedded_in_tiff_without_touching_the_image_data() {
+    if exiftool::find().is_none() || Command::new("ffmpeg").arg("-version").output().is_err() {
+        eprintln!("ExifTool eller ffmpeg saknas, testet hoppas över");
+        return;
+    }
+    let t = Tmp(std::env::temp_dir().join(format!("fu-xmp-tiff-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos())));
+    let card = t.0.join("kort");
+    fs::create_dir_all(&card).unwrap();
+    let tif = card.join("SCAN_0001.TIF");
+    assert!(Command::new("ffmpeg").args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240", "-frames:v", "1"]).arg(&tif).status().unwrap().success());
+    let job = t.0.join("jobb");
+    assert!(fu(&["import", j(&job), j(&card)]).0);
+    let digest = |p: &Path| {
+        let o = ExifTool::start().unwrap().run(&["-s3", "-api", "ImageHashType=SHA256", "-ImageDataHash", p.to_str().unwrap()].map(String::from)).unwrap();
+        o.stdout.trim().to_string()
+    };
+    let file = job.join("SCAN_0001.TIF");
+    let before = digest(&file);
+    assert!(!before.is_empty());
+    assert!(fu(&["mark", j(&job), "SCAN_0001.TIF", "rating=3", "color=blue"]).0);
+    assert!(fu(&["xmp", j(&job)]).0);
+    let inside = read(&file);
+    assert_eq!((inside["Rating"].clone(), inside["Label"].clone()), (3.into(), "Blue".into()));
+    assert_eq!(before, digest(&file), "bilddatan ändrades");
+    assert!(fu(&["verify", j(&job)]).0);
 }

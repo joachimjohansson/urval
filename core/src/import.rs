@@ -172,6 +172,8 @@ pub fn adopt(dir: &Path) -> Result<Option<usize>, String> {
     walk(dir, &mut files).map_err(|e| format!("{}: {e}", dir.display()))?;
     // XMP-filerna här är bildernas sidecars (appen skriver dem själv), inte egna bilder.
     files.retain(|p| !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xmp")));
+    // Original som konverterats till DNG ligger kvar i RAW-original/ men är inte längre egna bilder.
+    files.retain(|p| !p.strip_prefix(dir).is_ok_and(|r| r.starts_with(crate::dng::ORIGINALS)));
     files.sort();
     let known: std::collections::HashMap<String, (i64, i64, i64)> = c
         .prepare("SELECT dest_rel, id, size, mtime_ns FROM file WHERE source_id = ?1")

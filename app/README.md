@@ -40,7 +40,7 @@ Video spelas i storbilden via Tauris asset-protokoll, som stöder `Range` och d�
 `bench/video-matrix.ps1` mäter vilka kombinationer av container och kodek som spelas direkt i appens WebView. Skriptet skapar 22 testklipp med ffmpeg, spelar dem i appen (`--video-matrix`) och provar proxyn för de klipp som misslyckas. Resultatet hamnar i `reports/video-matrix-<os>.json`, och tabellen för Windows finns i `docs/SPEC.md`.
 
 ## Metadata och XMP
-- En tråd synkar XMP var 2:a sekund (`xmp::sync` i core). Statusraden visar *XMP: sparat*, *n väntar*, *n konflikter* eller *fel*. Klick på statusen går till första bilden med konflikt.
+- En tråd synkar XMP var 2:a sekund (`xmp::sync` i core). JPEG, HEIC, TIFF och DNG får dessutom märkningen inbäddad i själva filen (bilddatan rörs inte), eftersom Lightroom Classic inte läser sidecars för dem. Övriga RAW-filer ändras aldrig. Statusraden visar *XMP: sparat*, *n väntar*, *n konflikter* eller *fel*. Klick på statusen går till första bilden med konflikt.
 - Ändringar från andra program hämtas in och syns i appen inom några sekunder. När samma fält ändrats på båda sidor visas en gul konfliktruta i panelen med **Behåll Urvals** och **Ta filens**, och bilden märks *⚠ konflikt* i rutnätet.
 - **Kameror** i verktygsraden: klockkorrigering per kamerahus i sekunder. Den ändrar bara ordningen i jobbet, aldrig filerna.
 
@@ -61,6 +61,10 @@ Profilerna ligger som JSON-filer i `%APPDATA%\Fotourval\profiles`. Getty och Nyh
 - **Stämpel:** fotograf, upphovsrätt, credit, stad, land och bildtext fylls i på varje mottagen bild om fälten är tomma.
 - **Vidaresänd:** valda bilder (och/eller ett minsta betyg) med bildtext köas automatiskt till en mottagare. Om mottagarprofilen saknar uppgifter väntar bilden, och statusraden visar hur många som väntar.
 - Windows frågar om brandväggen första gången appen tar emot.
+
+## DNG
+- **Till DNG** i verktygsraden konverterar RAW-filerna för markerade bilder (eller alla som visas) med Adobe DNG Converter, förlustfritt och med förhandsvisning i full storlek. Varje DNG-fil kontrolleras mot originalet innan den används, märkningen följer med, och originalen flyttas till `RAW-original` i jobbet. Inga original tas bort.
+- Kräver Adobe DNG Converter: `winget install --id Adobe.DNGConverter`.
 
 ## Skärpebedömning
 - **Skärpa** i statusraden slår på bedömningen för jobbet. Bilderna bedöms i bakgrunden med lägsta prioritet, så att bläddringen aldrig blir långsammare, och statusraden visar hur många som är kvar och hur många som är att granska.

@@ -776,6 +776,30 @@ async fn export_run(ids: Vec<i64>, dest: String, original: bool, size: u32, qual
     .map_err(|e| e.to_string())?
 }
 
+/// Konverterar de valda bildernas RAW-filer till DNG (core::dng). Förlopp skickas som `dng-progress`.
+/// Gränssnittet öppnar jobbet på nytt efteråt, så att förhandsvisningarna pekar på DNG-filerna.
+#[tauri::command]
+async fn dng_convert(ids: Vec<i64>, app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = app.state::<AppState>().job.lock().unwrap().as_ref().ok_or("inget jobb öppet")?.dir.clone();
+        let r = fotourval_core::dng::convert(&dir, &ids, &|i, n| {
+            let _ = app.emit("dng-progress", (i, n));
+        })?;
+        let mut msg = format!("Konverterade {} till DNG: {:.0} MB → {:.0} MB. Originalen ligger i {}.", r.converted, r.bytes_before as f64 / 1e6, r.bytes_after as f64 / 1e6, fotourval_core::dng::ORIGINALS);
+        for m in r.skipped.iter().chain(&r.errors).take(5) {
+            msg.push_str(&format!("
+{m}"));
+        }
+        if r.skipped.len() + r.errors.len() > 5 {
+            msg.push_str(&format!("
+… och {} till", r.skipped.len() + r.errors.len() - 5));
+        }
+        Ok(msg)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Användaren tittar på `current`: P0 för den, P1 för grannarna; köade P0/P1 för andra bilder avbryts.
 #[tauri::command]
 fn focus(current: i64, neighbors: Vec<i64>, st: State<AppState>) {
@@ -858,7 +882,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, dng_convert, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit
         ])
