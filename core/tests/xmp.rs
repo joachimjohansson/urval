@@ -231,3 +231,26 @@ fn marks_are_embedded_in_tiff_without_touching_the_image_data() {
     assert_eq!(before, digest(&file), "bilddatan ändrades");
     assert!(fu(&["verify", j(&job)]).0);
 }
+
+/// Många filer (≥ 200) skrivs av flera ExifTool-processer: alla får betyget i sidecar och i JPEG,
+/// katalogen räknar dem som skrivna och `verify` stämmer.
+#[test]
+fn many_files_are_written_in_parallel_and_all_get_the_mark() {
+    let Some((_t, job)) = job("many", 250) else { return };
+    let mut c = fotourval_core::db::open(&job).unwrap();
+    let ids: Vec<i64> = fotourval_core::query::photos(&c).unwrap().iter().map(|p| p.id).collect();
+    assert_eq!(ids.len(), 250);
+    fotourval_core::query::set_marks(&mut c, &ids, Some(2), Some("green"), None).unwrap();
+    drop(c);
+    let (ok, out) = fu(&["xmp", j(&job)]);
+    assert!(ok && out.starts_with("skapade 250, skrev 0"), "{out}");
+    let mut et = ExifTool::start().unwrap();
+    let o = et.run(&["-s3", "-XMP-xmp:Rating", "-ext", "xmp", "-ext", "jpg", j(&job)].map(String::from)).unwrap();
+    // -s3 skriver bara värdet; övriga rader är ExifTools rubriker per fil och sammanfattningen.
+    let vals: Vec<&str> = o.stdout.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("====") && !l.contains("scanned") && !l.contains("files read")).collect();
+    assert_eq!(vals.len(), 500, "250 sidecars och 250 JPEG");
+    assert!(vals.iter().all(|v| *v == "2"), "{vals:?}");
+    assert!(fu(&["verify", j(&job)]).0);
+    let dirty: i64 = fotourval_core::db::open(&job).unwrap().query_row("SELECT COUNT(*) FROM file WHERE xmp_dirty = 1", [], |r| r.get(0)).unwrap();
+    assert_eq!(dirty, 0);
+}

@@ -468,7 +468,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
     - sortering *(byggd 2026-11-26)*
     - varning för platshållarfiler i molnsynkade mappar *(byggd 2026-11-26, Windows)*
     - formatmatris för bilder (kriterium 12) *(Windows, 28 provfiler från 22 kameror verifierade 2026-11-26, en med reservväg; NRW, PEF, SRW, IIQ, X3F, RWL och macOS/Linux återstår)*
-    - mätning av alla mål i 7.1 på referensdatorn (kriterium 13)
+    - mätning av alla mål i 7.1 på referensdatorn (kriterium 13) *(delvis 2026-11-26: 7 av 11 mätta; direkt RAW-zoom klarar inte målet)*
 - **Kontroller som kräver dig:**
   - import från riktiga kortläsare *(2026-11-26: import från ett kort i appen fungerade utan problem enligt dig; två kortläsare samtidigt är inte provat)*
   - XMP i Lightroom, Capture One eller Photo Mechanic (kriterium 8, A3). *2026-11-26: betygen följer med till Lightroom Classic (kontrollerat av dig); färg, avvisning och text är inte kontrollerade.*
@@ -1057,6 +1057,21 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
 - **Filterraden** ersätter rullistorna: flagga (vald, utan flagga, avvisad), betyg med ≥, = eller ≤ och fem stjärnor, färg (fem och *ingen*), typ (bilder, video) och skärpa (oskarp?, skarp), samt *Filter av*. Inget valt i en grupp = alla; flera val = något av dem.
 - **Provat:** filterlogiken i gränssnittet med en låtsad kärna (varje grupp och kombination, ≥/=/≤, *Filter av*), och mappdialogen i den riktiga appen.
 - **Zoom vid bläddring:** inzoomat (Z) stannar inzoomat när man bläddrar, med samma punkt i mitten räknat som andel av bilden, så att det fungerar mellan liggande och stående bilder. Den förra bilden ligger kvar tills nästa är laddad. Provat med låtsade bilder 4000×3000 och 3000×4500.
+
+### Mätningar mot 7.1 (2026-11-26, Windows, samma dator som spiken)
+Gjorda utan tangentbord och kortläsare: `cargo run --release --example bench -- <arbetsmapp> <raw med stor inbäddad bild> <raw som avkodas>` (jobb med 10 000 JPEG 160×120 öppnat utan import), appens start och minne med samma jobb, och import mot robocopy.
+
+| Mätpunkt | Mål | Uppmätt | Läge |
+|---|---|---|---|
+| Massbetyg på 1 000 bilder, katalogen | ≤ 1 s | p95 31 ms | **klarar** |
+| XMP-skrivning i bakgrunden | ≥ 50 filer/s | 112 filer/s (sidecar och inbäddat i JPEG). Först 34 filer/s; nu skrivs filer med samma ändring i ett ExifTool-anrop (100 åt gången), katalogen i en transaktion, och från 200 filer fördelas skrivningen på fyra ExifTool-processer. ExifTool tar själv cirka 8 ms per sidecar och 18 ms per JPEG här (realtidsskyddet på) | **klarar** |
+| Zoom till 100 %, inbäddad bild i full storlek (Nikon D850, 8256×5504) | ≤ 80 ms p95 | p95 7 ms (utan cache, filen i OS-cachen) | **klarar** |
+| Zoom till 100 %, RAW-avkodning | ≤ 1,5 s (45 MP) | Fuji X100S 16 MP: 1,55 s. Ingen 45 MP-provfil behöver avkodning: D850, R5, A7R V och X2D har stor inbäddad bild | **klarar inte** för direkt zoom; förberett i bakgrunden efter cirka 2 s på bilden |
+| Appstart med jobb på 10 000 bilder | ≤ 2 s varm, ≤ 4 s kall | fönstret 70–85 ms varm, 4,5 s första start; kärnans öppning av jobbet 0,65 s p95. Tiden till ritat rutnät är inte mätt | **troligen**; rutnätet behöver mätas i appen |
+| Minne, jobb på 10 000 bilder | ≤ 2 GB | 280–296 MB för appen och dess WebView2-processer | **klarar** |
+| Import mot referenskopiering | ≥ 90 % av robocopy `/J` | 81–88 MB/s mot robocopy 113–195 MB/s (42–78 %), en källa och mål på samma SSD, 1,2 GB | **osäkert**; behöver kort och separat destination |
+
+**Kvar att mäta (kräver dig):** bildbyte i storbild med och utan import, rullning i rutnätet, tid till första bild från ett isatt kort och import från två kort. `app/bench/keys.ps1` skickar riktiga tangenttryck och får inte köras medan datorn används.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

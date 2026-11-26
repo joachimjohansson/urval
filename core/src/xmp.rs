@@ -124,19 +124,24 @@ fn read_theirs(et: &mut ExifTool, paths: &[PathBuf]) -> Result<HashMap<String, F
 }
 
 fn write(et: &mut ExifTool, path: &Path, fields: &Fields) -> Result<(), String> {
+    write_many(et, &[path], fields).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Samma fält till flera filer i ett ExifTool-anrop.
+fn write_many(et: &mut ExifTool, paths: &[&Path], fields: &Fields) -> Result<(), String> {
     let mut args: Vec<String> = ["-overwrite_original", "-sep", ", "].iter().map(|s| s.to_string()).collect();
     let spec = spec();
     for (f, v) in fields {
         let tag = spec.iter().find(|s| s.0 == f).unwrap().1;
         args.push(format!("-{tag}={v}"));
     }
-    args.push(path.to_string_lossy().into_owned());
+    args.extend(paths.iter().map(|p| p.to_string_lossy().into_owned()));
     let o = et.run(&args).map_err(|e| e.to_string())?;
     let errs: Vec<&String> = o.errors.iter().filter(|e| !e.starts_with("Warning")).collect();
     if errs.is_empty() {
         Ok(())
     } else {
-        Err(format!("{}: {}", path.display(), errs.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("; ")))
+        Err(errs.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("; "))
     }
 }
 
@@ -229,7 +234,11 @@ pub fn sync(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Report,
     let to_read: Vec<PathBuf> = work.iter().filter(|w| w.4).map(|w| w.2.clone()).collect();
     let theirs_map = read_theirs(et, &to_read)?;
 
+    // Steg 1: slå ihop per fält och för in andra programs ändringar i katalogen. Skrivningarna samlas och görs i steg 2.
+    let tx = c.transaction().map_err(|e| e.to_string())?;
+    let mut pending: Vec<Pending> = vec![];
     for (r, rel, p, exists, changed) in work {
+        let c = &*tx;
         let theirs: Option<Fields> = if !exists {
             None
         } else if changed {
@@ -294,27 +303,119 @@ pub fn sync(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Report,
         }
         rep.conflicts += conflicts.len();
         rep.pulled += pulled as usize;
-        let mut seen = theirs.clone().unwrap_or_else(|| spec().iter().map(|s| (s.0.to_string(), String::new())).collect());
-        if !to_write.is_empty() {
-            if let Err(e) = write(et, &p, &to_write) {
-                rep.errors.push(e);
-                continue; // katalogen står kvar som ändrad och försöker igen nästa gång
-            }
-            if exists { rep.written += 1 } else { rep.created += 1 }
-            if embeds(&r.dest_rel) {
-                if let Err(e) = embed(c, et, r.id, &job.join(&r.dest_rel), &to_write) {
-                    rep.errors.push(e);
-                    continue; // sidecarn är skriven men filen inte: försök igen nästa gång
-                }
-            }
-            seen.extend(to_write);
-        }
-        if p.exists() {
-            save_state(c, r.id, &rel, &p, &seen, &new_base)?;
-        }
-        c.execute("UPDATE file SET xmp_dirty = 0 WHERE id = ?1", [r.id]).map_err(|e| e.to_string())?;
+        let seen = theirs.clone().unwrap_or_else(|| spec().iter().map(|s| (s.0.to_string(), String::new())).collect());
+        let embed = embeds(&r.dest_rel).then(|| job.join(&r.dest_rel));
+        pending.push(Pending { id: r.id, rel, sidecar: p, exists, embed, to_write, seen, new_base });
     }
+    tx.commit().map_err(|e| e.to_string())?;
+
+    // Steg 2: filer med exakt samma ändring (t.ex. betyg 3 på 1 000 bilder) skrivs i samma ExifTool-anrop.
+    // Misslyckas ett gemensamt anrop skrivs filerna en och en, så att felet hamnar på rätt fil.
+    let mut groups: BTreeMap<&Fields, Vec<usize>> = BTreeMap::new();
+    for (i, w) in pending.iter().enumerate().filter(|(_, w)| !w.to_write.is_empty()) {
+        groups.entry(&w.to_write).or_default().push(i);
+    }
+    let chunks: Vec<(&Fields, &[usize])> = groups.iter().flat_map(|(f, idx)| idx.chunks(100).map(move |c| (*f, c))).collect();
+    // Ett paket: sidecars, sedan själva filen för dem som bäddar in. Fel per fil, i paketets ordning.
+    let run = |et: &mut ExifTool, (fields, chunk): (&Fields, &[usize])| -> Vec<(usize, String)> {
+        let mut errs = vec![];
+        let sidecars: Vec<&Path> = chunk.iter().map(|&i| pending[i].sidecar.as_path()).collect();
+        let mut ok = vec![];
+        for (&i, r) in chunk.iter().zip(write_each(et, &sidecars, fields)) {
+            match r {
+                Ok(()) => ok.push(i),
+                Err(e) => errs.push((i, e)), // katalogen står kvar som ändrad och försöker igen nästa gång
+            }
+        }
+        let embeds: Vec<usize> = ok.into_iter().filter(|&i| pending[i].embed.is_some()).collect();
+        let files: Vec<&Path> = embeds.iter().map(|&i| pending[i].embed.as_deref().unwrap()).collect();
+        for (&i, r) in embeds.iter().zip(write_each(et, &files, fields)) {
+            if let Err(e) = r {
+                errs.push((i, e)); // sidecarn är skriven men filen inte: försök igen nästa gång
+            }
+        }
+        errs
+    };
+    // ExifTool skriver en fil i taget (cirka 8 ms för en sidecar och 18 ms för en JPEG med realtidsskydd på), så stora
+    // mängder fördelas på fler ExifTool-processer. Under 200 filer lönar det sig inte att starta dem.
+    let total: usize = chunks.iter().map(|c| c.1.len()).sum();
+    let errs: Vec<(usize, String)> = if total < 200 {
+        chunks.into_iter().flat_map(|c| run(et, c)).collect()
+    } else {
+        let workers = 4.min(chunks.len());
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            let hs: Vec<_> = (0..workers)
+                .map(|_| {
+                    s.spawn(|| {
+                        let mut own = match ExifTool::start() {
+                            Ok(e) => e,
+                            Err(e) => return vec![(usize::MAX, format!("ExifTool: {e}"))],
+                        };
+                        let mut out = vec![];
+                        loop {
+                            let k = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            let Some(c) = chunks.get(k) else { break };
+                            out.extend(run(&mut own, *c));
+                        }
+                        out
+                    })
+                })
+                .collect();
+            hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+        })
+    };
+    let mut failed = vec![false; pending.len()];
+    for (i, e) in errs {
+        if let Some(f) = failed.get_mut(i) {
+            *f = true;
+        }
+        rep.errors.push(e);
+    }
+
+    // Steg 3: katalogen i en transaktion (en väntan på disken i stället för fyra per fil).
+    let tx = c.transaction().map_err(|e| e.to_string())?;
+    for (w, failed) in pending.iter_mut().zip(failed) {
+        if failed {
+            continue;
+        }
+        if !w.to_write.is_empty() {
+            if w.exists { rep.written += 1 } else { rep.created += 1 }
+            if let Some(f) = &w.embed {
+                embedded(&tx, w.id, f)?;
+            }
+            w.seen.extend(w.to_write.clone());
+        }
+        if w.sidecar.exists() {
+            save_state(&tx, w.id, &w.rel, &w.sidecar, &w.seen, &w.new_base)?;
+        }
+        tx.execute("UPDATE file SET xmp_dirty = 0 WHERE id = ?1", [w.id]).map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
     Ok(rep)
+}
+
+/// En fil som synken ska skriva och sedan föra in i katalogen.
+struct Pending {
+    id: i64,
+    rel: String,
+    sidecar: PathBuf,
+    exists: bool,
+    /// Själva filen, när märkningen också bäddas in (JPEG, HEIC, TIFF, DNG).
+    embed: Option<PathBuf>,
+    to_write: Fields,
+    seen: Fields,
+    new_base: Fields,
+}
+
+/// Skriver samma fält till alla filerna i ett ExifTool-anrop; vid fel en och en. Ett resultat per fil.
+fn write_each(et: &mut ExifTool, paths: &[&Path], fields: &Fields) -> Vec<Result<(), String>> {
+    match paths {
+        [] => vec![],
+        [p] => vec![write(et, p, fields)],
+        _ if write_many(et, paths, fields).is_ok() => paths.iter().map(|_| Ok(())).collect(),
+        _ => paths.iter().map(|p| write(et, p, fields)).collect(),
+    }
 }
 
 /// Format där märkningen också bäddas in i själva filen: Lightroom Classic läser inte sidecars för dem
@@ -323,10 +424,9 @@ fn embeds(dest_rel: &str) -> bool {
     dest_rel.rsplit_once('.').is_some_and(|(_, e)| ["jpg", "jpeg", "heic", "heif", "hif", "tif", "tiff", "dng"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
-/// Skriver fälten i filen och för in filens nya storlek, tid och (för importerade filer) kontrollsumma i katalogen,
+/// För in den inbäddade filens nya storlek, tid och (för importerade filer) kontrollsumma i katalogen,
 /// så att `verify` och öppningen av mappen inte ser filen som ändrad utifrån.
-fn embed(c: &Connection, et: &mut ExifTool, id: i64, path: &Path, fields: &Fields) -> Result<(), String> {
-    write(et, path, fields)?;
+fn embedded(c: &Connection, id: i64, path: &Path) -> Result<(), String> {
     let m = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let had_hash: bool = c.query_row("SELECT hash IS NOT NULL FROM file WHERE id = ?1", [id], |r| r.get(0)).map_err(|e| e.to_string())?;
     let hash = if had_hash { Some(crate::copy::hash_file(path, &mut crate::copy::Buf::new(), false).map_err(|e| format!("{}: {e}", path.display()))?.0) } else { None };
