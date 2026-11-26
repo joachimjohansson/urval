@@ -28,7 +28,7 @@ Skriptet kopierar ExifTool från den lokala installationen (eller `FU_EXIFTOOL`)
 |---|---|
 | ← → (↑ ↓ i rutnätet) | bläddra; med Shift utökas markeringen |
 | Enter / Esc / G | storbild / tillbaka / rutnät (även **◀ Rutnät** eller dubbelklick i storbilden); i storbilden går ← → runt |
-| Z | 100 % (flytta bilden genom att klicka och dra eller skrolla; bläddring med ← → stannar inzoomad på samma ställe i nästa bild, räknat som andel av bilden): kamerans inbäddade bild i full storlek, eller RAW-avkodad när den inbäddade är under 3000 px (Fuji, äldre Canon, cirka 2 s). Märket visar källa och upplösning |
+| Z | 100 % (för RAW som avkodas visas förhandsvisningen direkt i 100 %-storlek och byts när den skarpa bilden är klar; flytta bilden genom att klicka och dra eller skrolla; bläddring med ← → stannar inzoomad på samma ställe i nästa bild, räknat som andel av bilden): kamerans inbäddade bild i full storlek, eller RAW-avkodad när den inbäddade är under 3000 px (Fuji, äldre Canon, cirka 2 s). Märket visar källa och upplösning |
 | 1–5, 0 | betyg, nollställ |
 | 6–9 | röd, gul, grön, blå (samma färg igen tar bort den) |
 | P / X / U | välj / avvisa / ta bort flagga (även knapparna **Välj** och **Avvisa**, som växlar) |

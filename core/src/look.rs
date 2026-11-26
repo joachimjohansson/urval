@@ -119,8 +119,18 @@ pub fn fit(src: &[u8], dst: &[u8], width: usize, height: usize) -> Lut {
     Lut(out)
 }
 
-/// Lägger LUT:en på RGB-bilden (trilinjär interpolation).
+/// Lägger LUT:en på RGB-bilden (trilinjär interpolation), fördelat på processorns kärnor.
 pub fn apply(lut: &Lut, rgb: &mut [u8]) {
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let chunk = (rgb.len() / 3).div_ceil(threads).max(1) * 3;
+    std::thread::scope(|s| {
+        for part in rgb.chunks_mut(chunk) {
+            s.spawn(move || apply_part(lut, part));
+        }
+    });
+}
+
+fn apply_part(lut: &Lut, rgb: &mut [u8]) {
     for p in rgb.chunks_exact_mut(3) {
         let ((r, fr), (g, fg), (b, fb)) = (cell(p[0]), cell(p[1]), cell(p[2]));
         let mut out = [0f32; 3];

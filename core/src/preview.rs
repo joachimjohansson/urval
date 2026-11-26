@@ -36,7 +36,7 @@ impl Level {
         match self {
             Level::Thumb => "t",
             Level::Screen => "s",
-            Level::Full => "f5", // 5: RAW-avkodad med kamerans färger (utan kanter i anpassningen), så äldre cache gäller inte
+            Level::Full => "f6", // 6: RAW-avkodad med kamerans färger, en JPEG-kodning, så äldre cache gäller inte
         }
     }
 }
@@ -205,13 +205,23 @@ pub fn render_for_analysis(path: &Path, io: &Io) -> Result<Vec<u8>, String> {
     render_with(path, Level::Full, SCREEN_EDGE, io, false, false)
 }
 
-/// Den RAW-avkodade bilden med den inbäddade bildens färger (crate::look). `None` om det inte går, t.ex. annan beskärning.
-fn with_camera_look(decoded: &[u8], embedded: &[u8], orientation: u8) -> Option<Vec<u8>> {
-    let (mut rgb, w, h) = decode_rgb(decoded).ok()?;
+/// Ger den RAW-avkodade bilden (RGB) den inbäddade bildens färger (crate::look). `None` om det inte går, t.ex. annan
+/// beskärning; bilden är då orörd.
+fn with_camera_look(rgb: &mut [u8], w: u32, h: u32, embedded: &[u8], orientation: u8) -> Option<()> {
     let (small, _, _) = scale_jpeg(embedded, 256, orientation).ok()?;
     let (reference, rw, rh) = decode_rgb(&small).ok()?;
-    crate::look::match_look(&mut rgb, w, h, &reference, rw, rh).then_some(())?;
-    encode_rgb(&rgb, w, h, 92).ok()
+    crate::look::match_look(rgb, w, h, &reference, rw, rh).then_some(())
+}
+
+/// Långsidan som 100 % får när RAW-filen behöver avkodas (L2), så att gränssnittet kan visa förhandsvisningen i rätt
+/// storlek medan avkodningen pågår. `None` när 100 % går fort (inbäddad bild i full storlek, JPEG m.fl.) eller är okänd.
+pub fn decoded_long_edge(path: &Path) -> Option<u32> {
+    if !is_raw(path) {
+        return None;
+    }
+    let (jpeg, _, sensor) = raw_thumb_sized(path).ok()?;
+    let long = crate::export::jpeg_long_edge(&jpeg);
+    (sensor > 0 && (long < crate::export::FULL_EMBEDDED_MIN || (long as u64) * 10 < (sensor as u64) * 9)).then_some(sensor)
 }
 
 fn render_with(path: &Path, level: Level, screen_edge: u32, io: &Io, true_100: bool, look: bool) -> Result<Vec<u8>, String> {
@@ -223,9 +233,16 @@ fn render_with(path: &Path, level: Level, screen_edge: u32, io: &Io, true_100: b
             // shortcut: LibRaw läser filen själv utanför enhetens lås och hela bilden avkodas (sekunder); cropbox och
             // uppackning i förväg (SPEC R2) behövs om 100 % ska gå under 0,5 s direkt.
             // Klarar inte LibRaw filen (t.ex. en kamera som är nyare än biblioteket) visas den inbäddade bilden i stället.
-            if let Ok(j) = crate::export::decode_raw_jpeg(path, 0, 92, true) {
-                // 100 % får kamerans färger (den inbäddade bildens look); skärpebedömningen behåller den neutrala.
-                let j = if true_100 && look { with_camera_look(&j, &jpeg, orientation).unwrap_or(j) } else { j };
+            // 100 % får kamerans färger (den inbäddade bildens look) direkt på LibRaws bildpunkter, så att bilden bara
+            // kodas till JPEG en gång; skärpebedömningen behåller den neutrala.
+            if true_100 && look {
+                if let Ok((mut rgb, w, h)) = crate::export::decode_raw_rgb(path, true) {
+                    let _ = with_camera_look(&mut rgb, w, h, &jpeg, orientation);
+                    if let Ok(j) = encode_rgb(&rgb, w, h, 92) {
+                        return Ok(mark_raw(&j));
+                    }
+                }
+            } else if let Ok(j) = crate::export::decode_raw_jpeg(path, 0, 92, true) {
                 return Ok(mark_raw(&j));
             }
         }

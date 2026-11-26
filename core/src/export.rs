@@ -252,6 +252,23 @@ pub(crate) fn decode_raw_jpeg(path: &Path, max_edge: u32, quality: i32, fast: bo
     }
 }
 
+/// RAW-avkodad bild som RGB8 (rättvänd), utan JPEG emellan.
+#[cfg(windows)]
+pub(crate) fn decode_raw_rgb(path: &Path, fast: bool) -> Result<(Vec<u8>, u32, u32), String> {
+    use std::os::windows::ffi::OsStrExt;
+    let w: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let (mut rgb, mut iw, mut ih) = (std::ptr::null_mut(), 0, 0);
+    match unsafe { fu_raw_decode_rgb(w.as_ptr(), if fast { 2 } else { 0 }, &mut rgb, &mut iw, &mut ih) } {
+        0 => Ok((take(rgb, (iw as std::os::raw::c_ulong) * (ih as std::os::raw::c_ulong) * 3), iw as u32, ih as u32)),
+        e => Err(format!("{}: RAW-avkodningen misslyckades ({e})", path.display())),
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn decode_raw_rgb(path: &Path, _: bool) -> Result<(Vec<u8>, u32, u32), String> {
+    Err(format!("{}: RAW-avkodning är bara byggd för Windows än", path.display()))
+}
+
 #[cfg(not(windows))]
 pub(crate) fn decode_raw_jpeg(path: &Path, _: u32, _: i32, _: bool) -> Result<Vec<u8>, String> {
     Err(format!("{}: RAW-avkodning är bara byggd för Windows än", path.display()))

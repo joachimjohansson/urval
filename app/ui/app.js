@@ -288,20 +288,9 @@ function zoomCenter() {
 }
 
 // 100 % för aktuell bild, med `rel` (andel av bilden) mitt i vyn. Den förra bilden ligger kvar tills den här är laddad.
-async function zoomIn(rel) {
-  const p = view[cur];
-  $('badge').textContent = RAW.test(p.name) ? 'Laddar full upplösning (RAW-avkodning kan ta några sekunder)…' : 'Laddar full upplösning…';
-  const img = new Image();
-  let fromRaw = false;
-  try {
-    const blob = await (await fetch(url('f', p.id, 0))).blob();
-    // Kärnan märker RAW-avkodade bilder (L2) med en JPEG-kommentar i början; se RAW_MARK i core/src/preview.rs.
-    fromRaw = new TextDecoder('latin1').decode(await blob.slice(0, 32).arrayBuffer()).includes('Urval L2 RAW');
-    img.src = URL.createObjectURL(blob);
-    try { await img.decode(); } finally { URL.revokeObjectURL(img.src); } // bilden är avkodad; blobben behövs inte mer
-  } catch { if (zoomed) $('badge').textContent = 'Ingen förhandsvisning i full upplösning'; return; }
-  if (!zoomed || view[cur]?.id !== p.id) return;
-  img.style.width = `${img.naturalWidth / devicePixelRatio}px`; // 100 % = en bildpunkt per skärmpunkt
+// Bygger den inzoomade vyn med `img` i bredden `cssWidth` och `rel` (andel av bilden) mitt i vyn.
+function zoomBox(img, cssWidth, rel) {
+  img.style.width = `${cssWidth}px`;
   img.draggable = false; // webbläsarens egen bilddragning skulle annars ta över musen
   const box = document.createElement('div');
   box.className = 'zoom';
@@ -309,6 +298,38 @@ async function zoomIn(rel) {
   $('stage').replaceChildren(box);
   box.scrollLeft = rel.x * box.scrollWidth - box.clientWidth / 2;
   box.scrollTop = rel.y * box.scrollHeight - box.clientHeight / 2;
+}
+
+async function zoomIn(rel) {
+  const p = view[cur];
+  $('badge').textContent = RAW.test(p.name) ? 'Laddar full upplösning (RAW-avkodning kan ta några sekunder)…' : 'Laddar full upplösning…';
+  const img = new Image();
+  let fromRaw = false, preview = false;
+  try {
+    const full = fetch(url('f', p.id, 0)).then((r) => r.blob());
+    // RAW som behöver avkodas: dröjer full upplösning visas förhandsvisningen direkt i 100 %-storlek (oskarp) och byts
+    // när den avkodade bilden är klar. Ligger den redan i cachen kommer den inom en bildruta och då hoppas det över.
+    const hint = RAW.test(p.name) ? invoke('zoom_hint', { id: p.id }).catch(() => null) : Promise.resolve(null);
+    const quick = await Promise.race([full.then(() => true, () => true), new Promise((r) => setTimeout(() => r(false), 150))]);
+    if (!quick) {
+      const long = await hint;
+      const screen = long && (await load(p.id, 0).p.catch(() => null));
+      if (screen && zoomed && view[cur]?.id === p.id) {
+        const ph = screen.cloneNode();
+        zoomBox(ph, (screen.naturalWidth * long) / Math.max(screen.naturalWidth, screen.naturalHeight) / devicePixelRatio, rel);
+        $('badge').textContent = 'Förhandsvisning · avkodar RAW för 100 % …';
+        preview = true;
+      }
+    }
+    const blob = await full;
+    // Kärnan märker RAW-avkodade bilder (L2) med en JPEG-kommentar i början; se RAW_MARK i core/src/preview.rs.
+    fromRaw = new TextDecoder('latin1').decode(await blob.slice(0, 32).arrayBuffer()).includes('Urval L2 RAW');
+    img.src = URL.createObjectURL(blob);
+    try { await img.decode(); } finally { URL.revokeObjectURL(img.src); } // bilden är avkodad; blobben behövs inte mer
+  } catch { if (zoomed) $('badge').textContent = 'Ingen förhandsvisning i full upplösning'; return; }
+  if (!zoomed || view[cur]?.id !== p.id) return;
+  // Har man dragit i förhandsvisningen under tiden behålls det stället.
+  zoomBox(img, img.naturalWidth / devicePixelRatio, preview ? zoomCenter() : rel); // 100 % = en bildpunkt per skärmpunkt
   $('badge').textContent = `100 % · ${fromRaw ? `RAW-avkodad, ${$('camera-look').checked ? 'kamerans färger' : 'neutrala färger'}` : RAW.test(p.name) ? 'Kamerans inbäddade JPEG' : p.pair?.length ? 'Kamerans JPEG' : 'Originalfil'} ${img.naturalWidth}×${img.naturalHeight}`;
 }
 
@@ -1268,6 +1289,7 @@ async function saveReport() {
   if (!d) return ready();
   try { await openJob(d); } finally { ready(); }
   if (args.includes('--loupe') && view.length) setMode('loupe');
+  if (args.includes('--zoom') && view.length) { setMode('loupe'); toggleZoom(); } // för tester utan tangentbord
   // För skärmbildstester (bench/shot.ps1 -Click): `--click id,wait:2000,id` trycker på knappar i appen själv,
   // så att inga riktiga mus- eller tangenttryck behövs.
   const c = args.indexOf('--click');

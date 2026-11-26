@@ -847,6 +847,14 @@ fn dng_stop(st: State<AppState>) {
     st.dng_stop.store(true, Ordering::SeqCst);
 }
 
+/// Långsidan för 100 % när bilden RAW-avkodas (annars `None`): gränssnittet visar förhandsvisningen i den storleken
+/// medan avkodningen pågår.
+#[tauri::command]
+async fn zoom_hint(id: i64, app: tauri::AppHandle) -> Option<u32> {
+    let path = app.state::<AppState>().job.lock().unwrap().as_ref()?.items.get(&id)?.path.clone();
+    tauri::async_runtime::spawn_blocking(move || fotourval_core::preview::decoded_long_edge(&path)).await.ok().flatten()
+}
+
 /// Användaren tittar på `current`: P0 för den, P1 för grannarna; köade P0/P1 för andra bilder avbryts.
 #[tauri::command]
 fn focus(current: i64, neighbors: Vec<i64>, st: State<AppState>) {
@@ -936,7 +944,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, app_ready, cloud_only, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, set_camera_look, dng_plan, dng_convert, dng_stop, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            open_job, app_ready, cloud_only, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit
         ])
