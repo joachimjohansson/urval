@@ -42,6 +42,8 @@ struct AppState {
     live_status: Arc<Mutex<LiveStatus>>,
     /// Skärpebedömningar som väntar i schemaläggaren för det öppna jobbet.
     sharp_left: Arc<std::sync::atomic::AtomicUsize>,
+    /// Sätts av Stoppa i DNG-dialogen; konverteringen slutar efter filen som håller på.
+    dng_stop: std::sync::atomic::AtomicBool,
 }
 
 // ---------- skärpebedömning (steg 12) ----------
@@ -783,28 +785,42 @@ async fn export_run(ids: Vec<i64>, dest: String, original: bool, size: u32, qual
     .map_err(|e| e.to_string())?
 }
 
-/// Konverterar de valda bildernas RAW-filer till DNG (core::dng). Förlopp skickas som `dng-progress`.
-/// Gränssnittet öppnar jobbet på nytt efteråt, så att förhandsvisningarna pekar på DNG-filerna.
+/// Hur många RAW-filer de valda bilderna har och hur stora de är, för frågan i DNG-dialogen.
 #[tauri::command]
-async fn dng_convert(ids: Vec<i64>, app: tauri::AppHandle) -> Result<String, String> {
+fn dng_plan(ids: Vec<i64>, st: State<AppState>) -> Result<(usize, u64), String> {
+    let dir = st.job.lock().unwrap().as_ref().ok_or("inget jobb öppet")?.dir.clone();
+    fotourval_core::dng::plan(&dir, &ids)
+}
+
+#[derive(Serialize)]
+struct DngResult {
+    converted: usize,
+    bytes_before: u64,
+    bytes_after: u64,
+    stopped: usize,
+    problems: Vec<String>,
+}
+
+/// Konverterar de valda bildernas RAW-filer till DNG (core::dng). Förlopp skickas som `dng-progress`.
+/// `dng_stop` avbryter efter filen som håller på. Gränssnittet öppnar jobbet på nytt efteråt.
+#[tauri::command]
+async fn dng_convert(ids: Vec<i64>, app: tauri::AppHandle) -> Result<DngResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let dir = app.state::<AppState>().job.lock().unwrap().as_ref().ok_or("inget jobb öppet")?.dir.clone();
-        let r = fotourval_core::dng::convert(&dir, &ids, &|i, n| {
-            let _ = app.emit("dng-progress", (i, n));
+        let st = app.state::<AppState>();
+        let dir = st.job.lock().unwrap().as_ref().ok_or("inget jobb öppet")?.dir.clone();
+        st.dng_stop.store(false, Ordering::SeqCst);
+        let r = fotourval_core::dng::convert(&dir, &ids, &st.dng_stop, &|p| {
+            let _ = app.emit("dng-progress", p);
         })?;
-        let mut msg = format!("Konverterade {} till DNG: {:.0} MB → {:.0} MB. Originalen ligger i {}.", r.converted, r.bytes_before as f64 / 1e6, r.bytes_after as f64 / 1e6, fotourval_core::dng::ORIGINALS);
-        for m in r.skipped.iter().chain(&r.errors).take(5) {
-            msg.push_str(&format!("
-{m}"));
-        }
-        if r.skipped.len() + r.errors.len() > 5 {
-            msg.push_str(&format!("
-… och {} till", r.skipped.len() + r.errors.len() - 5));
-        }
-        Ok(msg)
+        Ok(DngResult { converted: r.converted, bytes_before: r.bytes_before, bytes_after: r.bytes_after, stopped: r.stopped, problems: r.skipped.into_iter().chain(r.errors).collect() })
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn dng_stop(st: State<AppState>) {
+    st.dng_stop.store(true, Ordering::SeqCst);
 }
 
 /// Användaren tittar på `current`: P0 för den, P1 för grannarna; köade P0/P1 för andra bilder avbryts.
@@ -846,6 +862,7 @@ fn main() {
     let cache = cache::Cache::new(cache::default_dir(), 20 << 30).expect("kunde inte skapa cachemappen");
     let previews = Previews::new(cache, sched::Scheduler::default_threads(), preview::SCREEN_EDGE);
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // Windows standardläge tar inte hänsyn till ett aktivitetsfält till höger eller överst; lägg fönstret
             // mitt i arbetsytan (skärmen utan aktivitetsfält) och krymp det om det inte får plats.
@@ -869,7 +886,7 @@ fn main() {
             }
             Ok(())
         })
-        .manage(AppState { job: Mutex::new(None), previews, generation: Arc::default(), xmp: Arc::default(), meta_et: Mutex::new(None), queue_error: Arc::default(), live: Mutex::new(None), live_status: Arc::default(), sharp_left: Arc::default() })
+        .manage(AppState { job: Mutex::new(None), previews, generation: Arc::default(), xmp: Arc::default(), meta_et: Mutex::new(None), queue_error: Arc::default(), live: Mutex::new(None), live_status: Arc::default(), sharp_left: Arc::default(), dng_stop: Default::default() })
         .register_asynchronous_uri_scheme_protocol("fu", |ctx, req, responder| {
             let app = ctx.app_handle().clone();
             let st = app.state::<AppState>();
@@ -889,7 +906,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, cloud_only, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, dng_convert, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            open_job, cloud_only, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, dng_plan, dng_convert, dng_stop, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit
         ])

@@ -583,7 +583,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 names.iter().map(|n| c.query_row("SELECT id FROM file WHERE dest_rel = ?1", [n.as_str()], |r| r.get(0)).map_err(|_| format!("{n} finns inte i jobbet"))).collect::<Result<_, _>>()?
             };
             drop(c);
-            let r = fotourval_core::dng::convert(&job, &ids, &|i, n| if n > 0 { eprint!("\rkonverterar {i}/{n}") })?;
+            let r = fotourval_core::dng::convert(&job, &ids, &std::sync::atomic::AtomicBool::new(false), &|p| if p.total > 0 { eprint!("\rkonverterar {}/{}", p.done, p.total) })?;
             eprintln!();
             println!("konverterade {}, {:.1} MB → {:.1} MB, hoppade över {}, fel {}", r.converted, r.bytes_before as f64 / 1e6, r.bytes_after as f64 / 1e6, r.skipped.len(), r.errors.len());
             for m in r.skipped.iter().chain(&r.errors) {

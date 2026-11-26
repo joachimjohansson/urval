@@ -24,7 +24,7 @@ Skriptet kopierar ExifTool från den lokala installationen (eller `FU_EXIFTOOL`)
 |---|---|
 | ← → (↑ ↓ i rutnätet) | bläddra; med Shift utökas markeringen |
 | Enter / Esc / G | storbild / tillbaka / rutnät (även **◀ Rutnät** eller dubbelklick i storbilden); i storbilden går ← → runt |
-| Z | 100 %: kamerans inbäddade bild i full storlek, eller RAW-avkodad när den inbäddade är under 3000 px (Fuji, äldre Canon, cirka 2 s). Märket visar källa och upplösning |
+| Z | 100 % (bläddring med ← → stannar inzoomad på samma ställe i nästa bild, räknat som andel av bilden): kamerans inbäddade bild i full storlek, eller RAW-avkodad när den inbäddade är under 3000 px (Fuji, äldre Canon, cirka 2 s). Märket visar källa och upplösning |
 | 1–5, 0 | betyg, nollställ |
 | 6–9 | röd, gul, grön, blå (samma färg igen tar bort den) |
 | P / X / U | välj / avvisa / ta bort flagga (även knapparna **Välj** och **Avvisa**, som växlar) |
@@ -35,7 +35,7 @@ Skriptet kopierar ExifTool från den lokala installationen (eller `FU_EXIFTOOL`)
 | Ctrl+E | exportera markerade eller alla som visas: JPEG i vald storlek eller originalfiler, med förlopp. *Mottagare* väljer en profil (t.ex. Getty) som sätter format och storlek och kontrollerar varje bild före leverans |
 | F9 | spara mätrapport (Event Timing) i `reports/` |
 
-Rullistorna efter *Visa:* är filter och ändrar inga bilder; *Sortera* ordnar efter tid, namn, betyg eller kamera. Filer som bara finns i molnet (OneDrive) laddas inte ner; appen säger hur många som inte visas. RAW+JPEG visas som en bild (kamerans JPEG), och märkning och text gäller båda filerna. Filtret tillämpas när det ändras, inte när en bild märks, så en bild man just avvisat försvinner inte under markören. Visar filtret inga bilder står det så, med knappen *Visa alla bilder*.
+**Filterraden** under verktygsraden visar bara bilder som matchar och ändrar inga bilder: flagga (vald, utan flagga, avvisad), betyg (≥, = eller ≤ ett antal stjärnor; samma stjärna igen tar bort filtret), färg (fem färger och *ingen färg*), typ (bilder, video) och skärpa (oskarp?, skarp). Flera val i samma grupp betyder något av dem; inget valt betyder alla. *Filter av* tar bort alla filter och sökningen. *Sortera* ordnar efter tid, namn, betyg eller kamera. **Välj mapp…** öppnar Utforskarens mappdialog; fältet går också att klistra in en sökväg i. Filer som bara finns i molnet (OneDrive) laddas inte ner; appen säger hur många som inte visas. RAW+JPEG visas som en bild (kamerans JPEG), och märkning och text gäller båda filerna. Filtret tillämpas när det ändras, inte när en bild märks, så en bild man just avvisat försvinner inte under markören. Visar filtret inga bilder står det så, med knappen *Visa alla bilder*.
 
 ## Video
 Video spelas i storbilden via Tauris asset-protokoll, som stöder `Range` och därmed spolning. Bara jobbmappen och proxymappen är tillåtna. Om WebView inte kan spela klippet skapas en H.264-proxy automatiskt, och märket säger det: *Uppspelningskopia (H.264) · originalet är mpeg2video*. Mellanslag startar och pausar. Rutnätet visar ▶ och längden.
@@ -66,7 +66,7 @@ Profilerna ligger som JSON-filer i `%APPDATA%\Fotourval\profiles`. Getty och Nyh
 - Windows frågar om brandväggen första gången appen tar emot.
 
 ## DNG
-- **Till DNG** i verktygsraden konverterar RAW-filerna för markerade bilder (eller alla som visas) med Adobe DNG Converter, förlustfritt och med förhandsvisning i full storlek. Varje DNG-fil kontrolleras mot originalet innan den används, märkningen följer med, och originalen flyttas till `RAW-original` i jobbet. Inga original tas bort.
+- **Till DNG** i verktygsraden öppnar en dialog som visar hur många RAW-filer och hur stora de är. **Konvertera** startar, förloppet visar fil för fil och hur mycket som sparats (eller om filerna blev större), och **Stoppa** avbryter efter filen som håller på. Konverteringen gäller RAW-filerna för markerade bilder (eller alla som visas), med Adobe DNG Converter, förlustfritt och med förhandsvisning i full storlek. Varje DNG-fil kontrolleras mot originalet innan den används, märkningen följer med, och originalen flyttas till `RAW-original` i jobbet. Inga original tas bort.
 - Kräver Adobe DNG Converter: `winget install --id Adobe.DNGConverter`.
 
 ## Skärpebedömning

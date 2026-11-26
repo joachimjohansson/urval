@@ -16,7 +16,8 @@ let mode = 'grid';        // 'grid' | 'loupe'
 let zoomed = false;
 let dir = 1;              // senaste bläddringsriktning
 let cols = 1;
-const filt = { rating: 0, flag: 'all', color: 'all', sharp: 'all', text: '', sort: 'time' };
+// Mängderna i filtret: tom = alla. Flera val i samma grupp = något av dem.
+const filt = { flag: new Set(), rating: 0, ratingOp: 'ge', color: new Set(), kind: new Set(), sharp: new Set(), text: '', sort: 'time' };
 const pre = new Map();    // id -> { ready, p: Promise<img> } för storbild
 const cells = new Map();  // id -> rutnätscell
 
@@ -45,13 +46,14 @@ function status() {
 
 // ---------- filter ----------
 function passes(p) {
-  if (p.rating < filt.rating) return false;
-  if (filt.flag === 'pick' && p.flag !== 'pick') return false;
-  if (filt.flag === 'notreject' && p.flag === 'reject') return false;
-  if (filt.flag === 'reject' && p.flag !== 'reject') return false;
-  if (filt.color !== 'all' && p.color !== filt.color) return false;
-  if (filt.sharp === 'flagged' && !p.sharp?.flagged) return false;
-  if (filt.sharp === 'ok' && (!p.sharp || p.sharp.flagged)) return false;
+  if (filt.flag.size && !filt.flag.has(p.flag || 'none')) return false;
+  if (filt.rating) {
+    const r = p.rating, n = filt.rating;
+    if (filt.ratingOp === 'ge' ? r < n : filt.ratingOp === 'eq' ? r !== n : r > n) return false;
+  }
+  if (filt.color.size && !filt.color.has(p.color || 'none')) return false;
+  if (filt.kind.size && !filt.kind.has(isVideo(p) ? 'video' : 'photo')) return false;
+  if (filt.sharp.size && !(p.sharp && filt.sharp.has(p.sharp.flagged ? 'flagged' : 'ok'))) return false;
   if (!filt.text) return true;
   const hay = `${p.name} ${p.camera} ${p.caption} ${p.keywords} ${p.creator}`.toLowerCase();
   return filt.text.split(/\s+/).every((w) => hay.includes(w));
@@ -276,6 +278,18 @@ async function toggleZoom() {
   zoomed = !zoomed;
   showRegion();
   if (!zoomed) { show(); return; }
+  await zoomIn({ x: 0.5, y: 0.5 });
+}
+
+// Den punkt i bilden (andel av bredd och höjd) som ligger mitt i den inzoomade vyn.
+function zoomCenter() {
+  const box = $('stage').querySelector('.zoom');
+  return box ? { x: (box.scrollLeft + box.clientWidth / 2) / box.scrollWidth, y: (box.scrollTop + box.clientHeight / 2) / box.scrollHeight } : { x: 0.5, y: 0.5 };
+}
+
+// 100 % för aktuell bild, med `rel` (andel av bilden) mitt i vyn. Den förra bilden ligger kvar tills den här är laddad.
+async function zoomIn(rel) {
+  const p = view[cur];
   $('badge').textContent = RAW.test(p.name) ? 'Laddar full upplösning (RAW-avkodning kan ta några sekunder)…' : 'Laddar full upplösning…';
   const img = new Image();
   let fromRaw = false;
@@ -292,8 +306,8 @@ async function toggleZoom() {
   box.className = 'zoom';
   box.append(img);
   $('stage').replaceChildren(box);
-  box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
-  box.scrollTop = (box.scrollHeight - box.clientHeight) / 2;
+  box.scrollLeft = rel.x * box.scrollWidth - box.clientWidth / 2;
+  box.scrollTop = rel.y * box.scrollHeight - box.clientHeight / 2;
   $('badge').textContent = `100 % · ${fromRaw ? 'RAW-avkodad' : RAW.test(p.name) ? 'Kamerans inbäddade JPEG' : p.pair?.length ? 'Kamerans JPEG' : 'Originalfil'} ${img.naturalWidth}×${img.naturalHeight}`;
 }
 
@@ -322,8 +336,11 @@ function move(d, extend) {
     ensureVisible();
     renderGrid();
   } else {
-    zoomed = false;
+    // Inzoomat stannar inzoomat på samma ställe i nästa bild (utom video).
+    const rel = zoomCenter(), keep = zoomed && !isVideo(view[cur]);
+    zoomed = keep;
     show();
+    if (keep) zoomIn(rel);
   }
   status();
 }
@@ -399,14 +416,40 @@ async function openJob(d) {
 $('open').onclick = () => openJob($('dir').value);
 $('to-grid').onclick = () => setMode('grid');
 $('loupe').addEventListener('dblclick', () => setMode('grid'));
-const FILTERS = [['f-rating', 'rating'], ['f-flag', 'flag'], ['f-color', 'color'], ['f-sharp', 'sharp'], ['f-sort', 'sort']];
-for (const [id, key] of FILTERS) {
-  $(id).onchange = (e) => { filt[key] = key === 'rating' ? +e.target.value : e.target.value; e.target.blur(); applyFilter(); };
+$('f-sort').onchange = (e) => { filt.sort = e.target.value; e.target.blur(); applyFilter(); };
+
+// ---------- filterraden ----------
+function filterActive() {
+  return !!(filt.flag.size || filt.rating || filt.color.size || filt.kind.size || filt.sharp.size || filt.text);
 }
-$('empty-reset').onclick = () => {
-  for (const [id, key] of FILTERS.filter(([, k]) => k !== 'sort')) { $(id).selectedIndex = 0; filt[key] = key === 'rating' ? 0 : $(id).value; }
-  $('search').value = ''; filt.text = '';
-  applyFilter();
+function paintFilterbar() {
+  for (const b of document.querySelectorAll('#filterbar [data-f]')) b.setAttribute('aria-pressed', String(filt[b.dataset.f].has(b.dataset.v)));
+  for (const b of document.querySelectorAll('#filterbar .star')) b.classList.toggle('on', +b.dataset.star <= filt.rating);
+  $('f-rating-op').value = filt.ratingOp;
+  $('filter-off').disabled = !filterActive();
+}
+function changeFilter(fn) { fn(); paintFilterbar(); applyFilter(); }
+for (const b of document.querySelectorAll('#filterbar [data-f]')) {
+  b.onclick = () => { b.blur(); changeFilter(() => { const s = filt[b.dataset.f]; s.has(b.dataset.v) ? s.delete(b.dataset.v) : s.add(b.dataset.v); }); };
+}
+for (const b of document.querySelectorAll('#filterbar .star')) {
+  // Samma stjärna igen tar bort betygsfiltret.
+  b.onclick = () => { b.blur(); changeFilter(() => { filt.rating = filt.rating === +b.dataset.star ? 0 : +b.dataset.star; }); };
+}
+$('f-rating-op').onchange = (e) => { e.target.blur(); changeFilter(() => { filt.ratingOp = e.target.value; }); };
+// Filter av tar bort alla filter och sökningen men behåller sorteringen.
+function resetFilters() {
+  changeFilter(() => {
+    for (const k of ['flag', 'color', 'kind', 'sharp']) filt[k].clear();
+    filt.rating = 0; filt.ratingOp = 'ge'; filt.text = ''; $('search').value = '';
+  });
+}
+$('filter-off').onclick = (e) => { e.currentTarget.blur(); resetFilters(); };
+$('empty-reset').onclick = resetFilters;
+$('browse').onclick = async (e) => {
+  e.currentTarget.blur();
+  const d = await window.__TAURI__.dialog.open({ directory: true, title: 'Välj mapp med bilder', defaultPath: $('dir').value.trim() || undefined });
+  if (d) openJob(d);
 };
 // Knapparna växlar: samma flagga igen tar bort den (tangenterna P/X sätter, U tar bort).
 for (const [id, flag] of [['mark-pick', 'pick'], ['mark-reject', 'reject']]) {
@@ -570,7 +613,7 @@ $('xmp').onclick = (e) => {
 let searchTimer = 0;
 $('search').oninput = (e) => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => { filt.text = e.target.value.trim().toLowerCase(); applyFilter(); }, 150);
+  searchTimer = setTimeout(() => { filt.text = e.target.value.trim().toLowerCase(); paintFilterbar(); applyFilter(); }, 150);
 };
 
 $('cams-open').onclick = async (e) => {
@@ -728,23 +771,49 @@ for (const id of ['exp-dest', 'exp-mode', 'exp-size', 'exp-quality', 'exp-sel', 
 }
 
 // ---------- DNG ----------
+const mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${Math.round(b / 1e6)} MB`);
+let dngIds = [], dngRunning = false;
+function dngSaved(before, after) {
+  if (!before) return '';
+  const pct = Math.round(Math.abs(1 - after / before) * 100);
+  return after <= before ? `Sparat: ${mb(before - after)} (${mb(before)} → ${mb(after)}, ${pct} % mindre)` : `Blev större: ${mb(after - before)} (${mb(before)} → ${mb(after)}, ${pct} % större)`;
+}
 $('dng-open').onclick = async (e) => {
   e.currentTarget.blur();
   const targets = sel.size > 1 ? view.filter((p) => sel.has(p.id)) : view;
-  const raws = targets.filter((p) => [p.name, ...(p.pair || [])].some((n) => RAW.test(n) && !/\.dng$/i.test(n)));
-  if (!raws.length) return toast('Inga RAW-filer att konvertera bland bilderna som visas.');
-  if (!confirm(`Konvertera ${raws.length} bild${raws.length > 1 ? 'er' : ''} till DNG med Adobe DNG Converter?
-
-DNG-filen läggs där originalet låg, med märkningen. Originalen flyttas till mappen RAW-original i jobbet och tas inte bort.`)) return;
-  const btn = $('dng-open');
-  btn.disabled = true;
-  try {
-    toast(await invoke('dng_convert', { ids: raws.map((p) => p.id) }));
-    await openJob($('dir').value);
-  } catch (err) { toast(`DNG-konverteringen misslyckades: ${err}`); }
-  finally { btn.disabled = false; btn.textContent = 'Till DNG'; }
+  dngIds = targets.map((p) => p.id);
+  let n, bytes;
+  try { [n, bytes] = await invoke('dng_plan', { ids: dngIds }); } catch (err) { return toast(err); }
+  if (!n) return toast('Inga RAW-filer att konvertera bland bilderna som visas (DNG-filer hoppas över).');
+  // Förlustfri DNG blev 51–102 % av originalet i provet (Fuji runt 60 %, Canon runt 85 %); en grov uppskattning.
+  $('dng-summary').textContent = `${n} RAW-fil${n > 1 ? 'er' : ''} bland ${sel.size > 1 ? 'de markerade' : 'bilderna som visas'}, totalt ${mb(bytes)}. Okomprimerade RAW (t.ex. Fuji) blir ofta 35–50 % mindre; redan komprimerade (CR3, NEF) kan bli större.`;
+  $('dng-run').hidden = true; $('dng-problems').replaceChildren(); $('dng-saved').textContent = ''; $('dng-status').textContent = '';
+  $('dng-go').hidden = false; $('dng-go').disabled = false; $('dng-stop').hidden = true; $('dng-close').textContent = 'Avbryt'; $('dng-close').hidden = false;
+  $('dng').showModal();
 };
-window.__TAURI__.event.listen('dng-progress', (e) => { const [i, n] = e.payload; $('dng-open').textContent = i < n ? `DNG ${i}/${n}` : 'Till DNG'; });
+$('dng-go').onclick = async () => {
+  dngRunning = true;
+  $('dng-go').hidden = true; $('dng-stop').hidden = false; $('dng-stop').disabled = false; $('dng-close').hidden = true;
+  $('dng-run').hidden = false; $('dng-progress').value = 0;
+  let r;
+  try { r = await invoke('dng_convert', { ids: dngIds }); } catch (err) { r = { converted: 0, bytes_before: 0, bytes_after: 0, stopped: 0, problems: [String(err)] }; }
+  dngRunning = false;
+  $('dng-status').textContent = `Klart: ${r.converted} konverterade${r.stopped ? `, ${r.stopped} kvar (stoppad)` : ''}${r.problems.length ? `, ${r.problems.length} med problem` : ''}. Originalen ligger i RAW-original.`;
+  $('dng-saved').textContent = dngSaved(r.bytes_before, r.bytes_after);
+  $('dng-problems').replaceChildren(...r.problems.map((m) => Object.assign(document.createElement('li'), { textContent: m })));
+  $('dng-stop').hidden = true; $('dng-close').hidden = false; $('dng-close').textContent = 'Stäng';
+  if (r.converted) await openJob($('dir').value);
+};
+$('dng-stop').onclick = (e) => { e.currentTarget.disabled = true; $('dng-status').textContent = 'Stoppar efter filen som håller på …'; invoke('dng_stop'); };
+$('dng-close').onclick = () => $('dng').close();
+// Esc stänger inte dialogen medan konverteringen pågår; Stoppa är vägen ut.
+$('dng').addEventListener('cancel', (e) => { if (dngRunning) e.preventDefault(); });
+window.__TAURI__.event.listen('dng-progress', (e) => {
+  const p = e.payload;
+  $('dng-progress').max = p.total || 1; $('dng-progress').value = p.done;
+  if (p.current && !$('dng-stop').disabled) $('dng-status').textContent = `${p.done + 1} av ${p.total}: ${p.current}`;
+  $('dng-saved').textContent = dngSaved(p.bytes_before, p.bytes_after);
+});
 
 $('exp-open').onclick = (e) => {
   e.currentTarget.blur();

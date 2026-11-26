@@ -29,6 +29,8 @@ pub struct Report {
     pub bytes_after: u64,
     pub skipped: Vec<String>,
     pub errors: Vec<String>,
+    /// Filer som inte konverterades för att man stoppade.
+    pub stopped: usize,
 }
 
 /// Kamera, tid och pixelstorlek enligt ExifTool, för att jämföra original och DNG. DNG anger hela sensorytan som
@@ -42,36 +44,66 @@ fn identity(et: &mut ExifTool, p: &Path) -> Result<(String, String, String), Str
     Ok((size, s("Model"), s("DateTimeOriginal")))
 }
 
-/// Konverterar de valda bildernas RAW-filer (hela bild-enheter; DNG och andra format hoppas över).
-/// `progress(klara, totalt)`.
-pub fn convert(job: &Path, ids: &[i64], progress: &dyn Fn(usize, usize)) -> Result<Report, String> {
-    let exe = find().ok_or("Adobe DNG Converter hittades inte (installera den eller sätt FU_DNG_CONVERTER)")?;
-    let mut et = ExifTool::start().map_err(|e| format!("ExifTool: {e}"))?;
-    let mut c = db::open(job).map_err(|e| e.to_string())?;
-    // Märkningen ska ligga i sidecarn innan konverteraren läser den.
-    xmp::sync(&mut c, job, &mut et)?;
-    let ids = crate::query::with_members(&c, ids).map_err(|e| e.to_string())?;
-    let mut rep = Report::default();
-    let mut todo: Vec<(i64, String, bool)> = vec![];
+/// RAW-filer (inte DNG) bland de valda bildernas hela bild-enheter: (id, sökväg i jobbet, har kontrollsumma, storlek).
+fn todo(c: &rusqlite::Connection, ids: &[i64]) -> Result<Vec<(i64, String, bool, u64)>, String> {
+    let ids = crate::query::with_members(c, ids).map_err(|e| e.to_string())?;
+    let mut out = vec![];
     for id in ids {
-        let Some((rel, had_hash)): Option<(String, bool)> =
-            c.query_row("SELECT dest_rel, hash IS NOT NULL FROM file WHERE id = ?1 AND state = 'committed'", [id], |r| Ok((r.get(0)?, r.get(1)?))).ok()
+        let Some((rel, had_hash, size)): Option<(String, bool, i64)> =
+            c.query_row("SELECT dest_rel, hash IS NOT NULL, size FROM file WHERE id = ?1 AND state = 'committed'", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok()
         else {
             continue;
         };
         let p = Path::new(&rel);
         if preview::is_raw(p) && !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dng")) {
-            todo.push((id, rel, had_hash));
+            out.push((id, rel, had_hash, size as u64));
         }
     }
+    Ok(out)
+}
+
+/// Hur många RAW-filer som skulle konverteras och hur stora de är, för frågan innan man börjar.
+pub fn plan(job: &Path, ids: &[i64]) -> Result<(usize, u64), String> {
+    let t = todo(&db::open(job).map_err(|e| e.to_string())?, ids)?;
+    Ok((t.len(), t.iter().map(|t| t.3).sum()))
+}
+
+/// Läget under konverteringen: klara av totalt, filen som konverteras nu och storleken före och efter för de klara.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Progress {
+    pub done: usize,
+    pub total: usize,
+    pub current: String,
+    pub bytes_before: u64,
+    pub bytes_after: u64,
+}
+
+/// Konverterar de valda bildernas RAW-filer (hela bild-enheter; DNG och andra format hoppas över).
+/// `stop` kontrolleras mellan filerna: den fil som håller på blir klar, resten lämnas orörda.
+pub fn convert(job: &Path, ids: &[i64], stop: &std::sync::atomic::AtomicBool, progress: &dyn Fn(&Progress)) -> Result<Report, String> {
+    use std::sync::atomic::Ordering;
+    let exe = find().ok_or("Adobe DNG Converter hittades inte (installera den eller sätt FU_DNG_CONVERTER)")?;
+    let mut et = ExifTool::start().map_err(|e| format!("ExifTool: {e}"))?;
+    let mut c = db::open(job).map_err(|e| e.to_string())?;
+    // Märkningen ska ligga i sidecarn innan konverteraren läser den.
+    xmp::sync(&mut c, job, &mut et)?;
+    let todo = todo(&c, ids)?;
+    let mut rep = Report::default();
     let tmp = job.join(db::CATALOG_DIR).join("dng-tmp");
-    for (i, (id, rel, had_hash)) in todo.iter().enumerate() {
-        progress(i, todo.len());
+    let report = |done: usize, current: &str, rep: &Report| {
+        progress(&Progress { done, total: todo.len(), current: current.to_string(), bytes_before: rep.bytes_before, bytes_after: rep.bytes_after })
+    };
+    for (i, (id, rel, had_hash, _)) in todo.iter().enumerate() {
+        if stop.load(Ordering::SeqCst) {
+            rep.stopped = todo.len() - i;
+            break;
+        }
+        report(i, rel, &rep);
         if let Err(e) = convert_one(&exe, &mut et, &c, job, &tmp, *id, rel, *had_hash, &mut rep) {
             rep.errors.push(format!("{rel}: {e}"));
         }
     }
-    progress(todo.len(), todo.len());
+    report(todo.len() - rep.stopped, "", &rep);
     let _ = std::fs::remove_dir_all(&tmp);
     Ok(rep)
 }

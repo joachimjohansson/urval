@@ -470,7 +470,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
     - formatmatris för bilder (kriterium 12) *(Windows, 28 provfiler från 22 kameror verifierade 2026-11-26, en med reservväg; NRW, PEF, SRW, IIQ, X3F, RWL och macOS/Linux återstår)*
     - mätning av alla mål i 7.1 på referensdatorn (kriterium 13)
 - **Kontroller som kräver dig:**
-  - import från riktiga kortläsare
+  - import från riktiga kortläsare *(2026-11-26: import från ett kort i appen fungerade utan problem enligt dig; två kortläsare samtidigt är inte provat)*
   - XMP i Lightroom, Capture One eller Photo Mechanic (kriterium 8, A3). *2026-11-26: betygen följer med till Lightroom Classic (kontrollerat av dig); färg, avvisning och text är inte kontrollerade.*
   - live-flödet med din kamera
   - skärpebedömningen på ett gallrat jobb
@@ -1026,7 +1026,7 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
 - **Verktyg:** Adobe DNG Converter 19.0 (gratis, stängd källkod, installerad med winget), körs som eget program som FFmpeg och ExifTool. `FU_DNG_CONVERTER` pekar på en annan plats.
 - **Flöde per fil** (`core/src/dng.rs`): XMP-synken körs först, eftersom konverteraren läser sidecarn och då tar med märkningen. Sedan konverteras filen (`-c -p2`) till en tillfällig mapp och kontrolleras mot originalet: bildstorlek (DNG:s `DefaultCropSize` mot originalets bildstorlek), kameramodell och tid enligt ExifTool, och att LibRaw kan öppna den. Därefter läggs DNG-filen där originalet låg, katalogens rad pekar om till den (samma id, så märkning och bedömning finns kvar), och originalet flyttas till `RAW-original/` i jobbet. Ingenting skrivs över och inga original tas bort.
 - 100 % blir snabbare: förhandsvisningen i full storlek gör att L2-avkodningen inte behövs (8 ms mot cirka 2 s för Fuji).
-- **Appen:** *Till DNG* i verktygsraden konverterar markerade bilder, eller alla som visas, efter en fråga, och öppnar sedan jobbet på nytt. **CLI:** `fu dng <jobb> [filnamn]...`.
+- **Appen:** *Till DNG* öppnar en dialog med antal RAW-filer och total storlek, **Konvertera** och **Stoppa** (avbryter efter filen som håller på; resten lämnas orörda), förlopp fil för fil och sparat utrymme. Jobbet öppnas på nytt efteråt. Provat i appen på kopior: stopp efter 2 av 6, och Fuji + Canon 6D 55 → 38 MB. **Canon CR3 blev större** (107 → 124 MB för R5 och M6 II), eftersom CR3 redan är komprimerat och förhandsvisningen i full storlek tar plats; dialogen säger då *Blev större*. **CLI:** `fu dng <jobb> [filnamn]...`.
 - **Testat:** `tests/dng.rs` mot en riktig RAW-fil (`FU_TEST_RAW`), i en mapp som öppnats utan import: märkningen ligger i DNG-filen och i katalogen, originalet ligger orört i `RAW-original`, nästa öppning hittar inget nytt och en andra körning gör inget. Kontrollerat i appen på kopior av två RAF och i CLI på kopior av tre RAF och tre CR2 (`verify` grön).
 - **Luckor:**
   - Kamerans bildstil följer inte med i förhandsvisningen (Fujis filmsimuleringar blir Adobes tolkning), och tillverkarnas egna program kan inte läsa DNG.
@@ -1051,6 +1051,12 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
 - **Ikonen** är V-märket (V som bildtratt) på en marinblå ruta (#202F52) med ljust V (#F5F3EE) och orange bildrutor (#FF8A00). Källorna ligger i `app/branding/`: dina SVG:er för ordmärket och V:et, `ikon.svg` och `ikon-liten.svg`.
 - **Provat ner till 16 px** på ljust och mörkt aktivitetsfält: V:et utan ruta fungerar bara mot ena bakgrunden (det ljusa försvinner mot ljust, det marinblå mot mörkt), och en ljus ruta flyter ihop med ljust aktivitetsfält; den marinblå rutan syns mot båda. Vid 16 och 24 px blir de små bildrutorna bruna fläckar, så `icon.ico` har en förenklad version (V och en ruta i tratten) i 16 och 24 px och hela märket från 32 px.
 - **Lucka:** vid 32 px är de små rutorna fortfarande grova.
+
+### Mappväljare och filterrad (2026-11-26, `app/`)
+- **Välj mapp…** öppnar Windows mappdialog (Tauris dialogtillägg, `tauri-plugin-dialog`, behörigheten `dialog:allow-open`), med den öppna mappen som start. Fältet för sökväg finns kvar.
+- **Filterraden** ersätter rullistorna: flagga (vald, utan flagga, avvisad), betyg med ≥, = eller ≤ och fem stjärnor, färg (fem och *ingen*), typ (bilder, video) och skärpa (oskarp?, skarp), samt *Filter av*. Inget valt i en grupp = alla; flera val = något av dem.
+- **Provat:** filterlogiken i gränssnittet med en låtsad kärna (varje grupp och kombination, ≥/=/≤, *Filter av*), och mappdialogen i den riktiga appen.
+- **Zoom vid bläddring:** inzoomat (Z) stannar inzoomat när man bläddrar, med samma punkt i mitten räknat som andel av bilden, så att det fungerar mellan liggande och stående bilder. Den förra bilden ligger kvar tills nästa är laddad. Provat med låtsade bilder 4000×3000 och 3000×4500.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

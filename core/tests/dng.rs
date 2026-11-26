@@ -29,7 +29,14 @@ fn opened_folder_converts_to_dng_keeps_marks_and_moves_the_original_aside() {
     query::set_marks(&mut c, &[id], Some(4), Some("red"), Some("pick")).unwrap();
     drop(c);
 
-    let r = dng::convert(&dir, &[id], &|_, _| {}).unwrap();
+    // Stoppad innan den börjat: ingenting konverteras och filen räknas som stoppad.
+    let r = dng::convert(&dir, &[id], &std::sync::atomic::AtomicBool::new(true), &|_| {}).unwrap();
+    assert_eq!((r.converted, r.stopped), (0, 1));
+    assert!(dir.join(&name).is_file());
+
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    assert_eq!(dng::plan(&dir, &[id]).unwrap(), (1, original.len() as u64));
+    let r = dng::convert(&dir, &[id], &stop, &|_| {}).unwrap();
     assert_eq!((r.converted, r.errors.len()), (1, 0), "{:?}", r.errors);
     let stem = name.rsplit_once('.').unwrap().0;
     let dng_file = dir.join(format!("{stem}.dng"));
@@ -47,6 +54,7 @@ fn opened_folder_converts_to_dng_keeps_marks_and_moves_the_original_aside() {
     assert_eq!(o.stdout.split_whitespace().collect::<Vec<_>>(), ["4", "Red"], "märkningen ska ligga i DNG-filen");
 
     // En andra körning gör inget.
-    let r = dng::convert(&dir, &[id], &|_, _| {}).unwrap();
+    let r = dng::convert(&dir, &[id], &stop, &|_| {}).unwrap();
     assert_eq!((r.converted, r.errors.len()), (0, 0));
+    assert_eq!(dng::plan(&dir, &[id]).unwrap(), (0, 0), "inget kvar att konvertera");
 }
