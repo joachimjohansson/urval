@@ -220,7 +220,7 @@ discovered → queued → copying → copied → verified → committed
 
 ## 5. Formatmatris
 
-Ska publiceras som verifierad tabell per OS. Kolumner: **igenkänning · miniatyr · högupplöst visning · metadata läs · metadata skriv**. Planerad motor:
+Ska publiceras som verifierad tabell per OS. Kolumner: **igenkänning · miniatyr · högupplöst visning · metadata läs · metadata skriv**. Planerad motor (ursprunglig plan; den uppmätta tabellen nedan visar vad som faktiskt används):
 
 | Format | Igenkänning | Miniatyr / högupplöst | Metadata läs | Metadata skriv |
 |---|---|---|---|---|
@@ -233,6 +233,26 @@ Ska publiceras som verifierad tabell per OS. Kolumner: **igenkänning · miniaty
 | WebP | Ja | libwebp | ExifTool | Sidecar |
 | AVIF, JPEG XL | Ja | libavif/libjxl (v2) | ExifTool | Sidecar |
 | Video: MP4/MOV (H.264, HEVC), MXF, AVI, MTS | Ja | ffmpeg-miniatyr; uppspelning: se nedan | ExifTool/ffprobe | XMP-sidecar |
+
+**Uppmätt på Windows 11, bilder** (2026-11-26, `cargo run --release --example format_matrix -- <provfiler>`, rapport i `app/reports/format-matrix-windows.json`). Varje provfil körs i ett eget jobb genom import, miniatyr, full upplösning, metadata (ExifTool och tid), märkning (betyg i sidecar och, för JPEG/HEIC/TIFF/DNG, i filen) och JPEG-export i 1024 px. Motorn som faktiskt används: LibRaw för RAW och DNG, libjpeg-turbo för JPEG, FFmpeg för HEIC, TIFF, PNG, WebP, AVIF och JPEG XL, ExifTool för metadata.
+
+| Format (provfil) | Import | Miniatyr | Full upplösning | Metadata läs | Metadata skriv | JPEG-export | Läge |
+|---|---|---|---|---|---|---|---|
+| CR2, Canon 6D | ok | ok | inbäddad 5472×3648 | ok, tid ur filen | sidecar | ok | **verifierad** |
+| CR2, Canon 1Ds Mark II | ok | ok | RAW-avkodad 3335×5010 | ok, tid ur filen | sidecar | ok (RAW-avkodad) | **verifierad** |
+| RAF, Fuji X100S (X-Trans) | ok | ok | RAW-avkodad 4934×3296 | ok, tid ur filen | sidecar | ok | **verifierad** |
+| DNG, iPhone X | ok | ok | inbäddad 3024×4032 | ok, tid ur filen | sidecar + inbäddad | ok | **verifierad** |
+| DNG, Lightroom (Fuji) | ok | ok | RAW-avkodad 4936×3296 | ok, tid ur filen | sidecar + inbäddad | ok | **verifierad** |
+| HEIC, iPhone X | ok | ok | 3088×2320 | ok, tid ur filen | sidecar + inbäddad | ok | **verifierad** |
+| JPEG | ok | ok | 1600×1200 | ok, tid ur filen | sidecar + inbäddad | ok | **verifierad** |
+| TIFF 8 och 16 bit | ok | ok | 1600×1200 | ok | sidecar + inbäddad | ok | **verifierad** |
+| PNG | ok | ok | 1600×1200 | ok | sidecar | ok | **verifierad** |
+| WebP | ok | ok | 1600×1200 | ok | sidecar | ok | **verifierad** |
+| AVIF | ok | ok | 1600×1200 | ok | sidecar | ok | **verifierad** |
+| JPEG XL | ok | ok | 1600×1200 | ok | sidecar | ok | **verifierad** |
+| CR3, NEF, NRW, ARW, ORF, RW2, PEF, SRW, 3FR, IIQ, X3F, RWL | – | – | – | – | – | – | **ej provad** (inga provfiler; samma väg som CR2/RAF via LibRaw) |
+
+Provfilerna för HEIC, CR2, RAF och DNG är kopior av dina egna; JPEG, TIFF, PNG, WebP, AVIF och JPEG XL är skapade med FFmpeg och saknar kamera-EXIF (därför används filens tid). Varje cell gäller en fil per format och kamera, inte hela formatet. Fler kameror behövs för kriterium 12 fullt ut (avsnitt 7.2: raw.pixls.us). macOS och Linux är inte mätta.
 
 **Video verifieras med container och kodek var för sig, per OS.** Förväntat läge innan mätning: H.264/MP4 spelas på alla tre. HEVC på Windows kräver systemets HEVC-tillägg, och på Linux beror det på GStreamer-plugins. ProRes och XAVC-varianter är osäkra. Reservvägen är en proxyfil i H.264 som skapas med ffmpeg i bakgrunden.
 
@@ -433,7 +453,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
   - **D. Det mindre:**
     - sortering *(byggd 2026-11-26)*
     - varning för platshållarfiler i molnsynkade mappar *(byggd 2026-11-26, Windows)*
-    - formatmatris för bilder (kriterium 12)
+    - formatmatris för bilder (kriterium 12) *(Windows, 13 provfiler verifierade 2026-11-26; fler kameror och macOS/Linux återstår)*
     - mätning av alla mål i 7.1 på referensdatorn (kriterium 13)
 - **Kontroller som kräver dig:**
   - import från riktiga kortläsare
