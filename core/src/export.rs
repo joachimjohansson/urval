@@ -176,8 +176,8 @@ pub fn plan_for(c: &Connection, job: &Path, dest: &Path, sel: &Selection, mode: 
                 }
             }
             Mode::Jpeg { .. } => {
-                // Kamerans JPEG om paret har en, annars RAW-filen.
-                let pick = m.iter().find(|r| is_jpeg(&r.1)).or_else(|| m.iter().find(|r| is_raw(&r.1)));
+                // Kamerans JPEG om paret har en, annars RAW-filen, annars en annan stillbild (HEIC, TIFF, PNG …).
+                let pick = m.iter().find(|r| is_jpeg(&r.1)).or_else(|| m.iter().find(|r| is_raw(&r.1))).or_else(|| m.iter().find(|r| preview::is_ffmpeg_still(Path::new(&r.1))));
                 match pick {
                     Some(r) => p.items.push(Planned { id: r.0, src: r.1.clone(), out: format!("{}.jpg", stem(&r.1)), raw: is_raw(&r.1), sidecar: None, text: r.5.clone() }),
                     None if m.iter().all(|r| crate::video::is_video(&r.1)) => p.skipped.extend(m.iter().map(|r| r.1.clone())),
@@ -279,8 +279,13 @@ fn render(path: &Path, raw: bool, max_edge: u32, quality: i32) -> Result<(Vec<u8
         }
         return decode_raw_jpeg(path, max_edge, quality, false).map(|b| (b, true, None));
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let o = jpeg_orientation(&bytes);
+    let (bytes, o) = if preview::is_ffmpeg_still(path) {
+        preview::source_jpeg(path, &crate::sched::Io::none())?
+    } else {
+        let b = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let o = jpeg_orientation(&b);
+        (b, o)
+    };
     if max_edge == 0 && o == 1 {
         return Ok((bytes, false, None)); // redan rätt: kopiera pixlarna orörda
     }

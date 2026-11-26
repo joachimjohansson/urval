@@ -148,9 +148,13 @@ fn every_request_is_answered_once_even_when_shared_or_cancelled() {
 #[test]
 fn unsupported_format_gives_an_error_not_a_crash() {
     let t = Tmp::new("unsup");
-    let p = t.0.join("bild.heic");
-    fs::write(&p, b"inte en riktig heic").unwrap();
+    let p = t.0.join("bild.psd");
+    fs::write(&p, b"okant format").unwrap();
     assert!(preview::render(&p, Level::Thumb, 0, &Io::none()).unwrap_err().contains("ingen förhandsvisning"));
+    // En trasig fil i ett format som stöds ger ett fel, inte en krasch.
+    let p = t.0.join("trasig.heic");
+    fs::write(&p, b"inte en riktig heic").unwrap();
+    assert!(preview::render(&p, Level::Thumb, 0, &Io::none()).is_err());
 }
 
 #[test]
@@ -173,4 +177,34 @@ fn cli_creates_thumbs_and_screens_once_then_serves_from_cache() {
     let o = fu(&["preview", job.to_str().unwrap(), "IMG_0001.JPG", "thumb"]);
     let path = String::from_utf8_lossy(&o.stdout).trim().to_string();
     assert_eq!(size(&fs::read(path).unwrap()), (213, 320), "stående bild ska vara roterad");
+}
+
+/// HEIC/TIFF/PNG/WebP avkodas med FFmpeg. Filerna skapas med ffmpeg (hoppas över utan ffmpeg);
+/// TIFF-filen får orientering 6 med exiftool, om den finns, och ska då komma ut stående.
+#[test]
+fn other_still_formats_get_previews_and_tiff_orientation_is_applied() {
+    if Command::new("ffmpeg").arg("-version").output().is_err() {
+        eprintln!("ffmpeg saknas, testet hoppas över");
+        return;
+    }
+    let t = Tmp::new("formats");
+    let ff = |args: &[&str]| assert!(Command::new("ffmpeg").args(["-v", "error", "-y"]).args(args).status().unwrap().success(), "{args:?}");
+    let png = t.0.join("a.png");
+    ff(&["-f", "lavfi", "-i", "testsrc2=s=1200x800", "-frames:v", "1", png.to_str().unwrap()]);
+    for (name, extra) in [("a16.tif", vec!["-pix_fmt", "rgb48le"]), ("a.webp", vec![]), ("rot.tif", vec![])] {
+        let mut a = vec!["-i", png.to_str().unwrap()];
+        a.extend(extra);
+        let out = t.0.join(name);
+        a.push(out.to_str().unwrap());
+        ff(&a);
+    }
+    let rotated = Command::new("exiftool").args(["-q", "-overwrite_original", "-Orientation#=6"]).arg(t.0.join("rot.tif")).status().is_ok_and(|s| s.success());
+    let io = Io::none();
+    for name in ["a.png", "a16.tif", "a.webp", "rot.tif"] {
+        let p = t.0.join(name);
+        let want = if name == "rot.tif" && rotated { (800, 1200) } else { (1200, 800) };
+        assert_eq!(size(&preview::render(&p, Level::Full, 2560, &io).unwrap()), want, "{name} full");
+        let (w, h) = size(&preview::render(&p, Level::Thumb, 2560, &io).unwrap());
+        assert_eq!(w.max(h), 320, "{name} miniatyr");
+    }
 }

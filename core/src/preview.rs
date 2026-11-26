@@ -110,7 +110,7 @@ pub(crate) fn jpeg_orientation(jpeg: &[u8]) -> u8 {
 }
 
 /// Källbilden som JPEG + orientering. Läsningen sker under enhetens lås.
-fn source_jpeg(path: &Path, io: &Io) -> Result<(Vec<u8>, u8), String> {
+pub(crate) fn source_jpeg(path: &Path, io: &Io) -> Result<(Vec<u8>, u8), String> {
     let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
     if RAW_EXT.contains(&ext.as_str()) {
         return io.read(|| raw_thumb(path));
@@ -125,8 +125,19 @@ fn source_jpeg(path: &Path, io: &Io) -> Result<(Vec<u8>, u8), String> {
         let o = jpeg_orientation(&b);
         return Ok((b, o));
     }
-    // shortcut: HEIF/TIFF/PNG/WebP saknar förhandsvisning tills libheif m.fl. kopplas in (SPEC 5).
+    if is_ffmpeg_still(path) {
+        // FFmpeg vänder själv bilden enligt filens orientering (HEIF irot, TIFF Orientation), så den blir 1 här.
+        // shortcut: en FFmpeg-process per bild (cirka 0,3 s för 12 MP HEIC); libheif m.fl. om rutnätet blir för långsamt.
+        return io.read(|| crate::video::frame_jpeg(path, 0)).map(|b| (b, 1));
+    }
     Err(format!("{}: formatet har ingen förhandsvisning än", path.display()))
+}
+
+/// Stillbilder som avkodas med FFmpeg, som appen redan har för video: HEIC/HEIF, TIFF, PNG, WebP, AVIF och JPEG XL.
+const FFMPEG_STILL: &[&str] = &["heic", "heif", "hif", "tif", "tiff", "png", "webp", "avif", "jxl"];
+
+pub(crate) fn is_ffmpeg_still(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| FFMPEG_STILL.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 #[cfg(windows)]

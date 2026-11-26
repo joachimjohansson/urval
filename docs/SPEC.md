@@ -427,7 +427,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 
 **Kvar till v1 (Windows), genomgånget 2026-11-23** mot omfattningen i avsnitt 2 och kriterierna i avsnitt 8:
 - **Byggsteg:**
-  - **A. Format:** förhandsvisning och JPEG-export för HEIC/HEIF, TIFF, PNG och WebP.
+  - **A. Format:** förhandsvisning och JPEG-export för HEIC/HEIF, TIFF, PNG och WebP. *Byggt 2026-11-26 via FFmpeg; formatmatrisen (kriterium 12) återstår.*
   - **B. RAW-avkodning i bakgrunden (L2)** för 100 % och skärpebedömning när den inbäddade bilden är för liten. *Första delen byggd 2026-11-25; cropbox och uppackning i förväg återstår.*
   - **C. RAW+JPEG som en bild** i rutnätet, märkning och filter.
   - **D. Det mindre:**
@@ -958,6 +958,17 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Kamerans bildstil följer inte med. En svartvit filmsimulering i Fuji visas i färg i 100 %, medan rutnät och storbild visar den inbäddade svartvita bilden.
   - Hela bilden avkodas vid zoom (cirka 2 s). Cropbox och uppackning i förväg (R2) behövs för målet ≤ 0,5 s.
   - LibRaw läser filen utanför enhetens lås i schemaläggaren.
+
+### Fler bildformat (2026-11-26, `core/`)
+- HEIC/HEIF, TIFF, PNG, WebP, AVIF och JPEG XL avkodas med **FFmpeg**, som appen redan använder för video, i stället för libheif (LGPL) och fler bibliotek. Inget nytt beroende, och licensfrågan A1 påverkas inte, eftersom FFmpeg körs som eget program.
+- FFmpeg vänder själv bilden enligt filens orientering (HEIF `irot`, TIFF Orientation), så förhandsvisningen sätter orientering 1. Kontrollerat med iPhone X HEIC (Rotate 180) och TIFF med orientering 6.
+- Förhandsvisning (alla nivåer), skärpebedömning och JPEG-export använder samma väg. Exporten tar kamerans JPEG om den finns, annars RAW-filen, annars den här stillbilden. EXIF från originalet (kamera, tid) följer med och orienteringen blir *normal*.
+- **Mätt:** iPhone X HEIC 3088×2320 cirka 0,3 s per nivå (en FFmpeg-process per bild).
+- **Testat:** `tests/previews.rs` skapar PNG, 16-bitars TIFF, WebP och TIFF med orientering 6 med ffmpeg och kontrollerar storlek och vändning; en trasig HEIC ger fel i stället för krasch. Dina två HEIC-filer är kontrollerade i förhandsvisning, export (full och 2048 px) och skärpebedömning.
+- **Luckor:**
+  - Genomskinlighet (PNG, WebP) plattas till utan bakgrundsval.
+  - En process per bild: ett rutnät med tusentals HEIC blir långsamt första gången. libheif eller WIC om det behövs.
+  - Formatmatrisen med verifierade celler per format (kriterium 12) är inte gjord; AVIF och JPEG XL är inte provade.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 
