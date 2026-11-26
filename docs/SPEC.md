@@ -1073,6 +1073,14 @@ Gjorda utan tangentbord och kortläsare: `cargo run --release --example bench --
 
 **Kvar att mäta (kräver dig):** bildbyte i storbild med och utan import, rullning i rutnätet, tid till första bild från ett isatt kort och import från två kort. `app/bench/keys.ps1` skickar riktiga tangenttryck och får inte köras medan datorn används.
 
+### Kamerans färger i RAW-avkodad 100 % (2026-11-26, `core/src/look.rs`)
+- LibRaw ger en neutral tolkning utan kameraprofil, tonkurva eller filmsimulering, så 100 % såg platt ut jämfört med förhandsvisningen. Tillverkarnas profiler finns inte att få, men varje RAW-fil har looken i sin inbäddade bild (kamerans JPEG, eller Lightroms tolkning i en DNG därifrån).
+- 100 % räknar därför fram en 3D-LUT (17³) från den avkodade bilden nedskalad till den inbäddade bildens storlek (cirka 256 px) och lägger den på hela den avkodade bilden med trilinjär interpolation. Bildpunkter vid kanter räknas inte (en liten förskjutning mellan bilderna gav annars mörka prickar runt lampor), och tabellen jämnas ut lätt. Har bilderna olika format (annan beskärning) används den neutrala tolkningen.
+- Följer med: tonkurva, mättnad, vitbalans, svartvita filmsimuleringar och Lightroom-justeringar i en DNG. Följer inte med: brusreducering och skärpning, så 100 % visar filens eget brus.
+- **Kryssrutan *Kamerans färger i 100 %*** i verktygsraden (på från början, sparas mellan körningar) slår av matchningen och visar LibRaws neutrala tolkning; märket säger *kamerans färger* eller *neutrala färger*. De två varianterna har egna cachenycklar, och inställningen läses när bilden begärs, så att nyckel och innehåll hör ihop. Provat i appen åt båda hållen.
+- Skärpebedömningen använder den neutrala tolkningen som förut. Exporten från RAW använder den också (ändras vid behov).
+- **Testat:** enhetstester i `look.rs` (inlärd S-kurva och mättnad på 1000×750 från 200×150 med medelfel under 3 av 255, svartvit förebild ger svartvitt, annat format lämnas orört). Jämfört på din Lightroom-DNG, Fuji med svartvit filmsimulering och Canon 1Ds II. Tar 0,4–0,8 s extra ovanpå avkodningen.
+
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 
 ---

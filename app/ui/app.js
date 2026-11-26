@@ -308,7 +308,7 @@ async function zoomIn(rel) {
   $('stage').replaceChildren(box);
   box.scrollLeft = rel.x * box.scrollWidth - box.clientWidth / 2;
   box.scrollTop = rel.y * box.scrollHeight - box.clientHeight / 2;
-  $('badge').textContent = `100 % · ${fromRaw ? 'RAW-avkodad' : RAW.test(p.name) ? 'Kamerans inbäddade JPEG' : p.pair?.length ? 'Kamerans JPEG' : 'Originalfil'} ${img.naturalWidth}×${img.naturalHeight}`;
+  $('badge').textContent = `100 % · ${fromRaw ? `RAW-avkodad, ${$('camera-look').checked ? 'kamerans färger' : 'neutrala färger'}` : RAW.test(p.name) ? 'Kamerans inbäddade JPEG' : p.pair?.length ? 'Kamerans JPEG' : 'Originalfil'} ${img.naturalWidth}×${img.naturalHeight}`;
 }
 
 function setMode(m) {
@@ -417,6 +417,16 @@ $('open').onclick = () => openJob($('dir').value);
 $('to-grid').onclick = () => setMode('grid');
 $('loupe').addEventListener('dblclick', () => setMode('grid'));
 $('f-sort').onchange = (e) => { filt.sort = e.target.value; e.target.blur(); applyFilter(); };
+
+// Kamerans färger i 100 %: sparas mellan körningar. Är man inzoomad laddas 100 % om med den nya inställningen.
+$('camera-look').checked = localStorage.getItem('cameraLook') !== 'off';
+invoke('set_camera_look', { on: $('camera-look').checked });
+$('camera-look').onchange = async (e) => {
+  e.target.blur();
+  localStorage.setItem('cameraLook', e.target.checked ? 'on' : 'off');
+  await invoke('set_camera_look', { on: e.target.checked });
+  if (zoomed) zoomIn(zoomCenter());
+};
 
 // ---------- filterraden ----------
 function filterActive() {

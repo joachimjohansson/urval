@@ -36,7 +36,7 @@ impl Level {
         match self {
             Level::Thumb => "t",
             Level::Screen => "s",
-            Level::Full => "f3", // 3: RAW-avkodad under 90 % av sensorn (äkta 100 %), så äldre cache gäller inte
+            Level::Full => "f5", // 5: RAW-avkodad med kamerans färger (utan kanter i anpassningen), så äldre cache gäller inte
         }
     }
 }
@@ -180,16 +180,41 @@ fn mark_raw(j: &[u8]) -> Vec<u8> {
 /// Skapar en förhandsvisning utan cache och schemaläggare. Nivån full är äkta 100 %: RAW-filen avkodas (L2) när
 /// den inbäddade bilden är mindre än 90 % av sensorns långsida (SPEC 4.5), t.ex. Fuji, äldre Canon, Olympus och Hasselblad.
 pub fn render(path: &Path, level: Level, screen_edge: u32, io: &Io) -> Result<Vec<u8>, String> {
-    render_with(path, level, screen_edge, io, true)
+    render_with(path, level, screen_edge, io, true, camera_look())
+}
+
+/// Om RAW-avkodad 100 % ska få kamerans färger (crate::look). På från början; kryssrutan i appen ändrar det.
+static CAMERA_LOOK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn camera_look() -> bool {
+    CAMERA_LOOK.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+pub fn set_camera_look(on: bool) {
+    CAMERA_LOOK.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Nivåns del av cachenyckeln. Full utan kamerans färger får en egen, så att de två varianterna inte blandas.
+fn level_tag(level: Level, look: bool) -> String {
+    if level == Level::Full && !look { format!("{}n", level.tag()) } else { level.tag().to_string() }
 }
 
 /// Full upplösning för skärpebedömningen: den arbetar på cirka 3000 px, så RAW avkodas bara när den inbäddade bilden
 /// är mindre än så (samma regel som exporten). Annars skulle t.ex. Hasselblads 100 MP avkodas för varje bild i bakgrunden.
 pub fn render_for_analysis(path: &Path, io: &Io) -> Result<Vec<u8>, String> {
-    render_with(path, Level::Full, SCREEN_EDGE, io, false)
+    render_with(path, Level::Full, SCREEN_EDGE, io, false, false)
 }
 
-fn render_with(path: &Path, level: Level, screen_edge: u32, io: &Io, true_100: bool) -> Result<Vec<u8>, String> {
+/// Den RAW-avkodade bilden med den inbäddade bildens färger (crate::look). `None` om det inte går, t.ex. annan beskärning.
+fn with_camera_look(decoded: &[u8], embedded: &[u8], orientation: u8) -> Option<Vec<u8>> {
+    let (mut rgb, w, h) = decode_rgb(decoded).ok()?;
+    let (small, _, _) = scale_jpeg(embedded, 256, orientation).ok()?;
+    let (reference, rw, rh) = decode_rgb(&small).ok()?;
+    crate::look::match_look(&mut rgb, w, h, &reference, rw, rh).then_some(())?;
+    encode_rgb(&rgb, w, h, 92).ok()
+}
+
+fn render_with(path: &Path, level: Level, screen_edge: u32, io: &Io, true_100: bool, look: bool) -> Result<Vec<u8>, String> {
     if level == Level::Full && is_raw(path) {
         let (jpeg, orientation, sensor) = io.read(|| raw_thumb_sized(path))?;
         let long = crate::export::jpeg_long_edge(&jpeg);
@@ -199,6 +224,8 @@ fn render_with(path: &Path, level: Level, screen_edge: u32, io: &Io, true_100: b
             // uppackning i förväg (SPEC R2) behövs om 100 % ska gå under 0,5 s direkt.
             // Klarar inte LibRaw filen (t.ex. en kamera som är nyare än biblioteket) visas den inbäddade bilden i stället.
             if let Ok(j) = crate::export::decode_raw_jpeg(path, 0, 92, true) {
+                // 100 % får kamerans färger (den inbäddade bildens look); skärpebedömningen behåller den neutrala.
+                let j = if true_100 && look { with_camera_look(&j, &jpeg, orientation).unwrap_or(j) } else { j };
                 return Ok(mark_raw(&j));
             }
         }
@@ -257,18 +284,18 @@ impl Previews {
         Previews { cache: Arc::new(cache), sched: Scheduler::new(threads), screen_edge, waiters: Waiters::default() }
     }
 
-    fn key(&self, item: &Item, level: Level) -> String {
+    fn key(&self, item: &Item, level: Level, look: bool) -> String {
         let edge = if level == Level::Screen { self.screen_edge } else { 0 };
-        format!("{}|{}|{edge}|v{VERSION}", item.content, level.tag())
+        format!("{}|{}|{edge}|v{VERSION}", item.content, level_tag(level, look))
     }
 
     fn task_key(item: &Item, level: Level) -> String {
-        format!("preview:{}:{}", item.id, level.tag())
+        format!("preview:{}:{}", item.id, level_tag(level, camera_look()))
     }
 
     /// Sökvägen om förhandsvisningen redan finns i cachen.
     pub fn cached(&self, item: &Item, level: Level) -> Option<PathBuf> {
-        self.cache.get(&self.key(item, level))
+        self.cache.get(&self.key(item, level, camera_look()))
     }
 
     /// Ber om en förhandsvisning. `done` anropas alltid exakt en gång: direkt vid cacheträff, när bilden är
@@ -290,11 +317,13 @@ impl Previews {
             w.insert(tk.clone(), vec![done]);
         }
         let pending = Pending { waiters: self.waiters.clone(), key: tk.clone(), ran: false };
-        let (cache, key, it, edge) = (self.cache.clone(), self.key(item, level), item.clone(), self.screen_edge);
+        // Inställningen läses när bilden begärs, så att nyckel och innehåll alltid hör ihop.
+        let look = camera_look();
+        let (cache, key, it, edge) = (self.cache.clone(), self.key(item, level, look), item.clone(), self.screen_edge);
         self.sched.submit(&tk, prio, Some(&item.device), move |io| {
             let r = match cache.get(&key) {
                 Some(p) => Ok(p),
-                None => render(&it.path, level, edge, io).and_then(|b| cache.put(&key, &b).map_err(|e| e.to_string())),
+                None => render_with(&it.path, level, edge, io, true, look).and_then(|b| cache.put(&key, &b).map_err(|e| e.to_string())),
             };
             pending.finish(r);
         });
@@ -323,6 +352,13 @@ impl Previews {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn full_without_camera_colours_has_its_own_cache_key() {
+        use super::{level_tag, Level};
+        assert_ne!(level_tag(Level::Full, true), level_tag(Level::Full, false));
+        assert_eq!(level_tag(Level::Screen, true), level_tag(Level::Screen, false), "bara full påverkas");
+    }
+
     #[test]
     fn raw_mark_is_a_valid_jpeg_comment_and_still_decodes() {
         let rgb: Vec<u8> = (0..64 * 48 * 3).map(|i| (i % 251) as u8).collect();

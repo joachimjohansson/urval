@@ -785,6 +785,12 @@ async fn export_run(ids: Vec<i64>, dest: String, original: bool, size: u32, qual
     .map_err(|e| e.to_string())?
 }
 
+/// Kryssrutan "Kamerans färger i 100 %": RAW-avkodad 100 % med den inbäddade bildens färger eller neutral.
+#[tauri::command]
+fn set_camera_look(on: bool) {
+    fotourval_core::preview::set_camera_look(on);
+}
+
 /// Hur många RAW-filer de valda bilderna har och hur stora de är, för frågan i DNG-dialogen.
 #[tauri::command]
 fn dng_plan(ids: Vec<i64>, st: State<AppState>) -> Result<(usize, u64), String> {
@@ -906,7 +912,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, cloud_only, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, dng_plan, dng_convert, dng_stop, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            open_job, cloud_only, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, set_camera_look, dng_plan, dng_convert, dng_stop, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit
         ])
