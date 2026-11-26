@@ -246,3 +246,36 @@ fn refuses_while_an_import_is_unfinished() {
     assert_eq!(o.status.code(), Some(2), "{}", out(&o));
     assert!(out(&o).contains("importen är inte klar"), "{}", out(&o));
 }
+
+/// RAW+JPEG är en bild i rutnätet, märkningen gäller båda filerna och original-exporten tar båda,
+/// även när kamerans JPEG saknar serienummer (Fuji) och därför hamnar på ett annat kamerahus än RAW-filen.
+#[test]
+fn raw_plus_jpeg_is_one_photo_marked_and_exported_together_even_without_serial_in_jpeg() {
+    use fotourval_core::{db, export, query};
+    let t = tmp("pair");
+    let (card, job) = (t.0.join("kort"), t.0.join("jobb"));
+    fs::create_dir_all(&card).unwrap();
+    let time = "2026:06:14 12:00:00";
+    fs::write(card.join("DSCF0001.JPG"), jpeg(tiff("FUJIFILM", "X100S", time, ""), "jpg")).unwrap();
+    let mut raw = tiff("FUJIFILM", "X100S", time, "F1");
+    raw.extend(b"raw");
+    fs::write(card.join("DSCF0001.DNG"), raw).unwrap();
+    fs::write(card.join("DSCF0002.JPG"), jpeg(tiff("FUJIFILM", "X100S", "2026:06:14 12:00:05", ""), "ensam")).unwrap();
+    assert!(fu(&["import", j(&job), j(&card)], &[]).status.success());
+
+    let mut c = db::open(&job).unwrap();
+    let p = query::photos(&c).unwrap();
+    let names: Vec<(&str, Vec<String>)> = p.iter().map(|p| (p.name.as_str(), p.pair.clone())).collect();
+    assert_eq!(names, [("DSCF0001.JPG", vec!["DSCF0001.DNG".to_string()]), ("DSCF0002.JPG", vec![])]);
+
+    assert_eq!(query::set_marks(&mut c, &[p[0].id], Some(4), None, Some("pick")).unwrap(), 2, "märkningen ska gälla både JPG och DNG");
+    let marked: Vec<(String, i64, String)> =
+        c.prepare("SELECT name, rating, flag FROM file ORDER BY name").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect();
+    assert_eq!(marked, [("DSCF0001.DNG".into(), 4, "pick".into()), ("DSCF0001.JPG".into(), 4, "pick".into()), ("DSCF0002.JPG".into(), 0, "".into())]);
+
+    let sel = export::Selection { ids: Some(vec![p[0].id]), ..Default::default() };
+    let plan = export::plan(&c, &job, &t.0.join("ut"), &sel, export::Mode::Original).unwrap();
+    let mut out: Vec<&str> = plan.items.iter().map(|i| i.out.as_str()).collect();
+    out.sort();
+    assert_eq!(out, ["DSCF0001.DNG", "DSCF0001.JPG"]);
+}

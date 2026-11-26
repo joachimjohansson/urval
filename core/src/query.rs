@@ -37,6 +37,45 @@ pub fn timeline(c: &Connection) -> rusqlite::Result<Vec<Row>> {
     rows.collect()
 }
 
+/// Bild-enheter (t.ex. RAW+JPEG): filer med samma originalstam, samma sekund och samma kameramodell.
+/// Serienumret jämförs inte, eftersom Fujis JPEG saknar det, och sekunden räcker, eftersom LibRaw bara ger hela
+/// sekunder för RAF/CR3 medan JPEG har delsekunder. Returnerar fil-id → enhetens id, som är den fil som visas:
+/// kamerans JPEG om den finns, annars RAW, annars den första. XMP-filer och video ingår inte.
+pub fn units(c: &Connection) -> rusqlite::Result<std::collections::HashMap<i64, i64>> {
+    use std::collections::HashMap;
+    let mut s = c.prepare(
+        "SELECT f.id, f.name, f.capture_ns / 1000000000, lower(c.make), lower(c.model) FROM file f JOIN camera c ON c.id = f.camera_id
+         WHERE f.state = 'committed' AND f.duration_ms = 0 AND lower(f.name) NOT LIKE '%.xmp' ORDER BY f.id",
+    )?;
+    let rows: Vec<(i64, String, i64, String, String)> = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?;
+    let rank = |name: &str| {
+        let p = Path::new(name);
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if ext == "jpg" || ext == "jpeg" { 0 } else if crate::preview::is_raw(p) { 1 } else { 2 }
+    };
+    let mut groups: HashMap<(i64, String, String, String), Vec<(i64, &str)>> = HashMap::new();
+    for (id, name, sec, make, model) in &rows {
+        let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+        groups.entry((*sec, stem, make.clone(), model.clone())).or_default().push((*id, name));
+    }
+    let mut out = HashMap::new();
+    for m in groups.values() {
+        let lead = m.iter().min_by_key(|(id, name)| (rank(name), *id)).unwrap().0;
+        out.extend(m.iter().map(|(id, _)| (*id, lead)));
+    }
+    Ok(out)
+}
+
+/// Lägger till de andra filerna i varje bild-enhet, så att märkning och export gäller hela enheten.
+pub fn with_members(c: &Connection, ids: &[i64]) -> rusqlite::Result<Vec<i64>> {
+    let u = units(c)?;
+    let leads: std::collections::HashSet<i64> = ids.iter().map(|id| u.get(id).copied().unwrap_or(*id)).collect();
+    let mut out: Vec<i64> = u.iter().filter(|(_, l)| leads.contains(l)).map(|(id, _)| *id).chain(ids.iter().copied()).collect();
+    out.sort_unstable();
+    out.dedup();
+    Ok(out)
+}
+
 #[derive(Debug, Clone)]
 pub struct Photo {
     pub id: i64,
@@ -60,6 +99,8 @@ pub struct Photo {
     pub codec: String,
     /// Skärpebedömningen, om bilden är bedömd med aktuell version.
     pub sharp: Option<Sharp>,
+    /// De andra filerna i bild-enheten (t.ex. `IMG_0001.CR3` bakom `IMG_0001.JPG`); märkning gäller alla.
+    pub pair: Vec<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -110,9 +151,28 @@ pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
                 Some(flagged) => Some(Sharp { flagged, confidence: r.get(sc + 1)?, region: [r.get(sc + 2)?, r.get(sc + 3)?, r.get(sc + 4)?, r.get(sc + 5)?], note: r.get(sc + 6)? }),
                 None => None,
             },
+            pair: vec![],
         })
     })?;
-    rows.collect()
+    // En rad per bild-enhet: den fil som visas, med de andra filernas namn (t.ex. RAW-filen bakom kamerans JPEG).
+    let all: Vec<Photo> = rows.collect::<rusqlite::Result<_>>()?;
+    let u = units(c)?;
+    let names: std::collections::HashMap<i64, String> = all.iter().map(|p| (p.id, p.name.clone())).collect();
+    let mut pairs: std::collections::HashMap<i64, Vec<String>> = std::collections::HashMap::new();
+    for (id, lead) in &u {
+        if id != lead {
+            pairs.entry(*lead).or_default().extend(names.get(id).cloned());
+        }
+    }
+    Ok(all
+        .into_iter()
+        .filter(|p| u.get(&p.id).is_none_or(|l| *l == p.id) && !p.name.to_ascii_lowercase().ends_with(".xmp"))
+        .map(|mut p| {
+            p.pair = pairs.remove(&p.id).unwrap_or_default();
+            p.pair.sort();
+            p
+        })
+        .collect())
 }
 
 /// Sätter ett textfält (fields::TEXT_FIELDS) på flera bilder. Innehåller värdet `{` är det en mall som fylls i
@@ -121,6 +181,7 @@ pub fn set_text(c: &mut Connection, ids: &[i64], field: &str, value: &str) -> Re
     if fields::get(field).is_none() {
         return Err(format!("okänt fält {field}"));
     }
+    let ids = &with_members(c, ids).map_err(|e| e.to_string())?;
     let tx = c.transaction().map_err(|e| e.to_string())?;
     let mut n = 0;
     for id in ids {
@@ -152,6 +213,7 @@ pub fn set_marks(c: &mut Connection, ids: &[i64], rating: Option<i64>, color: Op
     if flag.is_some_and(|f| !["", "pick", "reject"].contains(&f)) {
         return Err("okänd flagga".into());
     }
+    let ids = &with_members(c, ids).map_err(|e| e.to_string())?;
     let tx = c.transaction().map_err(|e| e.to_string())?;
     let mut n = 0;
     for id in ids {

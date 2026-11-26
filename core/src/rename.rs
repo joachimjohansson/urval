@@ -182,14 +182,15 @@ pub fn plan(c: &Connection, job: &Path, template: &str, start: u64) -> Result<Pl
         .map_err(|e| e.to_string())?
         .collect::<rusqlite::Result<_>>()
         .map_err(|e| e.to_string())?;
-    let mut order: Vec<(i64, i64, String)> = vec![]; // (camera, capture_ns, originalstam) per enhet
-    let mut members: HashMap<(i64, i64, String), Vec<usize>> = HashMap::new();
+    let units = crate::query::units(c).map_err(|e| e.to_string())?;
+    let mut order: Vec<i64> = vec![]; // bild-enheter (query::units) i tidslinjens ordning
+    let mut members: HashMap<i64, Vec<usize>> = HashMap::new();
     for (i, r) in rows.iter().enumerate() {
         if r.1.contains('/') || r.1.contains('\\') {
             return Err(format!("{}: namnbyte stöder bara filer direkt i jobbmappen", r.1));
         }
-        let key = (r.3, r.4, stem(&r.2).to_lowercase());
-        let m = members.entry(key.clone()).or_default();
+        let key = units.get(&r.0).copied().unwrap_or(r.0);
+        let m = members.entry(key).or_default();
         if m.is_empty() {
             order.push(key);
         }

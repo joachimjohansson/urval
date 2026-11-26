@@ -429,7 +429,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 - **Byggsteg:**
   - **A. Format:** förhandsvisning och JPEG-export för HEIC/HEIF, TIFF, PNG och WebP. *Byggt 2026-11-26 via FFmpeg; formatmatrisen (kriterium 12) återstår.*
   - **B. RAW-avkodning i bakgrunden (L2)** för 100 % och skärpebedömning när den inbäddade bilden är för liten. *Första delen byggd 2026-11-25; cropbox och uppackning i förväg återstår.*
-  - **C. RAW+JPEG som en bild** i rutnätet, märkning och filter.
+  - **C. RAW+JPEG som en bild** i rutnätet, märkning och filter. *Byggt 2026-11-26.*
   - **D. Det mindre:**
     - sortering
     - varning för platshållarfiler i molnsynkade mappar
@@ -969,6 +969,14 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Genomskinlighet (PNG, WebP) plattas till utan bakgrundsval.
   - En process per bild: ett rutnät med tusentals HEIC blir långsamt första gången. libheif eller WIC om det behövs.
   - Formatmatrisen med verifierade celler per format (kriterium 12) är inte gjord; AVIF och JPEG XL är inte provade.
+
+### RAW+JPEG som en bild (2026-11-26, `core/` och `app/`)
+- **En regel för bild-enheter** (`query::units`): samma originalstam, samma sekund och samma kameramodell. Rutnätet, märkningen, texten, exporten och namnbytet använder den. Tidigare hade exporten och namnbytet var sin regel med kamerans id, vilket delade Fuji-par, eftersom Fujis JPEG saknar serienummer och hamnar på ett eget kamerahus.
+- Rutnätet visar en bild per enhet: kamerans JPEG om den finns, annars RAW-filen. Statusraden säger t.ex. *DSCF0001.JPG + DNG*, och 100 % säger *Kamerans JPEG*.
+- Betyg, färg, flagga och text sätts på alla filer i enheten, så att RAW-filens XMP får samma märkning. Export av valda bilder tar med hela enheten (originalexporten får båda filerna; JPEG-exporten tar kamerans JPEG som förut).
+- XMP-filer visas inte som bilder i rutnätet, inte heller i importerade jobb.
+- **Testat:** `tests/rename.rs`, Fuji-par där JPEG saknar serienummer: en bild i listan, märkningen på båda och original-exporten med båda filerna. Befintliga tester för namnbyte (par delar nummer) och export är gröna med den nya regeln.
+- **Luckor:** sekunden kan i sällsynta fall skilja mellan RAW och JPEG (avrundning över en sekundgräns), och då blir det två bilder. Skärpebedömningen körs på båda filerna men visar den synliga.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

@@ -126,7 +126,11 @@ pub fn plan_for(c: &Connection, job: &Path, dest: &Path, sel: &Selection, mode: 
             TEXT_FIELDS.iter().map(|f| format!("f.{}", f.key)).collect::<Vec<_>>().join(", ")
         ))
         .map_err(|e| e.to_string())?;
-    let only: Option<HashSet<i64>> = sel.ids.as_ref().map(|v| v.iter().copied().collect());
+    // Valda bilder tar med hela sin bild-enhet (RAW+JPEG), så att original-exporten får båda filerna.
+    let only: Option<HashSet<i64>> = match &sel.ids {
+        Some(v) => Some(crate::query::with_members(c, v).map_err(|e| e.to_string())?.into_iter().collect()),
+        None => None,
+    };
     type Row = (i64, String, String, i64, i64, Text);
     let rows: Vec<Row> = s
         .query_map(params![sel.picks, sel.min_rating, sel.not_rejected, sel.color], |r| {
@@ -154,11 +158,12 @@ pub fn plan_for(c: &Connection, job: &Path, dest: &Path, sel: &Selection, mode: 
         }
     }
 
-    // Bild-enheter som i namnbytet: samma kamera, tid och originalnamn.
-    let mut order: Vec<(i64, i64, String)> = vec![];
-    let mut members: HashMap<(i64, i64, String), Vec<&Row>> = HashMap::new();
+    // Bild-enheter (query::units), samma som i rutnätet och namnbytet.
+    let units = crate::query::units(c).map_err(|e| e.to_string())?;
+    let mut order: Vec<i64> = vec![];
+    let mut members: HashMap<i64, Vec<&Row>> = HashMap::new();
     for r in &rows {
-        let key = (r.3, r.4, stem(&r.2).to_lowercase());
+        let key = units.get(&r.0).copied().unwrap_or(r.0);
         let m = members.entry(key.clone()).or_default();
         if m.is_empty() {
             order.push(key);

@@ -32,7 +32,7 @@ Skriptet kopierar ExifTool från den lokala installationen (eller `FU_EXIFTOOL`)
 | Ctrl+E | exportera markerade eller alla som visas: JPEG i vald storlek eller originalfiler, med förlopp. *Mottagare* väljer en profil (t.ex. Getty) som sätter format och storlek och kontrollerar varje bild före leverans |
 | F9 | spara mätrapport (Event Timing) i `reports/` |
 
-Rullistorna efter *Visa:* är filter och ändrar inga bilder. Filtret tillämpas när det ändras, inte när en bild märks, så en bild man just avvisat försvinner inte under markören. Visar filtret inga bilder står det så, med knappen *Visa alla bilder*.
+Rullistorna efter *Visa:* är filter och ändrar inga bilder. RAW+JPEG visas som en bild (kamerans JPEG), och märkning och text gäller båda filerna. Filtret tillämpas när det ändras, inte när en bild märks, så en bild man just avvisat försvinner inte under markören. Visar filtret inga bilder står det så, med knappen *Visa alla bilder*.
 
 ## Video
 Video spelas i storbilden via Tauris asset-protokoll, som stöder `Range` och därmed spolning. Bara jobbmappen och proxymappen är tillåtna. Om WebView inte kan spela klippet skapas en H.264-proxy automatiskt, och märket säger det: *Uppspelningskopia (H.264) · originalet är mpeg2video*. Mellanslag startar och pausar. Rutnätet visar ▶ och längden.
@@ -81,5 +81,4 @@ Bilderna hämtas via protokollet `fu://` (på Windows `http://fu.localhost`) som
 ## Kända luckor
 - RAW-avkodningen (L2) avkodar hela bilden vid zoom, så 100 % tar cirka 2 s för Fuji och äldre Canon. Kamerans bildstil (t.ex. svartvit filmsimulering) följer inte med i den avkodade bilden.
 - Zoomen centrerar och följer inte fokuspunkten. Panorering sker med rullningslisterna.
-- RAW+JPEG visas som två bilder tills paren grupperas.
 - Dialogen för kameror och klockkorrigering är inte kontrollerad visuellt; klockkorrigeringen i sig är testad i core.

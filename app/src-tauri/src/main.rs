@@ -133,6 +133,7 @@ struct PhotoDto {
     duration_ms: i64,
     codec: String,
     sharp: Option<query::Sharp>,
+    pair: Vec<String>,
     #[serde(flatten)]
     news: std::collections::BTreeMap<String, String>,
 }
@@ -158,6 +159,7 @@ fn dtos(c: &Connection) -> Result<Vec<PhotoDto>, String> {
             duration_ms: p.duration_ms,
             codec: p.codec,
             sharp: p.sharp,
+            pair: p.pair,
             news: p.news,
         })
         .collect())
@@ -814,6 +816,17 @@ fn main() {
     let previews = Previews::new(cache, sched::Scheduler::default_threads(), preview::SCREEN_EDGE);
     tauri::Builder::default()
         .setup(|app| {
+            // Windows standardläge tar inte hänsyn till ett aktivitetsfält till höger eller överst; lägg fönstret
+            // mitt i arbetsytan (skärmen utan aktivitetsfält) och krymp det om det inte får plats.
+            if let Some(w) = app.get_webview_window("main") {
+                if let (Ok(Some(m)), Ok(size), Ok(inner)) = (w.current_monitor(), w.outer_size(), w.inner_size()) {
+                    let a = m.work_area();
+                    let (wd, ht) = (size.width.min(a.size.width), size.height.min(a.size.height));
+                    // set_size gäller innerytan; ramen och titelraden ligger utanför.
+                    let _ = w.set_size(tauri::PhysicalSize::new(wd - (size.width - inner.width), ht - (size.height - inner.height)));
+                    let _ = w.set_position(tauri::PhysicalPosition::new(a.position.x + (a.size.width - wd) as i32 / 2, a.position.y + (a.size.height - ht) as i32 / 2));
+                }
+            }
             // I installationen följer ExifTool med som resurs; utvecklingsbyggen använder den installerade.
             if std::env::var_os("FU_EXIFTOOL").is_none() {
                 if let Ok(dir) = app.path().resource_dir() {

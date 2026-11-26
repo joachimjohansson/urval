@@ -35,7 +35,7 @@ function status() {
   const p = view[cur];
   $('count').textContent = all.length ? `${view.length} av ${all.length} bilder${sel.size > 1 ? ` · ${sel.size} markerade` : ''}` : 'Inget jobb öppet';
   $('current').textContent = p
-    ? [p.name, `${p.time}${p.estimated ? ' (uppskattad)' : ''}`, p.camera, '★'.repeat(p.rating) || '–', p.flag === 'pick' ? 'vald' : p.flag === 'reject' ? 'avvisad' : ''].filter(Boolean).join(' · ')
+    ? [p.pair?.length ? `${p.name} + ${p.pair.map((n) => n.slice(n.lastIndexOf('.') + 1).toUpperCase()).join(' + ')}` : p.name, `${p.time}${p.estimated ? ' (uppskattad)' : ''}`, p.camera, '★'.repeat(p.rating) || '–', p.flag === 'pick' ? 'vald' : p.flag === 'reject' ? 'avvisad' : ''].filter(Boolean).join(' · ')
     : '';
   $('mark-pick').setAttribute('aria-pressed', String(p?.flag === 'pick'));
   $('mark-reject').setAttribute('aria-pressed', String(p?.flag === 'reject'));
@@ -281,7 +281,7 @@ async function toggleZoom() {
   $('stage').replaceChildren(box);
   box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
   box.scrollTop = (box.scrollHeight - box.clientHeight) / 2;
-  $('badge').textContent = `100 % · ${fromRaw ? 'RAW-avkodad' : RAW.test(p.name) ? 'Kamerans inbäddade JPEG' : 'Originalfil'} ${img.naturalWidth}×${img.naturalHeight}`;
+  $('badge').textContent = `100 % · ${fromRaw ? 'RAW-avkodad' : RAW.test(p.name) ? 'Kamerans inbäddade JPEG' : p.pair?.length ? 'Kamerans JPEG' : 'Originalfil'} ${img.naturalWidth}×${img.naturalHeight}`;
 }
 
 function setMode(m) {

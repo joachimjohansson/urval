@@ -136,6 +136,10 @@ pub(crate) fn source_jpeg(path: &Path, io: &Io) -> Result<(Vec<u8>, u8), String>
 /// Stillbilder som avkodas med FFmpeg, som appen redan har för video: HEIC/HEIF, TIFF, PNG, WebP, AVIF och JPEG XL.
 const FFMPEG_STILL: &[&str] = &["heic", "heif", "hif", "tif", "tiff", "png", "webp", "avif", "jxl"];
 
+pub(crate) fn is_raw(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| RAW_EXT.contains(&e.to_ascii_lowercase().as_str()))
+}
+
 pub(crate) fn is_ffmpeg_still(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| FFMPEG_STILL.contains(&e.to_ascii_lowercase().as_str()))
 }
