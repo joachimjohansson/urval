@@ -13,7 +13,8 @@ const QUALITY: i32 = 85;
 /// Höjs när utseendet på förhandsvisningarna ändras, så att gamla cachefiler inte används.
 const VERSION: u32 = 1;
 
-const RAW_EXT: &[&str] = &["cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl"];
+/// RAW-filändelser (en lista för hela kärnan). ORI är Olympus högupplösta råfil i ORF-format.
+pub const RAW_EXT: &[&str] = &["cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl", "ori"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Level {
@@ -179,7 +180,10 @@ pub fn render(path: &Path, level: Level, screen_edge: u32, io: &Io) -> Result<Ve
         // L2: den inbäddade bilden är för liten för 100 % och skärpebedömning (Fuji, äldre Canon), så RAW-filen avkodas.
         // shortcut: LibRaw läser filen själv utanför enhetens lås och hela bilden avkodas (sekunder); cropbox och
         // uppackning i förväg (SPEC R2) behövs om 100 % ska gå under 0,5 s.
-        return crate::export::decode_raw_jpeg(path, 0, 92, true).map(|j| mark_raw(&j));
+        // Klarar inte LibRaw filen (t.ex. en kamera som är nyare än biblioteket) visas den inbäddade bilden i stället.
+        if let Ok(j) = crate::export::decode_raw_jpeg(path, 0, 92, true) {
+            return Ok(mark_raw(&j));
+        }
     }
     match level {
         Level::Full if orientation == 1 => Ok(jpeg),

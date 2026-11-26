@@ -25,7 +25,7 @@ fn spec() -> Vec<(&'static str, &'static str, &'static str)> {
 }
 /// Lightrooms standardetiketter. Andra etikettsträngar lämnas orörda i filen men visas inte som färg.
 const LABELS: [(&str, &str); 5] = [("red", "Red"), ("yellow", "Yellow"), ("green", "Green"), ("blue", "Blue"), ("purple", "Purple")];
-const RAW_EXT: &[&str] = &["cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl"];
+use crate::preview::RAW_EXT;
 
 type Fields = BTreeMap<String, String>;
 

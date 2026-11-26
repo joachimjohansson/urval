@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::UNIX_EPOCH;
 
 const MEDIA_EXT: &[&str] = &[
-    "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl",
+    "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl", "ori",
     "jpg", "jpeg", "heic", "heif", "hif", "tif", "tiff", "png", "webp", "avif", "jxl", "mp4", "mov", "mts", "m2ts", "avi", "mxf",
     "wav", "xmp",
 ];

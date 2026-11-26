@@ -19,7 +19,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-const RAW_EXT: &[&str] = &["cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl"];
+use crate::preview::RAW_EXT;
 /// Vid export i full storlek räcker kamerans inbäddade bild om långsidan är minst så här stor.
 pub(crate) const FULL_EMBEDDED_MIN: u32 = 3000;
 

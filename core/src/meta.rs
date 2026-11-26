@@ -20,7 +20,7 @@ pub struct Meta {
 // RAF och CR3 stöds inte av kamadak-exif och får mtime som uppskattad tid tills en egen läsare finns (se SPEC, R3).
 const HEAD: u64 = 512 * 1024;
 
-const RAW_EXT: &[&str] = &["cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl"];
+use crate::preview::RAW_EXT;
 
 /// EXIF först (har delsekunder och samma märkessträngar oavsett format); för RAW-filer fyller LibRaw i
 /// det som saknas: tid för RAF/CR3 och serienummer som bara finns i tillverkarens MakerNotes (Canon, Fuji).
