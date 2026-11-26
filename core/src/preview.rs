@@ -151,7 +151,7 @@ pub(crate) fn raw_thumb(path: &Path) -> Result<(Vec<u8>, u8), String> {
 
 /// Kamerans inbäddade bild, dess orientering och sensorns långsida i pixlar (0 om okänd).
 #[cfg(windows)]
-fn raw_thumb_sized(path: &Path) -> Result<(Vec<u8>, u8, u32), String> {
+pub(crate) fn raw_thumb_sized(path: &Path) -> Result<(Vec<u8>, u8, u32), String> {
     use std::os::windows::ffi::OsStrExt;
     let w: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let (mut out, mut n, mut o, mut long) = (std::ptr::null_mut(), 0, 1, 0);
@@ -162,7 +162,7 @@ fn raw_thumb_sized(path: &Path) -> Result<(Vec<u8>, u8, u32), String> {
 }
 
 #[cfg(not(windows))]
-fn raw_thumb_sized(path: &Path) -> Result<(Vec<u8>, u8, u32), String> {
+pub(crate) fn raw_thumb_sized(path: &Path) -> Result<(Vec<u8>, u8, u32), String> {
     Err(format!("{}: RAW-förhandsvisning är bara byggd för Windows än", path.display()))
 }
 
@@ -183,7 +183,8 @@ pub fn render(path: &Path, level: Level, screen_edge: u32, io: &Io) -> Result<Ve
     render_with(path, level, screen_edge, io, true, camera_look())
 }
 
-/// Om RAW-avkodad 100 % ska få kamerans färger (crate::look). På från början; kryssrutan i appen ändrar det.
+/// Om RAW-avkodade bilder (100 % och JPEG-export) ska få kamerans färger (crate::look). På från början; kryssrutan i
+/// appen ändrar det.
 static CAMERA_LOOK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 pub fn camera_look() -> bool {
@@ -207,7 +208,7 @@ pub fn render_for_analysis(path: &Path, io: &Io) -> Result<Vec<u8>, String> {
 
 /// Ger den RAW-avkodade bilden (RGB) den inbäddade bildens färger (crate::look). `None` om det inte går, t.ex. annan
 /// beskärning; bilden är då orörd.
-fn with_camera_look(rgb: &mut [u8], w: u32, h: u32, embedded: &[u8], orientation: u8) -> Option<()> {
+pub(crate) fn with_camera_look(rgb: &mut [u8], w: u32, h: u32, embedded: &[u8], orientation: u8) -> Option<()> {
     let (small, _, _) = scale_jpeg(embedded, 256, orientation).ok()?;
     let (reference, rw, rh) = decode_rgb(&small).ok()?;
     crate::look::match_look(rgb, w, h, &reference, rw, rh).then_some(())
@@ -236,7 +237,7 @@ fn render_with(path: &Path, level: Level, screen_edge: u32, io: &Io, true_100: b
             // 100 % får kamerans färger (den inbäddade bildens look) direkt på LibRaws bildpunkter, så att bilden bara
             // kodas till JPEG en gång; skärpebedömningen behåller den neutrala.
             if true_100 && look {
-                if let Ok((mut rgb, w, h)) = crate::export::decode_raw_rgb(path, true) {
+                if let Ok((mut rgb, w, h)) = crate::export::decode_raw_rgb(path, false, true) {
                     let _ = with_camera_look(&mut rgb, w, h, &jpeg, orientation);
                     if let Ok(j) = encode_rgb(&rgb, w, h, 92) {
                         return Ok(mark_raw(&j));

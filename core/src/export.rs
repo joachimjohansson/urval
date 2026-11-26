@@ -8,7 +8,7 @@
 //! - Originalen i jobbet ändras aldrig. Ingen fil i leveransmappen skrivs över.
 use crate::copy::{self, move_no_replace, Buf};
 use crate::exiftool::ExifTool;
-use crate::preview::{self, jpeg_orientation, raw_thumb, take};
+use crate::preview::{self, jpeg_orientation, take};
 use crate::fields::{self, TEXT_FIELDS};
 use crate::profile::{ascii_name, Issue, Profile};
 use crate::xmp;
@@ -252,20 +252,21 @@ pub(crate) fn decode_raw_jpeg(path: &Path, max_edge: u32, quality: i32, fast: bo
     }
 }
 
-/// RAW-avkodad bild som RGB8 (rättvänd), utan JPEG emellan.
+/// RAW-avkodad bild som RGB8 (rättvänd), utan JPEG emellan. `half`: halv storlek (snabbt, för nedskalad export).
 #[cfg(windows)]
-pub(crate) fn decode_raw_rgb(path: &Path, fast: bool) -> Result<(Vec<u8>, u32, u32), String> {
+pub(crate) fn decode_raw_rgb(path: &Path, half: bool, fast: bool) -> Result<(Vec<u8>, u32, u32), String> {
     use std::os::windows::ffi::OsStrExt;
     let w: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let (mut rgb, mut iw, mut ih) = (std::ptr::null_mut(), 0, 0);
-    match unsafe { fu_raw_decode_rgb(w.as_ptr(), if fast { 2 } else { 0 }, &mut rgb, &mut iw, &mut ih) } {
+    let flags = if half { 1 } else { 0 } | if fast { 2 } else { 0 };
+    match unsafe { fu_raw_decode_rgb(w.as_ptr(), flags, &mut rgb, &mut iw, &mut ih) } {
         0 => Ok((take(rgb, (iw as std::os::raw::c_ulong) * (ih as std::os::raw::c_ulong) * 3), iw as u32, ih as u32)),
         e => Err(format!("{}: RAW-avkodningen misslyckades ({e})", path.display())),
     }
 }
 
 #[cfg(not(windows))]
-pub(crate) fn decode_raw_rgb(path: &Path, _: bool) -> Result<(Vec<u8>, u32, u32), String> {
+pub(crate) fn decode_raw_rgb(path: &Path, _: bool, _: bool) -> Result<(Vec<u8>, u32, u32), String> {
     Err(format!("{}: RAW-avkodning är bara byggd för Windows än", path.display()))
 }
 
@@ -290,13 +291,40 @@ pub(crate) fn jpeg_long_edge(j: &[u8]) -> u32 {
     0
 }
 
+/// RAW-avkodad JPEG med den inbäddade bildens färger (crate::look), nedskalad till `max_edge` (0 = full storlek).
+/// Halv storlek avkodas när den räcker, som i decode_raw_jpeg. Full kvalitet (X-Trans med tre pass).
+fn decode_raw_with_look(path: &Path, embedded: &[u8], orientation: u8, max_edge: u32, quality: i32) -> Result<Vec<u8>, String> {
+    let half = (max_edge > 0).then(|| decode_raw_rgb(path, true, false).ok()).flatten().filter(|(_, w, h)| (*w).max(*h) >= max_edge);
+    let (mut rgb, mut w, mut h) = match half {
+        Some(r) => r,
+        None => decode_raw_rgb(path, false, false)?,
+    };
+    preview::with_camera_look(&mut rgb, w, h, embedded, orientation).ok_or("färgerna kunde inte matchas")?;
+    if max_edge > 0 && w.max(h) > max_edge {
+        let (tw, th) = if w >= h { (max_edge, (h as u64 * max_edge as u64 / w as u64) as u32) } else { ((w as u64 * max_edge as u64 / h as u64) as u32, max_edge) };
+        rgb = crate::look::downscale(&rgb, w, h, tw, th);
+        (w, h) = (tw, th);
+    }
+    preview::encode_rgb(&rgb, w, h, quality)
+}
+
 /// JPEG-bytes för en bild. Returnerar (bytes, RAW-avkodad, varning).
 fn render(path: &Path, raw: bool, max_edge: u32, quality: i32) -> Result<(Vec<u8>, bool, Option<String>), String> {
     if raw {
-        let need = if max_edge > 0 { max_edge } else { FULL_EMBEDDED_MIN };
-        if let Ok((emb, o)) = raw_thumb(path) {
-            if jpeg_long_edge(&emb) >= need {
-                return preview::scale_jpeg_q(&emb, max_edge, o, quality).map(|r| (r.0, false, None));
+        let emb = preview::raw_thumb_sized(path).ok();
+        // Full storlek betyder full upplösning: den inbäddade bilden räcker bara om den är minst 90 % av sensorns
+        // långsida (som 100 %), annars avkodas RAW-filen. Nedskalat räcker den om den är minst så stor som målet.
+        let sensor = emb.as_ref().map_or(0, |e| e.2);
+        let need = if max_edge > 0 { max_edge } else { FULL_EMBEDDED_MIN.max((sensor as u64 * 9).div_ceil(10) as u32) };
+        if let Some((e, o, _)) = &emb {
+            if jpeg_long_edge(e) >= need {
+                return preview::scale_jpeg_q(e, max_edge, *o, quality).map(|r| (r.0, false, None));
+            }
+            // RAW-avkodad export får kamerans färger (samma inställning som 100 %), annars LibRaws neutrala tolkning.
+            if preview::camera_look() {
+                if let Ok(j) = decode_raw_with_look(path, e, *o, max_edge, quality) {
+                    return Ok((j, true, None));
+                }
             }
         }
         return decode_raw_jpeg(path, max_edge, quality, false).map(|b| (b, true, None));
