@@ -255,16 +255,16 @@ Ska publiceras som verifierad tabell per OS. Kolumner: **igenkänning · miniaty
 | NEF, Nikon D850 (12 bit förlustfri) | ok | ok | inbäddad 8256×5504 | ok, tid ur filen | sidecar | ok | **verifierad** |
 | NEF, Nikon Z 7 (12 bit komprimerad) | ok | ok | inbäddad 8256×5504 | ok, tid ur filen | sidecar | ok | **verifierad** |
 | ARW, Sony A7R V och RX1R III | ok | ok | inbäddad 9504×6336 | ok, tid ur filen | sidecar | ok | **verifierad** |
-| ORF, Olympus E-M1 II och PEN-F | ok | ok | inbäddad 3200×2400 (sensorn 5184×3888) | ok, tid ur filen | sidecar | ok | **verifierad** |
-| ORI, Olympus E-M1 II högupplöst | ok | ok | inbäddad 3200×2400 | ok, tid ur filen | sidecar | ok | **verifierad** (efter att ORI lagts till som RAW) |
-| 3FR, Hasselblad X2D 100C | ok | ok | inbäddad 3888×2918 (sensorn 11904×8842) | ok, tid ur filen | sidecar | ok | **verifierad** |
+| ORF, Olympus E-M1 II och PEN-F | ok | ok | RAW-avkodad 5240×3912; PEN-F högupplöst 10388×7796 | ok, tid ur filen | sidecar | ok | **verifierad** |
+| ORI, Olympus E-M1 II högupplöst | ok | ok | RAW-avkodad 5240×3912 | ok, tid ur filen | sidecar | ok | **verifierad** (efter att ORI lagts till som RAW) |
+| 3FR, Hasselblad X2D 100C | ok | ok | RAW-avkodad 11664×8750 | ok, tid ur filen | sidecar | ok | **verifierad** |
 | DNG, Leica M10, M10-R, Q2, SL2 | ok | ok | inbäddad, full storlek | ok, tid ur filen | sidecar + inbäddad | ok | **verifierad** |
 | DNG, Leica X2 | ok | ok | RAW-avkodad 4944×3272 | ok, tid ur filen | sidecar + inbäddad | ok (RAW-avkodad) | **verifierad** |
 | RW2, Panasonic S1R II högupplöst (177 MP) | ok | ok | inbäddad 1920×1280; LibRaw 0.22.3 kan inte avkoda filen (läsfel −100009) | ok, tid ur filen | sidecar | ok i 1024 px | **reservväg** (inbäddad bild; ingen äkta 100 %, ingen skärpebedömning) |
 | NRW, PEF, SRW, IIQ, X3F, RWL | – | – | – | – | – | – | **ej provad** (inga provfiler) |
 
 Andra omgången (2026-11-26) kördes på 16 filer från raw.pixls.us som du lade i Testbilder (`app/reports/format-matrix-windows-2.json`). Två fel hittades och rättades: ORI kändes inte igen (nu RAW, samma format som ORF, och RAW-listan finns på ett ställe i kärnan), och när LibRaw inte kan avkoda en fil visar 100 % nu den inbäddade bilden i stället för ett fel.
-**Avvikelse från planen:** avsnitt 4.5 säger L2 när den inbäddade bilden är under 90 % av sensorns långsida; byggt är *under 3000 px*, samma regel som exporten. Olympus (62 %) och Hasselblad (33 %) visar därför den inbäddade bilden som 100 %. Märket säger det, men det är inte äkta 100 %.
+**Äkta 100 % (2026-11-26):** 100 % RAW-avkodas nu när den inbäddade bilden är under 90 % av sensorns långsida (avsnitt 4.5) eller under 3000 px; sensorns storlek kommer från LibRaw i samma anrop som den inbäddade bilden. Skärpebedömningen behåller 3000 px-regeln (`preview::render_for_analysis`), så att t.ex. Hasselblads 100 MP inte avkodas i bakgrunden för varje bild. Avkodningstid för hela bilden: Olympus E-M1 II 1,7 s, PEN-F högupplöst 80 MP 4,7 s, Hasselblad X2D 100 MP 5,0 s; den görs i förväg när man stannar på bilden. **Lucka:** den inbäddade bilden visas inte medan avkodningen pågår (målet *förhandsvisning direkt* i 7.1).
 
 Provfilerna för HEIC, CR2, RAF och DNG är kopior av dina egna; JPEG, TIFF, PNG, WebP, AVIF och JPEG XL är skapade med FFmpeg och saknar kamera-EXIF (därför används filens tid). Varje cell gäller en fil per format och kamera, inte hela formatet. Fler kameror behövs för kriterium 12 fullt ut (avsnitt 7.2: raw.pixls.us). macOS och Linux är inte mätta.
 

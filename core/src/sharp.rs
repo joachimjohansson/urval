@@ -507,7 +507,7 @@ fn exposure(path: &Path) -> Option<f64> {
 
 /// Analyserar en fil: kamerans inbäddade bild i full storlek, roterad som den visas.
 pub fn analyze_file(path: &Path, io: &crate::sched::Io) -> Result<Analysis, String> {
-    let jpeg = crate::preview::render(path, crate::preview::Level::Full, crate::preview::SCREEN_EDGE, io)?;
+    let jpeg = crate::preview::render_for_analysis(path, io)?;
     let (rgb, w, h) = crate::preview::decode_rgb(&jpeg)?;
     Ok(analyze_rgb(&rgb, w, h, exposure(path)))
 }

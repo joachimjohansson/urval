@@ -36,7 +36,7 @@ impl Level {
         match self {
             Level::Thumb => "t",
             Level::Screen => "s",
-            Level::Full => "f2", // 2: RAW-avkodad när den inbäddade bilden är för liten, så äldre cache gäller inte
+            Level::Full => "f3", // 3: RAW-avkodad under 90 % av sensorn (äkta 100 %), så äldre cache gäller inte
         }
     }
 }
@@ -56,7 +56,7 @@ extern "C" {
     fn fu_jpeg_preview(input: *const u8, len: std::os::raw::c_ulong, max_edge: i32, orientation: i32, quality: i32, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong, w: *mut i32, h: *mut i32) -> i32;
     fn fu_jpeg_encode_rgb(rgb: *const u8, w: i32, h: i32, quality: i32, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong) -> i32;
     #[cfg(windows)]
-    fn fu_raw_thumb(path: *const u16, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong, orientation: *mut i32) -> i32;
+    fn fu_raw_thumb(path: *const u16, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong, orientation: *mut i32, sensor_long: *mut i32) -> i32;
     fn fu_free(p: *mut std::os::raw::c_void);
     fn fu_jpeg_decode_rgb(input: *const u8, len: std::os::raw::c_ulong, w: *mut i32, h: *mut i32) -> *mut u8;
 }
@@ -145,19 +145,24 @@ pub(crate) fn is_ffmpeg_still(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| FFMPEG_STILL.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-#[cfg(windows)]
 pub(crate) fn raw_thumb(path: &Path) -> Result<(Vec<u8>, u8), String> {
+    raw_thumb_sized(path).map(|(j, o, _)| (j, o))
+}
+
+/// Kamerans inbäddade bild, dess orientering och sensorns långsida i pixlar (0 om okänd).
+#[cfg(windows)]
+fn raw_thumb_sized(path: &Path) -> Result<(Vec<u8>, u8, u32), String> {
     use std::os::windows::ffi::OsStrExt;
     let w: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    let (mut out, mut n, mut o) = (std::ptr::null_mut(), 0, 1);
-    match unsafe { fu_raw_thumb(w.as_ptr(), &mut out, &mut n, &mut o) } {
-        0 => Ok((take(out, n), o as u8)),
+    let (mut out, mut n, mut o, mut long) = (std::ptr::null_mut(), 0, 1, 0);
+    match unsafe { fu_raw_thumb(w.as_ptr(), &mut out, &mut n, &mut o, &mut long) } {
+        0 => Ok((take(out, n), o as u8, long.max(0) as u32)),
         e => Err(format!("{}: LibRaw kunde inte läsa förhandsvisningen ({e})", path.display())),
     }
 }
 
 #[cfg(not(windows))]
-pub(crate) fn raw_thumb(path: &Path) -> Result<(Vec<u8>, u8), String> {
+fn raw_thumb_sized(path: &Path) -> Result<(Vec<u8>, u8, u32), String> {
     Err(format!("{}: RAW-förhandsvisning är bara byggd för Windows än", path.display()))
 }
 
@@ -172,19 +177,34 @@ fn mark_raw(j: &[u8]) -> Vec<u8> {
     o
 }
 
-/// Skapar en förhandsvisning utan cache och schemaläggare.
+/// Skapar en förhandsvisning utan cache och schemaläggare. Nivån full är äkta 100 %: RAW-filen avkodas (L2) när
+/// den inbäddade bilden är mindre än 90 % av sensorns långsida (SPEC 4.5), t.ex. Fuji, äldre Canon, Olympus och Hasselblad.
 pub fn render(path: &Path, level: Level, screen_edge: u32, io: &Io) -> Result<Vec<u8>, String> {
-    let (jpeg, orientation) = source_jpeg(path, io)?;
-    let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
-    if level == Level::Full && RAW_EXT.contains(&ext.as_str()) && crate::export::jpeg_long_edge(&jpeg) < crate::export::FULL_EMBEDDED_MIN {
-        // L2: den inbäddade bilden är för liten för 100 % och skärpebedömning (Fuji, äldre Canon), så RAW-filen avkodas.
-        // shortcut: LibRaw läser filen själv utanför enhetens lås och hela bilden avkodas (sekunder); cropbox och
-        // uppackning i förväg (SPEC R2) behövs om 100 % ska gå under 0,5 s.
-        // Klarar inte LibRaw filen (t.ex. en kamera som är nyare än biblioteket) visas den inbäddade bilden i stället.
-        if let Ok(j) = crate::export::decode_raw_jpeg(path, 0, 92, true) {
-            return Ok(mark_raw(&j));
+    render_with(path, level, screen_edge, io, true)
+}
+
+/// Full upplösning för skärpebedömningen: den arbetar på cirka 3000 px, så RAW avkodas bara när den inbäddade bilden
+/// är mindre än så (samma regel som exporten). Annars skulle t.ex. Hasselblads 100 MP avkodas för varje bild i bakgrunden.
+pub fn render_for_analysis(path: &Path, io: &Io) -> Result<Vec<u8>, String> {
+    render_with(path, Level::Full, SCREEN_EDGE, io, false)
+}
+
+fn render_with(path: &Path, level: Level, screen_edge: u32, io: &Io, true_100: bool) -> Result<Vec<u8>, String> {
+    if level == Level::Full && is_raw(path) {
+        let (jpeg, orientation, sensor) = io.read(|| raw_thumb_sized(path))?;
+        let long = crate::export::jpeg_long_edge(&jpeg);
+        let small = long < crate::export::FULL_EMBEDDED_MIN || (true_100 && (long as u64) * 10 < (sensor as u64) * 9);
+        if small {
+            // shortcut: LibRaw läser filen själv utanför enhetens lås och hela bilden avkodas (sekunder); cropbox och
+            // uppackning i förväg (SPEC R2) behövs om 100 % ska gå under 0,5 s direkt.
+            // Klarar inte LibRaw filen (t.ex. en kamera som är nyare än biblioteket) visas den inbäddade bilden i stället.
+            if let Ok(j) = crate::export::decode_raw_jpeg(path, 0, 92, true) {
+                return Ok(mark_raw(&j));
+            }
         }
+        return if orientation == 1 { Ok(jpeg) } else { scale_jpeg(&jpeg, 0, orientation).map(|r| r.0) };
     }
+    let (jpeg, orientation) = source_jpeg(path, io)?;
     match level {
         Level::Full if orientation == 1 => Ok(jpeg),
         Level::Full => scale_jpeg(&jpeg, 0, orientation).map(|r| r.0),

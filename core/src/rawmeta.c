@@ -83,13 +83,16 @@ int fu_raw_decode_rgb(const wchar_t *path, int flags, unsigned char **rgb, int *
 
 /* Kamerans inbäddade förhandsvisning som JPEG (bitmap-miniatyrer kodas om). *orientation får EXIF-värde
    ur LibRaws flip (0 → 1, 3 → 3, 5 → 8, 6 → 6). Bufferten frigörs med fu_free. 0 = ok. */
-int fu_raw_thumb(const wchar_t *path, unsigned char **out, unsigned long *out_len, int *orientation) {
+/* *sensor_long: bildens långsida i pixlar enligt LibRaw (efter beskärning av maskade kanter), 0 om okänd. */
+int fu_raw_thumb(const wchar_t *path, unsigned char **out, unsigned long *out_len, int *orientation, int *sensor_long) {
     *out = NULL;
     *out_len = 0;
     *orientation = 1;
+    *sensor_long = 0;
     libraw_data_t *d = libraw_init(0);
     if (!d) return -1;
     int r = libraw_open_wfile(d, path);
+    if (r == 0) *sensor_long = d->sizes.width > d->sizes.height ? d->sizes.width : d->sizes.height;
     if (r == 0) r = libraw_unpack_thumb(d);
     if (r == 0) {
         int f = d->sizes.flip;
