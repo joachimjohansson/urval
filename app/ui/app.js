@@ -963,7 +963,7 @@ async function renderQueue() {
   }));
   // Delningslänk per Drive-mapp som det här jobbet har skickat till.
   let drives = new Set();
-  try { drives = new Set((await invoke('destinations')).filter((d) => ['gdrive', 'dropbox', 'box'].includes(d.protocol)).map((d) => d.name)); } catch { /* bara länkarna saknas */ }
+  try { drives = new Set((await invoke('destinations')).filter((d) => ['gdrive', 'dropbox', 'box', 'onedrive'].includes(d.protocol)).map((d) => d.name)); } catch { /* bara länkarna saknas */ }
   const folders = new Map();
   for (const e of es) if (e.state === 'sent' && drives.has(e.dest)) folders.set(`${e.dest}\n${e.remote.split('/').slice(0, -1).join('/')}`, e);
   $('q-links').replaceChildren(...[...folders.keys()].map((k) => {
@@ -1040,12 +1040,13 @@ const CLOUD = {
   gdrive: { name: 'Google', hint: 'C:\\Users\\…\\Downloads\\client_secret_….json', todo: 'Ange klientfilen du laddade ner från Google Cloud Console.' },
   dropbox: { name: 'Dropbox', hint: 'från appens sida hos Dropbox', todo: 'Ange appnyckeln. Omdirigeringen http://localhost:53682/callback ska vara registrerad hos Dropbox.' },
   box: { name: 'Box', hint: 'från appens Configuration hos Box', todo: 'Ange klient-id och klienthemlighet. Omdirigeringen http://localhost:53682/callback ska vara registrerad hos Box.' },
+  onedrive: { name: 'Microsoft', hint: 'från appregistreringen i Microsoft Entra', todo: 'Ange program-id (Application ID). Appen ska vara registrerad som mobil- och skrivbordsprogram med omdirigeringen http://localhost:53682/callback.' },
 };
 
 // Fälten och deras namn följer protokollet: S3 har bucket och nycklar, WebDAV en adress, FTP/SSH server och port.
 const HOST_HINT = { s3: 'https://s3.eu-north-1.amazonaws.com', webdav: 'https://moln.exempel.se/remote.php/dav/files/anna' };
 function dstProtocol() {
-  const f = $('dst-form'), p = f.elements.protocol.value, i = { s3: 1, webdav: 2, gdrive: 3, dropbox: 4, box: 5 }[p] ?? 0;
+  const f = $('dst-form'), p = f.elements.protocol.value, i = { s3: 1, webdav: 2, gdrive: 3, dropbox: 4, box: 5, onedrive: 6 }[p] ?? 0;
   for (const el of f.querySelectorAll('[data-p]')) el.hidden = !el.dataset.p.split(' ').includes(p);
   for (const el of f.querySelectorAll('[data-t]')) el.textContent = el.dataset.t.split('|')[i];
   f.elements.host.placeholder = HOST_HINT[p] ?? 'ftp.exempel.se';

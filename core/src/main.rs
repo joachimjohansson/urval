@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "Användning:
   fu import <jobbmapp> <källa>... [--force]   importera, verifiera och återuppta
-  fu import <jobbmapp> --from <mottagare>[:/<mapp>]   hämta nya bilder från en S3-, WebDAV-, Dropbox- eller Box-mottagare och importera dem
+  fu import <jobbmapp> --from <mottagare>[:/<mapp>]   hämta nya bilder från en S3-, WebDAV-, Dropbox-, Box- eller OneDrive-mottagare och importera dem
   fu status <jobbmapp>                       status per källa
   fu dng <jobbmapp> [filnamn]...              konvertera RAW till DNG (Adobe DNG Converter); originalen flyttas till RAW-original/
   fu list <jobbmapp>                         tidslinjen i jobbets ordning
@@ -38,9 +38,10 @@ const USAGE: &str = "Användning:
   fu dest google <namn> <client_secret.json> [--dir <mall>] [--profile <profil>]
             Google Drive: logga in i webbläsaren (klientfilen från Google Cloud Console, typen Desktop app)
   fu dest dropbox <namn> <appnyckel> [--dir <mall>] [--profile <profil>]
+  fu dest onedrive <namn> <program-id> [--dir <mall>] [--profile <profil>]
   fu dest box <namn> <klient-id> [--dir <mall>] [--profile <profil>]   klienthemligheten läses från stdin
-            Dropbox och Box: logga in i webbläsaren; omdirigeringen http://localhost:53682/callback ska vara registrerad
-  fu dest link <namn> <mapp>                 delningslänk (alla med länken kan se) till en mapp i Google Drive, Dropbox eller Box
+            Dropbox, Box och OneDrive: logga in i webbläsaren; omdirigeringen http://localhost:53682/callback ska vara registrerad
+  fu dest link <namn> <mapp>                 delningslänk (alla med länken kan se) till en mapp i Google Drive, Dropbox, Box eller OneDrive
   fu dest trust <namn> <SHA256:…>            lita på serverns värdnyckel
   fu dest remove <namn>
   fu send <jobbmapp> <mottagare> [urval som för export] [--profile <namn>] [--correct <text>] [--resend]
@@ -214,8 +215,8 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
             dest::set_secret(&d.name, (!pw.is_empty()).then_some(pw))?;
             println!("{}", if pw.is_empty() { "lösenordet borttaget" } else { "lösenordet sparat i nyckelringen" });
         }
-        Some(svc @ ("google" | "dropbox" | "box")) => {
-            use fotourval_core::{boxcom, dropbox, gdrive, oauth};
+        Some(svc @ ("google" | "dropbox" | "box" | "onedrive")) => {
+            use fotourval_core::{boxcom, dropbox, gdrive, oauth, onedrive};
             let n = name()?;
             let key = args.get(3).ok_or(USAGE)?;
             let protocol = if svc == "google" { "gdrive" } else { svc };
@@ -245,6 +246,7 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
             let secret = match svc {
                 "google" => gdrive::login(&gdrive::read_client_file(Path::new(key))?, &open)?,
                 "dropbox" => dropbox::login(key, &open)?,
+                "onedrive" => onedrive::login(key, &open)?,
                 _ => boxcom::login(key, &box_secret, &open)?,
             };
             dest::save(&d)?;

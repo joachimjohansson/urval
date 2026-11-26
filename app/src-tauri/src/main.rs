@@ -320,7 +320,7 @@ fn remove_destination(name: String) -> Result<(), String> {
 /// (Google), appnyckeln (Dropbox) eller klient-id (Box); `client_secret` behövs bara för Box.
 #[tauri::command]
 async fn cloud_login(d: dest::Destination, key: String, client_secret: String, old_name: String) -> Result<(), String> {
-    use fotourval_core::{boxcom, dropbox, gdrive, oauth};
+    use fotourval_core::{boxcom, dropbox, gdrive, oauth, onedrive};
     tauri::async_runtime::spawn_blocking(move || {
         let key = key.trim().trim_matches('"').to_string();
         if key.is_empty() {
@@ -329,6 +329,7 @@ async fn cloud_login(d: dest::Destination, key: String, client_secret: String, o
         let secret = match d.protocol.as_str() {
             "gdrive" => gdrive::login(&gdrive::read_client_file(std::path::Path::new(&key))?, &oauth::open_browser)?,
             "dropbox" => dropbox::login(&key, &oauth::open_browser)?,
+            "onedrive" => onedrive::login(&key, &oauth::open_browser)?,
             "box" => {
                 // Tomt fält: behåll klienthemligheten från en tidigare inloggning.
                 let old = dest::secret(&old_name).ok().flatten().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()).and_then(|v| v["client_secret"].as_str().map(str::to_string));

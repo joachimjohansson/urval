@@ -16,6 +16,7 @@ pub mod live;
 pub mod look;
 pub mod meta;
 pub mod oauth;
+pub mod onedrive;
 pub mod preview;
 pub mod profile;
 pub mod query;

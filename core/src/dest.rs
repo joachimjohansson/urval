@@ -6,14 +6,14 @@ use crate::profile::{ascii_name, config_dir};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub const PROTOCOLS: [&str; 9] = ["ftp", "ftps", "sftp", "scp", "s3", "webdav", "gdrive", "dropbox", "box"];
+pub const PROTOCOLS: [&str; 10] = ["ftp", "ftps", "sftp", "scp", "s3", "webdav", "gdrive", "dropbox", "box", "onedrive"];
 const KEYRING_SERVICE: &str = "Fotourval";
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Destination {
     pub name: String,
-    /// ftp, ftps (explicit TLS), sftp, scp, s3, webdav, gdrive (Google Drive), dropbox eller box; för de tre sista ligger inloggningen i nyckelringen.
+    /// ftp, ftps (explicit TLS), sftp, scp, s3, webdav, gdrive (Google Drive), dropbox, box eller onedrive; för de fyra sista ligger inloggningen i nyckelringen.
     pub protocol: String,
     /// Servernamn. För s3 tjänstens adress (`https://s3.eu-north-1.amazonaws.com`, `https://<konto>.r2.cloudflarestorage.com`),
     /// för webdav hela adressen till mappen (`https://moln.example.se/remote.php/dav/files/anna`).
@@ -97,13 +97,14 @@ impl Destination {
             "gdrive" => "Google Drive".into(),
             "dropbox" => "Dropbox".into(),
             "box" => "Box".into(),
+            "onedrive" => "OneDrive".into(),
             _ => format!("{}://{}@{}:{}", self.protocol, self.user, self.host, self.port()),
         }
     }
 
     /// Molntjänster med inloggning i webbläsaren; inloggningen ligger i nyckelringen och servern är given.
     pub fn is_cloud(&self) -> bool {
-        matches!(self.protocol.as_str(), "gdrive" | "dropbox" | "box")
+        matches!(self.protocol.as_str(), "gdrive" | "dropbox" | "box" | "onedrive")
     }
 
     pub fn is_http(&self) -> bool {

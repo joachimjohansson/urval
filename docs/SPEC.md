@@ -456,7 +456,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 8. **Nyhetsmetadata och mottagarprofiler** (6.1): IPTC-fälten i katalogen, bildtextmallar och stationär mall, profiler med kontroll före sändning, förinställningar för Getty och nyhetsbyrå (AP-stil), omsändning med rättad bildtext. *Klart, se status steg 8.*
 9. **Uppladdning med FTP, FTPS, SFTP och SCP** (6.2): spik för biblioteken, kö i katalogen, nyckelring, verifiering, återupptagning, ingen dubbelsändning och historik. Tester mot lokala FTP- och SFTP-servrar. *Klart, se status steg 9.*
 10. **Live-flöde** (6.3): inbyggd FTP-mottagare för kameran och automatisk vidaresändning av valda bilder. Provas mot riktiga kameror. *Byggt, se status steg 10; inte provat mot riktiga kameror än.*
-11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2** *S3, WebDAV, Google Drive, Dropbox och Box byggda, se status steg 11; OneDrive återstår.*
+11. **Molntjänster** (6.4): S3-kompatibel lagring och WebDAV först, sedan Dropbox, Google Drive, OneDrive och Box. Både leverans och import. **→ v2** *S3, WebDAV, Google Drive, Dropbox, Box och OneDrive byggda, se status steg 11.*
 12. Galleri- och kundplattformar och överföringstjänster efter verifiering (6.5). Skärpebedömning (9). **→ v3** *Plattformarna är kontrollerade och skärpebedömningen byggd, se status steg 12; ingen plattform är byggd än.*
 
 **Kvar till v1 (Windows), genomgånget 2026-11-23** mot omfattningen i avsnitt 2 och kriterierna i avsnitt 8:
@@ -875,7 +875,7 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - S3 skickar hela filen i en förfrågan: ingen fortsättning efter avbrott och en gräns på 5 GB per fil, tills multipart byggs.
   - Ingen delningslänk än. S3 kan bara ge länkar per fil (förhandssignerade, högst 7 dagar), och Nextclouds delning kräver dess eget API.
   - Import från molnet finns bara i CLI, liksom vanlig import. Hela listan hämtas varje gång; för stora buckets kan det ta tid.
-  - **OneDrive** är inte byggd; den väntar på mer information om registreringen hos Microsoft. Tills dess fungerar den via sin synkade mapp på datorn.
+  - **OneDrive** byggd 2026-11-26, se *Status steg 11 – OneDrive*.
 
 ### Status steg 11 – Google Drive (2026-11-22, `core/` och `app/`)
 - **Kontrollerat mot Googles dokumentation 2026-11-22:** skrivbordsappar loggar in med omdirigering till `http://127.0.0.1:<port>` och PKCE (S256); klienthemligheten är valfri för skrivbordsklienter men skickas med. Uppladdningen är Drives återupptagbara: `POST …/upload/drive/v3/files?uploadType=resumable` ger en sessionsadress, `PUT` skickar filen, och efter ett avbrott ger `Content-Range: bytes */<storlek>` svaret 308 med hur mycket som kommit fram. Sessionen gäller en vecka; 4xx betyder börja om och 5xx fortsätt.
@@ -1083,6 +1083,13 @@ Gjorda utan tangentbord och kortläsare: `cargo run --release --example bench --
 - Skärpebedömningen använder den neutrala tolkningen som förut.
 - **JPEG-export från RAW (2026-11-26)** får också kamerans färger när kryssrutan (nu *Kamerans färger för RAW*) är ibockad: avkodningen sker utan JPEG emellan, färgtabellen läggs på och bilden skalas ner (medelvärde över rutor) innan den kodas en gång. *Full storlek* betyder nu full upplösning: den inbäddade bilden används bara om den är minst 90 % av sensorns långsida, som i 100 %. Tidigare gav Olympus 3200 px (sensorn 5240), PEN-F 3200 (10388) och Hasselblad 3888 (11664). Provat: fem RAW-filer i full storlek på 20 s, Fuji svartvit och Canon med kvällsljuset som i förhandsvisningen.
 - **Testat:** enhetstester i `look.rs` (inlärd S-kurva och mättnad på 1000×750 från 200×150 med medelfel under 3 av 255, svartvit förebild ger svartvitt, annat format lämnas orört). Jämfört på din Lightroom-DNG, Fuji med svartvit filmsimulering och Canon 1Ds II. Tar 0,4–0,8 s extra ovanpå avkodningen.
+
+### Status steg 11 – OneDrive (2026-11-26, `core/` och `app/`)
+- **Microsoft Graph** (`core/src/onedrive.rs`) som mottagare och källa, med samma `Remote`-gränssnitt som de andra molntjänsterna. Filer adresseras med sökväg (`/me/drive/root:/a/b:`), där varje del procentkodas (mellanslag, å, #, : …). En uppladdning skapar mapparna; `?@microsoft.graph.conflictBehavior=fail` gör att en befintlig fil aldrig skrivs över (omsändning tar bort först, som för Box). Nedladdningen följer Graphs omdirigering. Delningslänken är en länk för alla (`createLink`, `view`, `anonymous`).
+- **Inloggning** i webbläsaren med PKCE och appens program-id, utan klienthemlighet (skrivbordsapp), mot `login.microsoftonline.com/common`, behörigheten `Files.ReadWrite offline_access`. Microsoft byter refresh-token vid varje förnyelse; den nya sparas i nyckelringen innan den används, under ett lås, så att samtidiga sändningar inte förnyar med samma token.
+- **Kräver dig:** en appregistrering i Microsoft Entra (se `app/README.md`). Urval är inte provat mot Microsofts riktiga tjänst.
+- **Testat:** `tests/onedrive.rs` mot en lokal server som svarar som Graph och inloggningen: PKCE, leverans av tre bilder genom kön med en förnyelse som sparas, omsändning som ersätter, delningslänk, import med sidbläddring (`@odata.nextLink`), en mapp med mellanslag, å och #, och en utgången inloggning.
+- **Luckor:** filer över 250 MB (video) kräver en uppladdningssession, som inte är byggd; SharePoint-bibliotek är inte med.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 
