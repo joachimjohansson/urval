@@ -791,6 +791,24 @@ fn set_camera_look(on: bool) {
     fotourval_core::preview::set_camera_look(on);
 }
 
+/// Huvudfönstret är dolt medan startbilden visas; gränssnittet anropar detta när det har laddat (och öppnat mappen).
+#[tauri::command]
+fn app_ready(app: tauri::AppHandle) {
+    show_main(&app);
+}
+
+fn show_main(app: &tauri::AppHandle) {
+    if let Some(m) = app.get_webview_window("main") {
+        if !m.is_visible().unwrap_or(true) {
+            let _ = m.show();
+            let _ = m.set_focus();
+        }
+    }
+    if let Some(s) = app.get_webview_window("splash") {
+        let _ = s.close();
+    }
+}
+
 /// Hur många RAW-filer de valda bilderna har och hur stora de är, för frågan i DNG-dialogen.
 #[tauri::command]
 fn dng_plan(ids: Vec<i64>, st: State<AppState>) -> Result<(usize, u64), String> {
@@ -881,6 +899,12 @@ fn main() {
                     let _ = w.set_position(tauri::PhysicalPosition::new(a.position.x + (a.size.width - wd) as i32 / 2, a.position.y + (a.size.height - ht) as i32 / 2));
                 }
             }
+            // Om gränssnittet aldrig säger att det är klart (t.ex. ett fel i JS) visas huvudfönstret ändå.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(15));
+                show_main(&handle);
+            });
             // I installationen följer ExifTool med som resurs; utvecklingsbyggen använder den installerade.
             if std::env::var_os("FU_EXIFTOOL").is_none() {
                 if let Ok(dir) = app.path().resource_dir() {
@@ -912,7 +936,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, cloud_only, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, set_camera_look, dng_plan, dng_convert, dng_stop, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            open_job, app_ready, cloud_only, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, set_camera_look, dng_plan, dng_convert, dng_stop, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit
         ])

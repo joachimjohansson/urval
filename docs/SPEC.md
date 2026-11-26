@@ -1051,6 +1051,8 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
 - **Ikonen** är V-märket (V som bildtratt) på en marinblå ruta (#202F52) med ljust V (#F5F3EE) och orange bildrutor (#FF8A00). Källorna ligger i `app/branding/`: dina SVG:er för ordmärket och V:et, `ikon.svg` och `ikon-liten.svg`.
 - **Provat ner till 16 px** på ljust och mörkt aktivitetsfält: V:et utan ruta fungerar bara mot ena bakgrunden (det ljusa försvinner mot ljust, det marinblå mot mörkt), och en ljus ruta flyter ihop med ljust aktivitetsfält; den marinblå rutan syns mot båda. Vid 16 och 24 px blir de små bildrutorna bruna fläckar, så `icon.ico` har en förenklad version (V och en ruta i tratten) i 16 och 24 px och hela märket från 32 px.
 - **Lucka:** vid 32 px är de små rutorna fortfarande grova.
+- **Ny ikon (2026-11-26):** U som bildtratt, med dina färdiga filer i `app/branding/programikoner/` (Windows-ICO 16–256 px med förenklad version i 16 och 24 px, macOS-ICNS, PNG, SVG). Ersätter V-ikonen ovan.
+- **Startbild:** ett eget fönster utan ram med ordmärket på marinblått och en laddningsstapel. Huvudfönstret är dolt tills mappen är öppnad och visas ändå efter 15 s. Båda fönstren har bakgrundsfärg från början, så att ingen vit ruta syns innan sidan ritats. Uppmätt: marinblått efter 1,1 s, ordmärket efter 2,6 s, appen med 10 000 bilder efter 2,75 s.
 
 ### Mappväljare och filterrad (2026-11-26, `app/`)
 - **Välj mapp…** öppnar Windows mappdialog (Tauris dialogtillägg, `tauri-plugin-dialog`, behörigheten `dialog:allow-open`), med den öppna mappen som start. Fältet för sökväg finns kvar.

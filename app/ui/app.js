@@ -1260,11 +1260,13 @@ async function saveReport() {
 
 (async () => {
   const args = await invoke('startup_args');
+  // Startbilden stängs när mappen är öppnad (eller direkt om ingen mapp angavs), också om något gick fel.
+  const ready = () => invoke('app_ready').catch(() => {});
   const m = args.indexOf('--video-matrix');
-  if (m >= 0 && args[m + 1]) return runMatrix(args[m + 1]);
+  if (m >= 0 && args[m + 1]) { ready(); return runMatrix(args[m + 1]); }
   const d = args.find((a) => !a.startsWith('--'));
-  if (!d) return;
-  await openJob(d);
+  if (!d) return ready();
+  try { await openJob(d); } finally { ready(); }
   if (args.includes('--loupe') && view.length) setMode('loupe');
   // För skärmbildstester (bench/shot.ps1 -Click): `--click id,wait:2000,id` trycker på knappar i appen själv,
   // så att inga riktiga mus- eller tangenttryck behövs.

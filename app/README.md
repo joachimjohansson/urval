@@ -10,8 +10,10 @@ cd src-tauri; cargo build --release
 ```
 Vilken mapp som helst går att öppna. En vanlig mapp öppnas där den ligger, utan att något kopieras: bilderna registreras i en katalog i `.fotourval` i mappen, och nya, ändrade och borttagna filer följs med varje gång mappen öppnas. Ett jobb som importerats med `fu import` (se `core`) öppnas som vanligt. Bygget kräver samma vcpkg-LibRaw som kärnan.
 
-## Namn och ikon
-Appen heter Urval. Ikonen och ordmärket ligger som SVG i `branding/`; `ikon.svg` (hela märket) och `ikon-liten.svg` (16–24 px) är källorna till `src-tauri/icons/`. Kör `npx tauri icon branding/ikon.svg -o src-tauri/icons` och bygg sedan om `icon.ico` med den lilla versionen i 16 och 24 px (se SPEC, Namn och ikon).
+## Namn, ikon och startbild
+Appen heter Urval. Programikonerna (U som bildtratt) ligger färdiga i `branding/programikoner/`: `Windows/Urval.ico` (16–256 px, förenklad i 16 och 24 px), `macOS/Urval.icns`, PNG och SVG-original. De är kopierade till `src-tauri/icons/`; övriga storlekar där kommer från `npx tauri icon branding/programikoner/PNG/urval-1024.png`. Ordmärket ligger i `branding/`.
+
+Vid start visas en startbild (`ui/splash.html`, ordmärket på marinblått) i ett eget fönster utan ram. Huvudfönstret är dolt tills gränssnittet har öppnat mappen (`app_ready`), och visas ändå efter 15 s om något går fel.
 
 ## Installationsprogram (Windows)
 ```powershell

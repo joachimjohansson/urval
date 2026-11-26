@@ -6,7 +6,10 @@
   "build": { "frontendDist": "../ui" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "Urval", "width": 1200, "height": 760, "minWidth": 640, "minHeight": 480 }],
+    "windows": [
+      { "label": "main", "title": "Urval", "width": 1200, "height": 760, "minWidth": 640, "minHeight": 480, "visible": false, "backgroundColor": "#161616" },
+      { "label": "splash", "url": "splash.html", "title": "Urval", "width": 420, "height": 240, "decorations": false, "resizable": false, "center": true, "skipTaskbar": true, "alwaysOnTop": true, "backgroundColor": "#202F52" }
+    ],
     "security": {
       "csp": null,
       "assetProtocol": { "enable": true, "scope": [] }

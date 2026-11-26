@@ -30,6 +30,8 @@ $argv = @("`"$Job`"") + $(if ($Click) { @('--click', $Click) } else { @() }) + $
 $p = Start-Process $exe -ArgumentList $argv -PassThru
 for ($i = 0; $i -lt 50 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 200; $p.Refresh() }
 Start-Sleep -Seconds 3
+# Först visas startbilden; huvudfönstret blir processens huvudfönster när startbilden stängts.
+$p.Refresh()
 $h = $p.MainWindowHandle
 foreach ($s in $Steps) {
     $name, $keys = $s -split '=', 2
