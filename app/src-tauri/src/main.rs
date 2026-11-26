@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! Fotourval: granskning (steg 3) och metadata (steg 4). Gränssnittet ligger i ../ui; allt tungt görs i fotourval-core.
+//! Urval: granskning (steg 3) och metadata (steg 4). Gränssnittet ligger i ../ui; allt tungt görs i fotourval-core.
 //! Bilder levereras via protokollet `fu://` (på Windows `http://fu.localhost`): /t|s|f/<id>?p=<prioritet>.
 //! XMP synkas i en egen tråd var 2:a sekund: katalogens ändringar skrivs, andra programs ändringar hämtas in.
 use fotourval_core::exiftool::ExifTool;
@@ -894,5 +894,5 @@ fn main() {
             startup_args, save_report, quit
         ])
         .run(tauri::generate_context!())
-        .expect("kunde inte starta Fotourval");
+        .expect("kunde inte starta Urval");
 }

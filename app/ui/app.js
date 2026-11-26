@@ -1,9 +1,9 @@
-// Fotourval, steg 3: granskning. Rutnät (virtualiserat), storbild (S), 100 % (F), märkning och filter.
+// Urval, steg 3: granskning. Rutnät (virtualiserat), storbild (S), 100 % (F), märkning och filter.
 const { invoke } = window.__TAURI__.core;
 const BASE = navigator.userAgent.includes('Windows') ? 'http://fu.localhost' : 'fu://localhost';
 const CELL = 200, AHEAD = 3, BEHIND = 1;
 const COLORS = { 6: 'red', 7: 'yellow', 8: 'green', 9: 'blue' };
-const RAW = /\.(cr2|cr3|crw|nef|nrw|arw|srf|sr2|raf|orf|rw2|pef|srw|dng|3fr|iiq|x3f|rwl)$/i;
+const RAW = /\.(cr2|cr3|crw|nef|nrw|arw|srf|sr2|raf|orf|rw2|pef|srw|dng|3fr|iiq|x3f|rwl|ori)$/i;
 const $ = (id) => document.getElementById(id);
 const url = (lvl, id, p) => `${BASE}/${lvl}/${id}?p=${p}`;
 

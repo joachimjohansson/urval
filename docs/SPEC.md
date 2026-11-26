@@ -1,6 +1,6 @@
 # Fotourval – specifikation och plan för första prototypen
 
-Arbetsnamn: **Fotourval**. Ett lokalt först-verktyg för Windows, macOS och Linux som tar fotografen från flera fulla minneskort till ett sorterat, betygsatt och märkt urval, redo för leverans eller publicering. Ingen bild- eller videoredigering.
+Namn: **Urval** (beslutat 2026-11-26; tidigare arbetsnamn Fotourval, som finns kvar i interna namn som `fotourval-core`, `fotourval.exe` och datamappen `%APPDATA%\Fotourval`). Ett lokalt först-verktyg för Windows, macOS och Linux som tar fotografen från flera fulla minneskort till ett sorterat, betygsatt och märkt urval, redo för leverans eller publicering. Ingen bild- eller videoredigering.
 
 Status: utkast v0.1, 2026-11-22. Alla prestandasiffror är **mål** tills de är uppmätta enligt avsnitt 7.
 
@@ -250,7 +250,21 @@ Ska publiceras som verifierad tabell per OS. Kolumner: **igenkänning · miniaty
 | WebP | ok | ok | 1600×1200 | ok | sidecar | ok | **verifierad** |
 | AVIF | ok | ok | 1600×1200 | ok | sidecar | ok | **verifierad** |
 | JPEG XL | ok | ok | 1600×1200 | ok | sidecar | ok | **verifierad** |
-| CR3, NEF, NRW, ARW, ORF, RW2, PEF, SRW, 3FR, IIQ, X3F, RWL | – | – | – | – | – | – | **ej provad** (inga provfiler; samma väg som CR2/RAF via LibRaw) |
+| CR3, Canon EOS R5 | ok | ok | inbäddad 8192×5464 | ok, tid ur filen | sidecar | ok | **verifierad** |
+| CR3 C-RAW, Canon EOS M6 Mark II | ok | ok | inbäddad 6960×4640 | ok, tid ur filen | sidecar | ok | **verifierad** |
+| NEF, Nikon D850 (12 bit förlustfri) | ok | ok | inbäddad 8256×5504 | ok, tid ur filen | sidecar | ok | **verifierad** |
+| NEF, Nikon Z 7 (12 bit komprimerad) | ok | ok | inbäddad 8256×5504 | ok, tid ur filen | sidecar | ok | **verifierad** |
+| ARW, Sony A7R V och RX1R III | ok | ok | inbäddad 9504×6336 | ok, tid ur filen | sidecar | ok | **verifierad** |
+| ORF, Olympus E-M1 II och PEN-F | ok | ok | inbäddad 3200×2400 (sensorn 5184×3888) | ok, tid ur filen | sidecar | ok | **verifierad** |
+| ORI, Olympus E-M1 II högupplöst | ok | ok | inbäddad 3200×2400 | ok, tid ur filen | sidecar | ok | **verifierad** (efter att ORI lagts till som RAW) |
+| 3FR, Hasselblad X2D 100C | ok | ok | inbäddad 3888×2918 (sensorn 11904×8842) | ok, tid ur filen | sidecar | ok | **verifierad** |
+| DNG, Leica M10, M10-R, Q2, SL2 | ok | ok | inbäddad, full storlek | ok, tid ur filen | sidecar + inbäddad | ok | **verifierad** |
+| DNG, Leica X2 | ok | ok | RAW-avkodad 4944×3272 | ok, tid ur filen | sidecar + inbäddad | ok (RAW-avkodad) | **verifierad** |
+| RW2, Panasonic S1R II högupplöst (177 MP) | ok | ok | inbäddad 1920×1280; LibRaw 0.22.3 kan inte avkoda filen (läsfel −100009) | ok, tid ur filen | sidecar | ok i 1024 px | **reservväg** (inbäddad bild; ingen äkta 100 %, ingen skärpebedömning) |
+| NRW, PEF, SRW, IIQ, X3F, RWL | – | – | – | – | – | – | **ej provad** (inga provfiler) |
+
+Andra omgången (2026-11-26) kördes på 16 filer från raw.pixls.us som du lade i Testbilder (`app/reports/format-matrix-windows-2.json`). Två fel hittades och rättades: ORI kändes inte igen (nu RAW, samma format som ORF, och RAW-listan finns på ett ställe i kärnan), och när LibRaw inte kan avkoda en fil visar 100 % nu den inbäddade bilden i stället för ett fel.
+**Avvikelse från planen:** avsnitt 4.5 säger L2 när den inbäddade bilden är under 90 % av sensorns långsida; byggt är *under 3000 px*, samma regel som exporten. Olympus (62 %) och Hasselblad (33 %) visar därför den inbäddade bilden som 100 %. Märket säger det, men det är inte äkta 100 %.
 
 Provfilerna för HEIC, CR2, RAF och DNG är kopior av dina egna; JPEG, TIFF, PNG, WebP, AVIF och JPEG XL är skapade med FFmpeg och saknar kamera-EXIF (därför används filens tid). Varje cell gäller en fil per format och kamera, inte hela formatet. Fler kameror behövs för kriterium 12 fullt ut (avsnitt 7.2: raw.pixls.us). macOS och Linux är inte mätta.
 
@@ -453,7 +467,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
   - **D. Det mindre:**
     - sortering *(byggd 2026-11-26)*
     - varning för platshållarfiler i molnsynkade mappar *(byggd 2026-11-26, Windows)*
-    - formatmatris för bilder (kriterium 12) *(Windows, 13 provfiler verifierade 2026-11-26; fler kameror och macOS/Linux återstår)*
+    - formatmatris för bilder (kriterium 12) *(Windows, 28 provfiler från 22 kameror verifierade 2026-11-26, en med reservväg; NRW, PEF, SRW, IIQ, X3F, RWL och macOS/Linux återstår)*
     - mätning av alla mål i 7.1 på referensdatorn (kriterium 13)
 - **Kontroller som kräver dig:**
   - import från riktiga kortläsare
@@ -464,7 +478,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
   - licens (A1)
   - kameror (A2)
   - nästa program (A3)
-  - appens namn och ikon
+  - ~~appens namn och ikon~~ *Urval, ikon från V-märket (2026-11-26)*
   - kodsignering av installationsprogrammet
 
 **Att göra (inte schemalagt):**
@@ -1031,6 +1045,12 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
 - **Filer som bara finns i molnet** (OneDrive "endast online"; attributen Offline, Recall on open och Recall on data access) laddas aldrig ner i tysthet. Bara katalogpostens attribut läses. Öppningen av en mapp registrerar dem inte och appen säger hur många som inte visas. Importen hoppar över dem och skriver *N filer finns bara i molnet …* vid källan; nästa import tar med dem när de finns lokalt.
 - **Testat:** `tests/import.rs` med attributet Offline (`attrib +O`): öppningen och importen hoppar över filen och importen rapporterar den. Sorteringen är provad i gränssnittet med en låtsad kärna.
 - **Luckor:** bara Windows; iCloud på macOS känns inte igen. En fil som redan fanns i katalogen och sedan blir molnfil döljs (`missing`) tills den finns lokalt igen.
+
+### Namn och ikon (2026-11-26, `app/`)
+- Appen heter **Urval** i fönstertiteln, produktnamnet och installationsprogrammet. Interna namn (`fotourval-core`, `fotourval.exe`, `%APPDATA%\Fotourval`, cachen) är kvar, så att inställningar och cache inte försvinner.
+- **Ikonen** är V-märket (V som bildtratt) på en marinblå ruta (#202F52) med ljust V (#F5F3EE) och orange bildrutor (#FF8A00). Källorna ligger i `app/branding/`: dina SVG:er för ordmärket och V:et, `ikon.svg` och `ikon-liten.svg`.
+- **Provat ner till 16 px** på ljust och mörkt aktivitetsfält: V:et utan ruta fungerar bara mot ena bakgrunden (det ljusa försvinner mot ljust, det marinblå mot mörkt), och en ljus ruta flyter ihop med ljust aktivitetsfält; den marinblå rutan syns mot båda. Vid 16 och 24 px blir de små bildrutorna bruna fläckar, så `icon.ico` har en förenklad version (V och en ruta i tratten) i 16 och 24 px och hela märket från 32 px.
+- **Lucka:** vid 32 px är de små rutorna fortfarande grova.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

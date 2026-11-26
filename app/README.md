@@ -1,4 +1,4 @@
-# Fotourval – appen (steg 3–12)
+# Urval – appen (steg 3–12)
 
 Det här är en Tauri 2-app ovanpå `../core`. Gränssnittet ligger i `ui/` och är skrivet i ren HTML, CSS och JS. Allt tungt arbete görs i kärnan.
 
@@ -9,6 +9,9 @@ cd src-tauri; cargo build --release
 .\target\release\fotourval.exe "D:\Jobb\2026-06-14" --loupe    # direkt i storbild
 ```
 Vilken mapp som helst går att öppna. En vanlig mapp öppnas där den ligger, utan att något kopieras: bilderna registreras i en katalog i `.fotourval` i mappen, och nya, ändrade och borttagna filer följs med varje gång mappen öppnas. Ett jobb som importerats med `fu import` (se `core`) öppnas som vanligt. Bygget kräver samma vcpkg-LibRaw som kärnan.
+
+## Namn och ikon
+Appen heter Urval. Ikonen och ordmärket ligger som SVG i `branding/`; `ikon.svg` (hela märket) och `ikon-liten.svg` (16–24 px) är källorna till `src-tauri/icons/`. Kör `npx tauri icon branding/ikon.svg -o src-tauri/icons` och bygg sedan om `icon.ico` med den lilla versionen i 16 och 24 px (se SPEC, Namn och ikon).
 
 ## Installationsprogram (Windows)
 ```powershell

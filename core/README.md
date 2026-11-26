@@ -1,6 +1,6 @@
 # fotourval-core
 
-Kärnan i Fotourval: katalog, import, förhandsvisningar, metadata, namnbyte och export (steg 1, 2, 4, 5 och 6 i [docs/SPEC.md](../docs/SPEC.md)). Gränssnittet finns i `../app`.
+Kärnan i Urval: katalog, import, förhandsvisningar, metadata, namnbyte och export (steg 1, 2, 4, 5 och 6 i [docs/SPEC.md](../docs/SPEC.md)). Gränssnittet finns i `../app`.
 
 ## Kommandon
 ```powershell
