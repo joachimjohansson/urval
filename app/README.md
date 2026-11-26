@@ -13,9 +13,9 @@ Vilken mapp som helst går att öppna. En vanlig mapp öppnas där den ligger, u
 ## Namn, ikon och startbild
 Appen heter Urval. Programikonerna (U som bildtratt) ligger färdiga i `branding/programikoner/`: `Windows/Urval.ico` (16–256 px, förenklad i 16 och 24 px), `macOS/Urval.icns`, PNG och SVG-original. De är kopierade till `src-tauri/icons/`; övriga storlekar där kommer från `npx tauri icon branding/programikoner/PNG/urval-1024.png`. Ordmärket ligger i `branding/`.
 
-Installationsguiden har ikonen och namnet på marinblått i sidofältet (`src-tauri/installer/sidebar.bmp`, 164×314) och ikonen i sidhuvudet (`header.bmp`, 150×57); båda är skapade ur PNG-ikonerna.
+Installationsguiden (på svenska) har ikonen och URVAL på marinblått i sidofältet (`src-tauri/installer/sidebar.bmp`) och ikonen i sidhuvudet (`header.bmp`), ritade i 150 % så att de är skarpa på skärmar med 150 % skalning. Startbildens ordbild (`ui/splash-urval.png`) och installationsbilderna ritas med `branding/rita-grafik.ps1`, som kräver Proxima Nova Extra Bold (Adobe Fonts) och ritar texten med WPF.
 
-Vid start visas en startbild (`ui/splash.html`, ordmärket på marinblått) i ett eget fönster utan ram. Huvudfönstret är dolt tills gränssnittet har öppnat mappen (`app_ready`), och visas ändå efter 15 s om något går fel.
+Vid start visas en startbild (`ui/splash.html`, U-ikonen och URVAL på marinblått) i ett eget fönster utan ram. Huvudfönstret är dolt tills gränssnittet har öppnat mappen (`app_ready`), och visas ändå efter 15 s om något går fel.
 
 ## Installationsprogram (Windows)
 ```powershell
