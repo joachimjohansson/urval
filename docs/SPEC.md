@@ -428,7 +428,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 **Kvar till v1 (Windows), genomgånget 2026-11-23** mot omfattningen i avsnitt 2 och kriterierna i avsnitt 8:
 - **Byggsteg:**
   - **A. Format:** förhandsvisning och JPEG-export för HEIC/HEIF, TIFF, PNG och WebP. *Byggt 2026-11-26 via FFmpeg; formatmatrisen (kriterium 12) återstår.*
-  - **B. RAW-avkodning i bakgrunden (L2)** för 100 % och skärpebedömning när den inbäddade bilden är för liten. *Första delen byggd 2026-11-25; cropbox och uppackning i förväg återstår.*
+  - **B. RAW-avkodning i bakgrunden (L2)** för 100 % och skärpebedömning när den inbäddade bilden är för liten. *Första delen byggd 2026-11-25. 2026-11-26: full upplösning görs i förväg för bilden man står på, och DNG med förhandsvisning i full storlek behöver ingen avkodning. Cropbox återstår.*
   - **C. RAW+JPEG som en bild** i rutnätet, märkning och filter. *Byggt 2026-11-26.*
   - **D. Det mindre:**
     - sortering
@@ -999,6 +999,12 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Ingen journal: avbryts konverteringen mellan stegen ligger båda filerna kvar, och filen rapporteras som *finns redan* nästa gång och måste redas ut för hand.
   - XMP-synken i appen kan köra samtidigt som konverteringen.
   - Bara Windows-sökvägen till konverteraren.
+
+### Snabbare 100 % för RAW (2026-11-26, `core/`)
+- När man står på en RAW-bild i storbilden köas full upplösning (P1) direkt efter skärmbilden. Den avbryts om man bläddrar vidare innan den börjat. Efter cirka 2 s på en Fuji- eller äldre Canon-bild ligger 100 % i cachen och zoomen visas direkt. För RAW med stor inbäddad bild är det bara en kopia.
+- Konverterade DNG-filer (förhandsvisning i full storlek) behöver ingen avkodning alls: 100 % på 8 ms.
+- **Testat:** `tests/previews.rs` med en riktig RAW-fil (`FU_TEST_RAW`): efter `focus` ligger full upplösning i cachen.
+- **Luckor:** zoomar man direkt efter bildbytet väntar man fortfarande på hela avkodningen. En avkodning som redan har börjat körs klart även om man bläddrar vidare och tar då en tråd i 1–2 s. Cropbox (avkoda bara det synliga området) är inte byggt; målet ≤ 0,5 s direkt vid zoom nås inte för ej konverterade filer.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

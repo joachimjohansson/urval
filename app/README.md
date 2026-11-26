@@ -83,6 +83,6 @@ Bilderna hämtas via protokollet `fu://` (på Windows `http://fu.localhost`) som
 - `bench/shot.ps1 -Job <jobb> -Out <mapp>` tar skärmbilder av bara appens fönster efter en följd av tangenter.
 
 ## Kända luckor
-- RAW-avkodningen (L2) avkodar hela bilden vid zoom, så 100 % tar cirka 2 s för Fuji och äldre Canon. Kamerans bildstil (t.ex. svartvit filmsimulering) följer inte med i den avkodade bilden.
+- RAW-avkodningen (L2) avkodar hela bilden. Den startar när man stannar på bilden, så efter cirka 2 s visas 100 % direkt; zoomar man genast får man vänta lika länge. DNG med förhandsvisning i full storlek behöver ingen avkodning. Kamerans bildstil (t.ex. svartvit filmsimulering) följer inte med i den avkodade bilden.
 - Zoomen centrerar och följer inte fokuspunkten. Panorering sker med rullningslisterna.
 - Dialogen för kameror och klockkorrigering är inte kontrollerad visuellt; klockkorrigeringen i sig är testad i core.

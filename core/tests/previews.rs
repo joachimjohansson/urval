@@ -208,3 +208,24 @@ fn other_still_formats_get_previews_and_tiff_orientation_is_applied() {
         assert_eq!(w.max(h), 320, "{name} miniatyr");
     }
 }
+
+/// RAW i storbild: full upplösning görs i förväg, så att 100 % redan ligger i cachen när man zoomar.
+/// Kräver en riktig RAW-fil i `FU_TEST_RAW`; hoppas annars över.
+#[test]
+fn focus_on_raw_prepares_full_resolution_in_the_background() {
+    let Some(raw) = std::env::var_os("FU_TEST_RAW").map(PathBuf::from) else {
+        eprintln!("FU_TEST_RAW saknas, testet hoppas över");
+        return;
+    };
+    let t = Tmp::new("prefull");
+    let prev = Previews::new(Cache::new(t.0.join("cache"), 1 << 30).unwrap(), 2, preview::SCREEN_EDGE);
+    let item = Item { id: 1, path: raw, content: "raw-prov".into(), device: "d".into() };
+    let (tx, rx) = mpsc::channel();
+    prev.focus(&item, &[], Box::new(move |r| tx.send(r.is_ok()).unwrap()));
+    assert!(rx.recv().unwrap(), "skärmbilden ska komma");
+    let t0 = std::time::Instant::now();
+    while prev.cached(&item, Level::Full).is_none() {
+        assert!(t0.elapsed().as_secs() < 30, "full upplösning skapades inte i förväg");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}

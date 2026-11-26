@@ -279,11 +279,20 @@ impl Previews {
     /// Användaren tittar på `current`: S för den med P0 och för grannarna med P1 (i bläddringsriktningen först).
     /// Köade P0/P1-uppgifter för andra bilder avbryts, eftersom de inte längre är det användaren väntar på.
     pub fn focus(&self, current: &Item, neighbors: &[Item], on_current: Done) {
-        let keep: std::collections::HashSet<String> = std::iter::once(current).chain(neighbors).map(|i| Self::task_key(i, Level::Screen)).collect();
+        let mut keep: std::collections::HashSet<String> = std::iter::once(current).chain(neighbors).map(|i| Self::task_key(i, Level::Screen)).collect();
+        // RAW: full upplösning för bilden man står på görs i förväg, så att Z inte väntar på L2-avkodningen.
+        // Den avbryts (om den inte hunnit börja) när man bläddrar vidare. För RAW med stor inbäddad bild är det en kopia.
+        let raw = is_raw(&current.path);
+        if raw {
+            keep.insert(Self::task_key(current, Level::Full));
+        }
         self.sched.cancel_where(|k, p| p <= P_NEIGHBOR && !keep.contains(k));
         self.request(current, Level::Screen, P_VISIBLE, on_current);
         for n in neighbors {
             self.request(n, Level::Screen, P_NEIGHBOR, Box::new(|_| {}));
+        }
+        if raw {
+            self.request(current, Level::Full, P_NEIGHBOR, Box::new(|_| {}));
         }
     }
 }
