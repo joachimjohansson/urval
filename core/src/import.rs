@@ -115,6 +115,7 @@ fn register(c: &Connection, path: &Path) -> rusqlite::Result<i64> {
 }
 
 /// Lägger till filer som inte redan finns i katalogen. Kända filer (samma relativa sökväg, storlek och mtime) rörs inte.
+/// Filer som bara finns i molnet hoppas över i stället för att laddas ner i tysthet; returnerar hur många.
 fn discover(job: &Path, source: i64, root: &Path) -> Result<usize, String> {
     let mut c = db::open(job).map_err(|e| e.to_string())?;
     let mut files = vec![];
@@ -122,9 +123,13 @@ fn discover(job: &Path, source: i64, root: &Path) -> Result<usize, String> {
     files.sort();
     // Metadata läses utan lås; sedan skrivs allt i en kort IMMEDIATE-transaktion. En vanlig (deferred) transaktion
     // som uppgraderas till skrivning får SQLITE_BUSY direkt i WAL-läge när en annan källa skriver samtidigt.
-    let mut new = vec![];
+    let (mut new, mut cloud) = (vec![], 0);
     for p in files {
         let md = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+        if volume::cloud_only(&md) {
+            cloud += 1;
+            continue;
+        }
         let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
         let (size, mt) = (md.len() as i64, mtime_ns(&md));
         let known: Option<i64> = c
@@ -136,7 +141,6 @@ fn discover(job: &Path, source: i64, root: &Path) -> Result<usize, String> {
         }
     }
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
-    let mut added = 0;
     for (m, p, rel, size, mt) in new {
         tx.execute("INSERT OR IGNORE INTO camera (make, model, serial) VALUES (?1, ?2, ?3)", params![m.make, m.model, m.serial]).map_err(|e| e.to_string())?;
         let cam: i64 = tx
@@ -149,10 +153,9 @@ fn discover(job: &Path, source: i64, root: &Path) -> Result<usize, String> {
             params![source, rel, name, size, mt, cam, m.capture_ns, m.estimated, m.video.as_ref().map_or(0, |v| v.0), m.video.as_ref().map_or("", |v| v.1.as_str())],
         )
         .map_err(|e| e.to_string())?;
-        added += 1;
     }
     tx.commit().map_err(|e| e.to_string())?;
-    Ok(added)
+    Ok(cloud)
 }
 
 /// Öppnar en vanlig mapp som jobb utan att kopiera: filerna registreras där de ligger (`dest_rel` = sökvägen i mappen).
@@ -183,6 +186,9 @@ pub fn adopt(dir: &Path) -> Result<Option<usize>, String> {
     let (mut changed, mut new) = (vec![], vec![]);
     for p in files {
         let md = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+        if volume::cloud_only(&md) {
+            continue; // laddas inte ner i tysthet; appen varnar med cloud_only()
+        }
         let rel = p.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
         let (size, mt) = (md.len() as i64, mtime_ns(&md));
         match known.get(&rel) {
@@ -401,10 +407,13 @@ pub fn run(job: &Path, sources: &[PathBuf], force: bool, faults: &Faults) -> Res
         let hs: Vec<_> = ids.iter().map(|(id, root)| sc.spawn(move || if root.exists() { discover(job, *id, root) } else { Err("källan är inte tillgänglig".into()) })).collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    let mut active = vec![];
+    let (mut active, mut cloud) = (vec![], vec![]);
     for ((id, root), r) in ids.iter().zip(found) {
         match r {
-            Ok(_) => active.push((*id, root.clone())),
+            Ok(n) => {
+                cloud.push((*id, n));
+                active.push((*id, root.clone()))
+            }
             Err(e) => set_status(&c, *id, "disconnected", Some(&e)).map_err(|e| e.to_string())?,
         }
     }
@@ -429,7 +438,18 @@ pub fn run(job: &Path, sources: &[PathBuf], force: bool, faults: &Faults) -> Res
     if let Some(e) = errs.first() {
         return Err(e.clone());
     }
+    for (id, n) in cloud.into_iter().filter(|(_, n)| *n > 0) {
+        let msg = format!("{n} filer finns bara i molnet och hoppades över; gör dem tillgängliga offline och importera igen");
+        c.execute("UPDATE source SET last_error = ?1 WHERE id = ?2", params![msg, id]).map_err(|e| e.to_string())?;
+    }
     report(&c, &ids.iter().map(|(i, _)| *i).collect::<Vec<_>>())
+}
+
+/// Bildfiler i mappen som bara finns i molnet. Bara attributen läses, så inget laddas ner.
+pub fn cloud_only(dir: &Path) -> Vec<PathBuf> {
+    let mut files = vec![];
+    let _ = walk(dir, &mut files);
+    files.into_iter().filter(|p| std::fs::metadata(p).is_ok_and(|m| volume::cloud_only(&m))).collect()
 }
 
 pub fn report(c: &Connection, ids: &[i64]) -> Result<Vec<SourceReport>, String> {

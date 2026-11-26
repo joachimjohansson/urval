@@ -65,3 +65,17 @@ mod win {
         (ok != 0).then_some(avail)
     }
 }
+
+/// Filen finns bara i molnet (OneDrive/iCloud "endast online"): att läsa den laddar ner den. Attributen läses ur
+/// katalogposten, så själva kontrollen laddar inte ner något.
+#[cfg(windows)]
+pub fn cloud_only(m: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    // FILE_ATTRIBUTE_OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS
+    m.file_attributes() & (0x1000 | 0x40000 | 0x400000) != 0
+}
+
+#[cfg(not(windows))]
+pub fn cloud_only(_: &std::fs::Metadata) -> bool {
+    false // shortcut: iCloud/OneDrive-platshållare på macOS och Linux känns inte igen än
+}

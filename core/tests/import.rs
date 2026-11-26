@@ -402,3 +402,26 @@ fn imported_job_is_not_adopted_again() {
     assert_eq!(import::adopt(&job).unwrap(), None);
     assert_complete(&job, 3);
 }
+
+/// Filer som bara finns i molnet (OneDrive "endast online") laddas aldrig ner i tysthet: öppningen av en mapp och
+/// importen hoppar över dem och säger det. Simuleras med attributet Offline (attrib +O); hoppas över om det inte går.
+#[test]
+fn cloud_only_files_are_skipped_and_reported_not_downloaded() {
+    use fotourval_core::import;
+    let t = Tmp::new("cloud");
+    let dir = t.join("mapp");
+    let names = card(&dir, &CANON, 3, 0);
+    let sub = dir.join("DCIM").join("100CAM");
+    let online = sub.join(&names[1]);
+    if !std::process::Command::new("attrib").arg("+O").arg(&online).status().is_ok_and(|s| s.success()) {
+        eprintln!("attrib +O gick inte, testet hoppas över");
+        return;
+    }
+    assert_eq!(import::cloud_only(&dir), [online.clone()]);
+    assert_eq!(import::adopt(&dir).unwrap(), Some(2), "molnfilen ska inte registreras");
+    let job = t.join("jobb");
+    let o = import(&job, &[&dir], &[]);
+    assert!(text(&o).contains("1 filer finns bara i molnet"), "{}", text(&o));
+    assert_eq!(dest_files(&job).len(), 2);
+    std::process::Command::new("attrib").arg("-O").arg(&online).status().unwrap();
+}

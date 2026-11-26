@@ -16,7 +16,7 @@ let mode = 'grid';        // 'grid' | 'loupe'
 let zoomed = false;
 let dir = 1;              // senaste bläddringsriktning
 let cols = 1;
-const filt = { rating: 0, flag: 'all', color: 'all', sharp: 'all', text: '' };
+const filt = { rating: 0, flag: 'all', color: 'all', sharp: 'all', text: '', sort: 'time' };
 const pre = new Map();    // id -> { ready, p: Promise<img> } för storbild
 const cells = new Map();  // id -> rutnätscell
 
@@ -57,10 +57,23 @@ function passes(p) {
   return filt.text.split(/\s+/).every((w) => hay.includes(w));
 }
 
+// Sorteringen utgår från tidslinjens ordning (all), så lika värden står i tidsordning.
+// Precis som filtret tillämpas den när den ändras, inte när en bild märks, så att bilden inte flyttar sig under markören.
+function sorted(v) {
+  const t = new Map(all.map((p, i) => [p.id, i]));
+  const by = {
+    'time-desc': (a, b) => t.get(b.id) - t.get(a.id),
+    name: (a, b) => a.name.localeCompare(b.name, 'sv', { numeric: true }),
+    rating: (a, b) => b.rating - a.rating,
+    camera: (a, b) => a.camera.localeCompare(b.camera, 'sv'),
+  }[filt.sort];
+  return by ? v.sort((a, b) => by(a, b) || t.get(a.id) - t.get(b.id)) : v;
+}
+
 // Filtret tillämpas när det ändras, inte när en bild märks: en bild man just avvisat ska inte försvinna under markören.
 function applyFilter() {
   const keep = view[cur]?.id;
-  view = all.filter(passes);
+  view = sorted(all.filter(passes));
   const ids = new Set(view.map((p) => p.id));
   sel = new Set([...sel].filter((id) => ids.has(id)));
   const i = view.findIndex((p) => p.id === keep);
@@ -367,6 +380,7 @@ document.addEventListener('keydown', (e) => {
 // ---------- jobb ----------
 async function openJob(d) {
   try { all = await invoke('open_job', { dir: d }); } catch (e) { toast(e); return; }
+  invoke('cloud_only').then((n) => n && toast(`${n} fil${n > 1 ? 'er' : ''} i mappen finns bara i molnet och visas inte. Välj "Behåll alltid på den här enheten" i OneDrive och öppna mappen igen.`)).catch(() => {});
   $('dir').value = d;
   pre.clear();
   metaCache.clear();
@@ -385,12 +399,12 @@ async function openJob(d) {
 $('open').onclick = () => openJob($('dir').value);
 $('to-grid').onclick = () => setMode('grid');
 $('loupe').addEventListener('dblclick', () => setMode('grid'));
-const FILTERS = [['f-rating', 'rating'], ['f-flag', 'flag'], ['f-color', 'color'], ['f-sharp', 'sharp']];
+const FILTERS = [['f-rating', 'rating'], ['f-flag', 'flag'], ['f-color', 'color'], ['f-sharp', 'sharp'], ['f-sort', 'sort']];
 for (const [id, key] of FILTERS) {
   $(id).onchange = (e) => { filt[key] = key === 'rating' ? +e.target.value : e.target.value; e.target.blur(); applyFilter(); };
 }
 $('empty-reset').onclick = () => {
-  for (const [id, key] of FILTERS) { $(id).selectedIndex = 0; filt[key] = key === 'rating' ? 0 : $(id).value; }
+  for (const [id, key] of FILTERS.filter(([, k]) => k !== 'sort')) { $(id).selectedIndex = 0; filt[key] = key === 'rating' ? 0 : $(id).value; }
   $('search').value = ''; filt.text = '';
   applyFilter();
 };

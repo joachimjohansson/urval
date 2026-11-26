@@ -431,8 +431,8 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
   - **B. RAW-avkodning i bakgrunden (L2)** för 100 % och skärpebedömning när den inbäddade bilden är för liten. *Första delen byggd 2026-11-25. 2026-11-26: full upplösning görs i förväg för bilden man står på, och DNG med förhandsvisning i full storlek behöver ingen avkodning. Cropbox återstår.*
   - **C. RAW+JPEG som en bild** i rutnätet, märkning och filter. *Byggt 2026-11-26.*
   - **D. Det mindre:**
-    - sortering
-    - varning för platshållarfiler i molnsynkade mappar
+    - sortering *(byggd 2026-11-26)*
+    - varning för platshållarfiler i molnsynkade mappar *(byggd 2026-11-26, Windows)*
     - formatmatris för bilder (kriterium 12)
     - mätning av alla mål i 7.1 på referensdatorn (kriterium 13)
 - **Kontroller som kräver dig:**
@@ -1005,6 +1005,12 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
 - Konverterade DNG-filer (förhandsvisning i full storlek) behöver ingen avkodning alls: 100 % på 8 ms.
 - **Testat:** `tests/previews.rs` med en riktig RAW-fil (`FU_TEST_RAW`): efter `focus` ligger full upplösning i cachen.
 - **Luckor:** zoomar man direkt efter bildbytet väntar man fortfarande på hela avkodningen. En avkodning som redan har börjat körs klart även om man bläddrar vidare och tar då en tråd i 1–2 s. Cropbox (avkoda bara det synliga området) är inte byggt; målet ≤ 0,5 s direkt vid zoom nås inte för ej konverterade filer.
+
+### Sortering och molnfiler (2026-11-26, `core/` och `app/`)
+- **Sortering** i verktygsraden: tid (standard), tid med nyast först, namn (siffror i rätt ordning, IMG_2 före IMG_10), betyg högst först och kamera. Lika värden står i tidsordning. Som filtret tillämpas sorteringen när den ändras, inte när en bild märks. *Visa alla bilder* behåller sorteringen.
+- **Filer som bara finns i molnet** (OneDrive "endast online"; attributen Offline, Recall on open och Recall on data access) laddas aldrig ner i tysthet. Bara katalogpostens attribut läses. Öppningen av en mapp registrerar dem inte och appen säger hur många som inte visas. Importen hoppar över dem och skriver *N filer finns bara i molnet …* vid källan; nästa import tar med dem när de finns lokalt.
+- **Testat:** `tests/import.rs` med attributet Offline (`attrib +O`): öppningen och importen hoppar över filen och importen rapporterar den. Sorteringen är provad i gränssnittet med en låtsad kärna.
+- **Luckor:** bara Windows; iCloud på macOS känns inte igen. En fil som redan fanns i katalogen och sedan blir molnfil döljs (`missing`) tills den finns lokalt igen.
 
 **Projektets placering:** det privata GitHub-repot **Urval** med `core/`, `app/` och `spike/`, lokalt i `C:\dev\urval`, utanför OneDrive. Rusts `target`-mappar och katalogens WAL-filer fungerar dåligt med molnsynk.
 

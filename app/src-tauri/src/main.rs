@@ -479,6 +479,13 @@ fn open_job(dir: String, st: State<AppState>, app: tauri::AppHandle) -> Result<V
     Ok(photos)
 }
 
+/// Antal bildfiler i det öppna jobbet som bara finns i molnet och därför inte visas (de laddas inte ner i tysthet).
+#[tauri::command]
+fn cloud_only(st: State<AppState>) -> Result<usize, String> {
+    let dir = st.job.lock().unwrap().as_ref().ok_or("inget jobb öppet")?.dir.clone();
+    Ok(fotourval_core::import::cloud_only(&dir).len())
+}
+
 /// Läser om bilderna (efter klockkorrigering eller när andra program ändrat XMP).
 #[tauri::command]
 fn photos(st: State<AppState>) -> Result<Vec<PhotoDto>, String> {
@@ -882,7 +889,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, dng_convert, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            open_job, cloud_only, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, dng_convert, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit
         ])
