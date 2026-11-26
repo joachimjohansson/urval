@@ -1,10 +1,10 @@
 //! Mätningar av målen i SPEC 7.1 som går att göra i kärnan utan tangentbord och kortläsare.
 //! `cargo run --release --example bench -- <arbetsmapp> [raw-fil med inbäddad bild i full storlek] [raw-fil som behöver avkodas]`
 //! Skapar ett jobb med 10 000 små JPEG i arbetsmappen (återanvänds om det finns) och skriver p50/p95/max.
-use fotourval_core::exiftool::ExifTool;
-use fotourval_core::preview::{self, Level};
-use fotourval_core::sched::Io;
-use fotourval_core::{db, import, query, xmp};
+use urval_core::exiftool::ExifTool;
+use urval_core::preview::{self, Level};
+use urval_core::sched::Io;
+use urval_core::{db, import, query, xmp};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 

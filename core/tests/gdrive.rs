@@ -1,9 +1,9 @@
 //! Steg 11: Google Drive mot en lokal server som svarar som Googles OAuth- och Drive-API (FU_GOOGLE_BASE).
 //! Inloggning med PKCE och state, leverans genom kön med en uppladdning som avbryts och fortsätter, ingen
 //! dubbelsändning, omsändning, delningslänk och en inloggning som har gått ut.
-use fotourval_core::dest::{self, Destination};
-use fotourval_core::export::{Mode, Selection};
-use fotourval_core::{db, exiftool, gdrive, preview, queue};
+use urval_core::dest::{self, Destination};
+use urval_core::export::{Mode, Selection};
+use urval_core::{db, exiftool, gdrive, preview, queue};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use serde_json::{json, Value};
@@ -239,7 +239,7 @@ fn login() -> String {
 
 fn send(job: &Path, d: &Destination, resend: bool) -> queue::Enqueued {
     let mut c = db::open(job).unwrap();
-    let r = queue::Request { dest: d, sel: Selection::default(), mode: Mode::Jpeg { max_edge: 600, quality: 80 }, profile: None, correction: "", resend };
+    let r = queue::Request { dest: d, sel: Selection::default(), mode: Mode::Jpeg { max_edge: 600, quality: 80, watermark: false }, profile: None, correction: "", resend };
     queue::enqueue(&mut c, job, &r, &|_, _| {}).unwrap()
 }
 
@@ -280,11 +280,11 @@ fn login_deliver_resume_and_share() {
     assert_eq!(queue::run(&job, &secrets).unwrap().sent, 3);
     assert_eq!(drive_files("Leveranser/jobb").len(), 3, "omsändningen ersätter, Drive får inga dubbletter");
 
-    let link = fotourval_core::transfer::share_link(&d, Some(&secret), "Leveranser/jobb").unwrap();
+    let link = urval_core::transfer::share_link(&d, Some(&secret), "Leveranser/jobb").unwrap();
     let shared = server().lock().unwrap().shared.clone();
     assert_eq!(shared.len(), 1);
     assert_eq!(link, format!("https://drive.google.com/drive/folders/{}", shared[0]));
-    assert!(fotourval_core::transfer::share_link(&d, Some(&secret), "Finns/inte").is_err());
+    assert!(urval_core::transfer::share_link(&d, Some(&secret), "Finns/inte").is_err());
 }
 
 #[test]
@@ -292,9 +292,9 @@ fn expired_or_missing_login_stops_without_retrying() {
     server();
     let d = Destination { name: "Utgången".into(), protocol: "gdrive".into(), ..Default::default() };
     let old = json!({ "client_id": "klient", "client_secret": "hemlis", "refresh_token": "återkallad" }).to_string();
-    let e = fotourval_core::transfer::connect(&d, Some(&old)).err().unwrap();
+    let e = urval_core::transfer::connect(&d, Some(&old)).err().unwrap();
     assert!(!e.retry && e.msg.contains("logga in igen"), "{e}");
-    let e = fotourval_core::transfer::connect(&d, None).err().unwrap();
+    let e = urval_core::transfer::connect(&d, None).err().unwrap();
     assert!(!e.retry && e.msg.contains("inte inloggad"), "{e}");
 }
 

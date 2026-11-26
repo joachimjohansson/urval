@@ -1,5 +1,5 @@
 //! Verifierad kopiering av en fil, som mättes i spiken (R4):
-//! läs + skriv till `.fotourval-part` (create_new) + xxh3-128 i samma pass → fsync →
+//! läs + skriv till `.urval-part` (create_new) + xxh3-128 i samma pass → fsync →
 //! läs tillbaka förbi OS-cachen och jämför → hårdlänk till slutnamnet (skriver aldrig över) → ta bort `.part`.
 use std::alloc::{alloc, dealloc, Layout};
 use std::fs::{self, File, OpenOptions};
@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use xxhash_rust::xxh3::Xxh3;
 
-pub const PART_SUFFIX: &str = ".fotourval-part";
+pub const PART_SUFFIX: &str = ".urval-part";
 const CHUNK: usize = 8 << 20;
 const ALIGN: usize = 4096;
 

@@ -1,9 +1,9 @@
-//! Katalogen: en SQLite-fil per jobb i `<jobb>/.fotourval/catalog.db`.
+//! Katalogen: en SQLite-fil per jobb i `<jobb>/.urval/catalog.db`.
 use rusqlite::Connection;
 use std::path::Path;
 use std::time::Duration;
 
-pub const CATALOG_DIR: &str = ".fotourval";
+pub const CATALOG_DIR: &str = ".urval";
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS source (
@@ -47,6 +47,14 @@ CREATE INDEX IF NOT EXISTS file_state ON file (source_id, state);
 
 pub fn open(job: &Path) -> rusqlite::Result<Connection> {
     let dir = job.join(CATALOG_DIR);
+    // Jobb från tiden före namnbytet. Går katalogen inte att flytta (t.ex. öppen i en äldre version) skapas
+    // ingen ny tom katalog bredvid, så att märkningen inte verkar borta.
+    let old = job.join(".fotourval");
+    crate::legacy::move_into(&old, &dir);
+    if old.join("catalog.db").exists() && !dir.join("catalog.db").exists() {
+        let e = std::io::Error::other(format!("katalogen i {} kunde inte flyttas till {CATALOG_DIR}; stäng äldre versioner av programmet och försök igen", old.display()));
+        return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(e)));
+    }
     std::fs::create_dir_all(&dir).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
     let c = Connection::open(dir.join("catalog.db"))?;
     c.busy_timeout(Duration::from_secs(30))?;

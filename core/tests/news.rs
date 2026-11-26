@@ -1,6 +1,6 @@
 //! Steg 8: nyhetsfält i katalogen och XMP, mallar, mottagarprofiler med kontroll, leverans med full IIM + XMP och rättelse.
-use fotourval_core::exiftool::{self, ExifTool};
-use fotourval_core::preview;
+use urval_core::exiftool::{self, ExifTool};
+use urval_core::preview;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -87,7 +87,7 @@ fn news_fields_sync_both_ways_through_xmp_and_templates_fill_per_image() {
     let mut et = ExifTool::start().unwrap();
     et.run(&["-overwrite_original".into(), "-XMP-photoshop:Headline=Ny rubrik".into(), j(&sc).into()]).unwrap();
     w.ok(&["xmp", j(&w.job)]);
-    let c = fotourval_core::db::open(&w.job).unwrap();
+    let c = urval_core::db::open(&w.job).unwrap();
     let h: String = c.query_row("SELECT headline FROM file WHERE dest_rel = 'Bild ö 0.JPG'", [], |r| r.get(0)).unwrap();
     assert_eq!(h, "Ny rubrik");
 
@@ -125,7 +125,7 @@ fn getty_profile_blocks_incomplete_delivery_then_writes_full_iptc_and_xmp() {
     assert!(t["DateCreated"].as_str().is_some_and(|d| d.len() >= 10), "DateCreated saknas: {t}");
     assert_eq!(t["ImageWidth"], 3200);
     // Katalogen ändras inte av profilens fasta värden och formel.
-    let c = fotourval_core::db::open(&w.job).unwrap();
+    let c = urval_core::db::open(&w.job).unwrap();
     let (cap, credit): (String, String) = c.query_row("SELECT caption, credit FROM file WHERE dest_rel = 'Bild ö 0.JPG'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
     assert_eq!((cap.as_str(), credit.as_str()), ("Fans firar på Stortorget.", ""));
 }

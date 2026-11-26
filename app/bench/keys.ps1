@@ -8,7 +8,7 @@ param(
 )
 Add-Type -AssemblyName System.Windows.Forms
 $root = Split-Path $PSScriptRoot
-$exe = Join-Path $root 'src-tauri\target\release\fotourval.exe'
+$exe = Join-Path $root 'src-tauri\target\release\urval.exe'
 $reports = Join-Path $root 'reports'
 New-Item -ItemType Directory -Force $reports | Out-Null
 $before = @(Get-ChildItem $reports -Filter 'r1-*.json').Count

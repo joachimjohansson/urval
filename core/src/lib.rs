@@ -1,6 +1,7 @@
-//! Fotourvals kärna: katalog och importmotor (se docs/SPEC.md i repots rot).
+//! Urvals kärna: katalog och importmotor (se docs/SPEC.md i repots rot).
 pub mod boxcom;
 pub mod cache;
+pub mod codes;
 pub mod copy;
 pub mod db;
 pub mod dest;
@@ -11,7 +12,9 @@ pub mod export;
 pub mod fetch;
 pub mod fields;
 pub mod gdrive;
+pub mod geo;
 pub mod import;
+pub mod legacy;
 pub mod live;
 pub mod look;
 pub mod meta;
@@ -27,6 +30,7 @@ pub mod sharp;
 pub mod transfer;
 pub mod video;
 pub mod volume;
+pub mod watermark;
 pub mod xmp;
 
 /// Samma rusqlite-version som kärnan använder, för appar som håller en katalogkoppling öppen.

@@ -1,7 +1,7 @@
 //! Acceptanskriterier 1–6 i SPEC 8, mot det riktiga `fu`-programmet.
 //! Korten är vanliga mappar med små JPEG-filer som har riktig EXIF. Utdragna kort, full disk och krascher
 //! simuleras med felinjektion (FU_FAIL_SOURCE, FU_DISK_FULL_AFTER, FU_CRASH), eftersom VHDX-avbilder kräver administratör.
-use fotourval_core::copy::{hash_file, Buf, PART_SUFFIX};
+use urval_core::copy::{hash_file, Buf, PART_SUFFIX};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -148,7 +148,7 @@ fn timeline(job: &Path) -> Vec<(String, String)> {
 }
 
 fn dest_files(job: &Path) -> Vec<String> {
-    let mut v: Vec<String> = fs::read_dir(job).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n != ".fotourval").collect();
+    let mut v: Vec<String> = fs::read_dir(job).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n != ".urval").collect();
     v.sort();
     v
 }
@@ -326,7 +326,7 @@ fn same_body_with_different_make_case_is_one_camera() {
 
 #[test]
 fn marks_are_saved_in_catalog_and_validated() {
-    use fotourval_core::{db, query};
+    use urval_core::{db, query};
     let t = Tmp::new("marks");
     let (a, job) = (t.join("kortA"), t.join("jobb"));
     card(&a, &CANON, 4, 0);
@@ -356,7 +356,7 @@ fn file_without_exif_time_is_marked_estimated() {
 
 #[test]
 fn plain_folder_opens_in_place_without_copying_and_follows_changes() {
-    use fotourval_core::{db, import, query};
+    use urval_core::{db, import, query};
     let t = Tmp::new("adopt");
     let dir = t.join("mapp");
     let names = card(&dir, &CANON, 3, 0);
@@ -394,7 +394,7 @@ fn plain_folder_opens_in_place_without_copying_and_follows_changes() {
 
 #[test]
 fn imported_job_is_not_adopted_again() {
-    use fotourval_core::import;
+    use urval_core::import;
     let t = Tmp::new("noadopt");
     let (a, job) = (t.join("kortA"), t.join("jobb"));
     card(&a, &CANON, 3, 0);
@@ -407,7 +407,7 @@ fn imported_job_is_not_adopted_again() {
 /// importen hoppar över dem och säger det. Simuleras med attributet Offline (attrib +O); hoppas över om det inte går.
 #[test]
 fn cloud_only_files_are_skipped_and_reported_not_downloaded() {
-    use fotourval_core::import;
+    use urval_core::import;
     let t = Tmp::new("cloud");
     let dir = t.join("mapp");
     let names = card(&dir, &CANON, 3, 0);
@@ -424,4 +424,88 @@ fn cloud_only_files_are_skipped_and_reported_not_downloaded() {
     assert!(text(&o).contains("1 filer finns bara i molnet"), "{}", text(&o));
     assert_eq!(dest_files(&job).len(), 2);
     std::process::Command::new("attrib").arg("-O").arg(&online).status().unwrap();
+}
+
+#[test]
+fn folder_opened_before_the_rename_keeps_its_catalog() {
+    use urval_core::{db, import, query};
+    let t = Tmp::new("gammalt-namn");
+    let dir = t.join("mapp");
+    card(&dir, &CANON, 2, 0);
+    assert_eq!(import::adopt(&dir).unwrap(), Some(2));
+    let mut c = db::open(&dir).unwrap();
+    let id = query::photos(&c).unwrap()[0].id;
+    query::set_marks(&mut c, &[id], Some(4), None, Some("pick")).unwrap();
+    drop(c);
+    // Som ett jobb från tiden då katalogmappen hette .fotourval.
+    fs::rename(dir.join(db::CATALOG_DIR), dir.join(".fotourval")).unwrap();
+
+    assert_eq!(import::adopt(&dir).unwrap(), Some(0), "inget ska räknas som nytt");
+    let c = db::open(&dir).unwrap();
+    let p = query::photos(&c).unwrap();
+    assert_eq!((p.len(), p[0].rating, p[0].flag.as_str()), (2, 4, "pick"), "märkningen ska följa med");
+    assert!(!dir.join(".fotourval").exists() && dir.join(db::CATALOG_DIR).join("catalog.db").is_file());
+}
+
+#[test]
+fn backup_gets_a_verified_second_copy_and_can_run_again() {
+    let t = Tmp::new("backup");
+    let (kort, job, bak) = (t.join("kort"), t.join("jobb"), t.join("backup"));
+    card(&kort, &CANON, 3, 0);
+    let o = import(&job, &[&kort, Path::new("--backup"), &bak], &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("3 kopierade"), "{}", text(&o));
+    let files = |root: &Path| -> Vec<(String, Vec<u8>)> {
+        let mut v = vec![];
+        for e in walk(root) {
+            if !e.to_string_lossy().contains(".urval") {
+                v.push((e.strip_prefix(root).unwrap().to_string_lossy().into_owned(), fs::read(&e).unwrap()));
+            }
+        }
+        v.sort();
+        v
+    };
+    assert_eq!(files(&bak), files(&job), "säkerhetskopian ska ha samma filer med samma innehåll");
+    let m = urval_core::import::mirror(&job, &bak).unwrap();
+    assert_eq!((m.copied, m.present, m.errors.len()), (0, 3, 0), "en andra körning kopierar inget");
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = vec![];
+    for e in fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() { out.extend(walk(&p)) } else { out.push(p) }
+    }
+    out
+}
+
+#[test]
+fn track_log_places_photos_and_fills_only_empty_place_names() {
+    use urval_core::{db, geo, import, query};
+    let t = Tmp::new("gps");
+    let dir = t.join("mapp");
+    card(&dir, &CANON, 2, 0);
+    assert_eq!(import::adopt(&dir).unwrap(), Some(2));
+    let mut c = db::open(&dir).unwrap();
+    let ids: Vec<i64> = query::photos(&c).unwrap().iter().map(|p| p.id).collect();
+    let t0: i64 = c.query_row("SELECT MIN(capture_ns) FROM file", [], |r| r.get(0)).unwrap();
+    // Kameran gick i UTC+1: spårets tider (UTC) ligger en timme före bildernas.
+    let utc0 = t0 - 3_600_000_000_000;
+    let pts = vec![(utc0 - 10_000_000_000, 57.70, 11.96), (utc0 + 600_000_000_000, 57.80, 12.00)];
+    assert_eq!(geo::geotag(&mut c, &ids, &pts, 3600, 900).unwrap(), (2, 0));
+    let lat: String = c.query_row("SELECT gps_lat FROM file WHERE id = ?1", [ids[0]], |r| r.get(0)).unwrap();
+    assert!(lat.starts_with("57.70"), "{lat}");
+    assert_eq!(geo::geotag(&mut c, &ids, &pts, 0, 900).unwrap(), (0, 2), "fel tidszon: utanför spåret");
+
+    query::set_text(&mut c, &[ids[1]], "city", "Kungälv").unwrap();
+    let mut calls = 0;
+    let mut lookup = |_: f64, _: f64| {
+        calls += 1;
+        Ok(("Göteborg".to_string(), "Västra Götaland".to_string(), "Sverige".to_string(), "SE".to_string()))
+    };
+    assert_eq!(geo::place_names(&mut c, &ids, &mut lookup).unwrap(), (2, vec![]));
+    assert_eq!(calls, 1, "närliggande bilder delar ett uppslag");
+    let place = |id: i64| c.query_row("SELECT city, country, country_code, xmp_dirty FROM file WHERE id = ?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?))).unwrap();
+    assert_eq!(place(ids[0]), ("Göteborg".into(), "Sverige".into(), "SE".into(), 1));
+    assert_eq!(place(ids[1]).0, "Kungälv", "ifyllda fält skrivs inte över");
 }

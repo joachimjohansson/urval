@@ -6,7 +6,7 @@ param([string] $Work = (Join-Path $env:TEMP 'fu-video-matrix'))
 # ffmpeg och SVT-AV1 skriver information till stderr; fel avgörs av slutkoden och av uttryckliga throw.
 $ErrorActionPreference = 'Continue'
 $root = Split-Path $PSScriptRoot
-$app = Join-Path $root 'src-tauri\target\release\fotourval.exe'
+$app = Join-Path $root 'src-tauri\target\release\urval.exe'
 $fu = Join-Path (Split-Path $root) 'core\target\release\fu.exe'
 $reports = Join-Path $root 'reports'
 if (Test-Path $Work) { Remove-Item -Recurse -Force $Work }

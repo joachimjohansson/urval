@@ -1,8 +1,8 @@
 //! Export: urval, storlek, rotation, metadata som IPTC och XMP, originalen orörda och ingen överskrivning.
 //! Bilderna är riktiga JPEG skapade med libjpeg. RAW-vägen kontrolleras mot riktiga filer (se SPEC, steg 6).
-use fotourval_core::copy::{hash_file, Buf};
-use fotourval_core::exiftool::{self, ExifTool};
-use fotourval_core::preview;
+use urval_core::copy::{hash_file, Buf};
+use urval_core::exiftool::{self, ExifTool};
+use urval_core::preview;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;

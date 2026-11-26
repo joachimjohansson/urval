@@ -29,13 +29,13 @@ pub fn backoff_ms(attempts: i64) -> i64 {
     (5_000i64 << attempts.clamp(0, 10)).min(600_000)
 }
 
-/// Utkorgen: `%LOCALAPPDATA%\Fotourval\outbox` (eller `FU_OUTBOX`). Filerna tas bort när de är skickade.
+/// Utkorgen: `%LOCALAPPDATA%\se.urval.app\outbox` (eller `FU_OUTBOX`). Filerna tas bort när de är skickade.
 pub fn outbox() -> PathBuf {
     if let Some(d) = std::env::var_os("FU_OUTBOX") {
         return d.into();
     }
     let base = std::env::var_os("LOCALAPPDATA").or_else(|| std::env::var_os("XDG_CACHE_HOME")).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join("Fotourval").join("outbox")
+    base.join(crate::legacy::APP_DIR).join("outbox")
 }
 
 pub struct Request<'a> {

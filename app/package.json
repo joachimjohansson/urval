@@ -1,5 +1,5 @@
 ﻿{
-  "name": "fotourval-app",
+  "name": "urval-app",
   "private": true,
   "scripts": {
     "tauri": "tauri"

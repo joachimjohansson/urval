@@ -445,6 +445,53 @@ pub fn run(job: &Path, sources: &[PathBuf], force: bool, faults: &Faults) -> Res
     report(&c, &ids.iter().map(|(i, _)| *i).collect::<Vec<_>>())
 }
 
+/// Resultatet av en säkerhetskopiering: kopierade, redan där, och fel per fil.
+#[derive(Debug, Default)]
+pub struct Mirror {
+    pub copied: usize,
+    pub present: usize,
+    pub errors: Vec<String>,
+}
+
+/// Andra kopian: varje importerad fil i jobbet kopieras till samma plats under `backup`, verifierad mot
+/// katalogens kontrollsumma. Filer som redan finns där med samma storlek hoppas över, så att den kan köras om
+/// efter ett avbrott. Ingenting skrivs över.
+pub fn mirror(job: &Path, backup: &Path) -> Result<Mirror, String> {
+    let c = db::open(job).map_err(|e| e.to_string())?;
+    let rows: Vec<(String, i64, Option<String>)> = c
+        .prepare("SELECT dest_rel, size, hash FROM file WHERE state = 'committed' AND dest_rel IS NOT NULL ORDER BY id")
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect())
+        .map_err(|e| e.to_string())?;
+    let mut m = Mirror::default();
+    let mut buf = Buf::new();
+    for (rel, size, hash) in rows {
+        let dst = backup.join(&rel);
+        if let Ok(md) = std::fs::metadata(&dst) {
+            if md.len() as i64 == size {
+                m.present += 1;
+            } else {
+                m.errors.push(format!("{rel}: finns redan i säkerhetskopian med en annan storlek; den rörs inte"));
+            }
+            continue;
+        }
+        let r = (|| -> Result<(), String> {
+            if let Some(d) = dst.parent() {
+                std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+            }
+            let (h, _) = copy::copy_verified(&job.join(&rel), &dst, &mut buf, &mut |_| Ok(())).map_err(|e| e.to_string())?;
+            if hash.as_deref().is_some_and(|k| k != h) {
+                return Err("kopian stämmer inte med kontrollsumman från importen".into());
+            }
+            Ok(())
+        })();
+        match r {
+            Ok(()) => m.copied += 1,
+            Err(e) => m.errors.push(format!("{rel}: {e}")),
+        }
+    }
+    Ok(m)
+}
+
 /// Bildfiler i mappen som bara finns i molnet. Bara attributen läses, så inget laddas ner.
 pub fn cloud_only(dir: &Path) -> Vec<PathBuf> {
     let mut files = vec![];

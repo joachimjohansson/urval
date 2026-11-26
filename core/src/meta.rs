@@ -74,6 +74,11 @@ mod raw {
         model: [u8; 64],
         body_serial: [u8; 64],
         internal_serial: [u8; 64],
+        iso: f32,
+        aperture: f32,
+        shutter: f32,
+        focal: f32,
+        lens: [u8; 64],
     }
 
     extern "C" {
@@ -86,6 +91,9 @@ mod raw {
         pub model: String,
         pub body_serial: String,
         pub internal_serial: String,
+        /// ISO, bländare, slutartid (s), brännvidd (mm); 0 = okänt.
+        pub exposure: [f64; 4],
+        pub lens: String,
     }
 
     fn s(b: &[u8; 64]) -> String {
@@ -108,6 +116,8 @@ mod raw {
             model: s(&m.model),
             body_serial: s(&m.body_serial),
             internal_serial: s(&m.internal_serial),
+            exposure: [m.iso as f64, m.aperture as f64, m.shutter as f64, m.focal as f64],
+            lens: s(&m.lens),
         })
     }
 
@@ -117,16 +127,76 @@ mod raw {
     }
 }
 
-fn read_exif(path: &Path, mtime_ns: i64) -> Meta {
+fn exif_of(path: &Path) -> Option<exif::Exif> {
     let head = File::open(path).and_then(|f| {
         let mut b = Vec::new();
         f.take(HEAD).read_to_end(&mut b)?;
         Ok(b)
     });
-    let ex = head.ok().and_then(|b| parse(&b)).or_else(|| {
+    head.ok().and_then(|b| parse(&b)).or_else(|| {
         let mut f = std::io::BufReader::new(File::open(path).ok()?);
         exif::Reader::new().read_from_container(&mut f).ok()
-    });
+    })
+}
+
+/// Exponering och objektiv för mallarnas variabler, färdiga att skriva ut. Tomt när uppgiften saknas.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Shooting {
+    pub iso: String,
+    pub aperture: String,
+    pub shutter: String,
+    pub focal: String,
+    pub lens: String,
+}
+
+/// Läser exponeringen ur EXIF och, för RAW som kamadak-exif inte läser (RAF, CR3), ur LibRaw.
+pub fn shooting(path: &Path) -> Shooting {
+    let mut v = [0.0f64; 4];
+    let mut lens = String::new();
+    if let Some(ex) = exif_of(path) {
+        let num = |tag| {
+            ex.get_field(tag, exif::In::PRIMARY).and_then(|f| match &f.value {
+                exif::Value::Rational(r) => r.first().map(|r| r.to_f64()),
+                _ => f.value.get_uint(0).map(f64::from),
+            })
+        };
+        v = [exif::Tag::PhotographicSensitivity, exif::Tag::FNumber, exif::Tag::ExposureTime, exif::Tag::FocalLength].map(|t| num(t).unwrap_or(0.0));
+        if let Some(exif::Value::Ascii(a)) = ex.get_field(exif::Tag::LensModel, exif::In::PRIMARY).map(|f| &f.value) {
+            lens = a.first().map(|s| String::from_utf8_lossy(s).trim().trim_end_matches('\0').to_string()).unwrap_or_default();
+        }
+    }
+    if v.contains(&0.0) || lens.is_empty() {
+        if let Some(r) = raw::read(path) {
+            for (a, b) in v.iter_mut().zip(r.exposure) {
+                if *a == 0.0 {
+                    *a = b;
+                }
+            }
+            if lens.is_empty() {
+                lens = r.lens;
+            }
+        }
+    }
+    let trim = |x: f64, dec: usize| {
+        let s = format!("{x:.dec$}");
+        if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
+    };
+    let [iso, f, t, mm] = v;
+    Shooting {
+        iso: if iso > 0.0 { format!("{iso:.0}") } else { String::new() },
+        aperture: if f > 0.0 { format!("f/{}", trim(f, 1)) } else { String::new() },
+        shutter: match t {
+            t if t <= 0.0 => String::new(),
+            t if t < 1.0 => format!("1/{:.0}", 1.0 / t),
+            t => format!("{} s", trim(t, 1)),
+        },
+        focal: if mm > 0.0 { format!("{mm:.0} mm") } else { String::new() },
+        lens,
+    }
+}
+
+fn read_exif(path: &Path, mtime_ns: i64) -> Meta {
+    let ex = exif_of(path);
     let Some(ex) = ex else {
         return Meta { make: String::new(), model: String::new(), serial: String::new(), capture_ns: mtime_ns, estimated: true, video: None };
     };

@@ -1,6 +1,6 @@
 //! Acceptanskriterium 7 (SPEC 8): namnbyte med förhandsgranskning, krockkontroll, journal, krasch och ångra.
 //! Innehållet i varje fil kontrolleras med kontrollsumma, så att "rätt namn på fel fil" upptäcks.
-use fotourval_core::copy::{hash_file, Buf};
+use urval_core::copy::{hash_file, Buf};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -108,7 +108,7 @@ fn out(o: &Output) -> String {
 }
 
 fn files(job: &Path) -> BTreeSet<String> {
-    fs::read_dir(job).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n != ".fotourval").collect()
+    fs::read_dir(job).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n != ".urval").collect()
 }
 
 fn hashes(job: &Path) -> BTreeMap<String, String> {
@@ -251,7 +251,7 @@ fn refuses_while_an_import_is_unfinished() {
 /// även när kamerans JPEG saknar serienummer (Fuji) och därför hamnar på ett annat kamerahus än RAW-filen.
 #[test]
 fn raw_plus_jpeg_is_one_photo_marked_and_exported_together_even_without_serial_in_jpeg() {
-    use fotourval_core::{db, export, query};
+    use urval_core::{db, export, query};
     let t = tmp("pair");
     let (card, job) = (t.0.join("kort"), t.0.join("jobb"));
     fs::create_dir_all(&card).unwrap();

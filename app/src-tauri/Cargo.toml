@@ -1,5 +1,5 @@
 [package]
-name = "fotourval"
+name = "urval"
 version = "0.1.0"
 edition = "2021"
 
@@ -7,7 +7,7 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-fotourval-core = { path = "../../core" }
+urval-core = { path = "../../core" }
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }

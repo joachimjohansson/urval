@@ -1,3 +1,0 @@
-# vcpkg-triplet x64-windows-static-md använder dynamisk CRT (/MD); Tauris statiska vcruntime skulle krocka.
-[env]
-STATIC_VCRUNTIME = "false"

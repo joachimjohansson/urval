@@ -5,10 +5,10 @@ Det här är en Tauri 2-app ovanpå `../core`. Gränssnittet ligger i `ui/` och 
 ## Bygga och köra
 ```powershell
 cd src-tauri; cargo build --release
-.\target\release\fotourval.exe "D:\Jobb\2026-06-14"            # öppnar jobbet i rutnätet
-.\target\release\fotourval.exe "D:\Jobb\2026-06-14" --loupe    # direkt i storbild
+.\target\release\urval.exe "D:\Jobb\2026-06-14"            # öppnar jobbet i rutnätet
+.\target\release\urval.exe "D:\Jobb\2026-06-14" --loupe    # direkt i storbild
 ```
-Vilken mapp som helst går att öppna. En vanlig mapp öppnas där den ligger, utan att något kopieras: bilderna registreras i en katalog i `.fotourval` i mappen, och nya, ändrade och borttagna filer följs med varje gång mappen öppnas. Ett jobb som importerats med `fu import` (se `core`) öppnas som vanligt. Bygget kräver samma vcpkg-LibRaw som kärnan.
+Vilken mapp som helst går att öppna. En vanlig mapp öppnas där den ligger, utan att något kopieras: bilderna registreras i en katalog i `.urval` i mappen, och nya, ändrade och borttagna filer följs med varje gång mappen öppnas. Ett jobb som importerats med `fu import` (se `core`) öppnas som vanligt. Bygget kräver samma vcpkg-LibRaw som kärnan.
 
 ## Namn, ikon och startbild
 Appen heter Urval. Programikonerna (U som bildtratt) ligger färdiga i `branding/programikoner/`: `Windows/Urval.ico` (16–256 px, förenklad i 16 och 24 px), `macOS/Urval.icns`, PNG och SVG-original. De är kopierade till `src-tauri/icons/`; övriga storlekar där kommer från `npx tauri icon branding/programikoner/PNG/urval-1024.png`. Ordmärket ligger i `branding/`.
@@ -52,7 +52,7 @@ Video spelas i storbilden via Tauris asset-protokoll, som stöder `Range` och d�
 - **Kameror** i verktygsraden: klockkorrigering per kamerahus i sekunder. Den ändrar bara ordningen i jobbet, aldrig filerna.
 
 ## Mottagarprofiler
-Profilerna ligger som JSON-filer i `%APPDATA%\Fotourval\profiles`. Getty och Nyhetsbyrå (AP-stil) skrivs dit första gången exportdialogen öppnas. En kopia av en fil med nytt `name` blir en ny profil. Fälten beskrivs i `core/src/profile.rs`. Fasta värden, bildtextformeln och en rättelse gäller bara de levererade kopiorna, aldrig katalogen. Fel i kontrollen (röda) stoppar exporten och varningar (gula) visas bara.
+Profilerna ligger som JSON-filer i `%APPDATA%\se.urval.app\profiles`. Getty och Nyhetsbyrå (AP-stil) skrivs dit första gången exportdialogen öppnas. En kopia av en fil med nytt `name` blir en ny profil. Fälten beskrivs i `core/src/profile.rs`. Fasta värden, bildtextformeln och en rättelse gäller bara de levererade kopiorna, aldrig katalogen. Fel i kontrollen (röda) stoppar exporten och varningar (gula) visas bara.
 
 ## Sändning till server
 - **Mottagare** (knappen i exportdialogen eller i *Sändning*): FTP, FTPS, SFTP, SCP, S3 (AWS, R2, B2, Wasabi) eller WebDAV (Nextcloud, ownCloud) med server, katalog (får vara en mall, t.ex. `/inkommande/{jobb}`) och standardprofil. Fälten följer protokollet; för S3 anges adress, bucket, region och åtkomstnyckel. Lösenordet eller den hemliga nyckeln sparas i Windows Autentiseringshanteraren.

@@ -1,7 +1,7 @@
 //! Video: import med tid och längd, miniatyr (även stående klipp), proxy för kodekar som inte spelas upp,
 //! och export (hoppas över som JPEG, kopieras orörd som original). Klippen skapas med ffmpeg; hoppas över utan ffmpeg.
-use fotourval_core::copy::{hash_file, Buf};
-use fotourval_core::{meta, video};
+use urval_core::copy::{hash_file, Buf};
+use urval_core::{meta, video};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -74,7 +74,7 @@ fn import_reads_time_and_length_and_thumbnails_follow_rotation() {
     let local = meta::format_ns(meta::civil_ns(2026, 6, 14, 10, 0, 3) + video::local_offset_s() * 1_000_000_000);
     let line = list.lines().find(|l| l.contains("C0001.MP4")).unwrap();
     assert!(line.starts_with(&local) && !line.contains(" ~"), "väntade {local}: {line}");
-    let c = fotourval_core::db::open(&job).unwrap();
+    let c = urval_core::db::open(&job).unwrap();
     let (ms, codec): (i64, String) = c.query_row("SELECT duration_ms, codec FROM file WHERE dest_rel = 'C0003.MTS'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
     assert!((2900..=3100).contains(&ms) && codec == "mpeg2video", "{ms} {codec}");
     let cache = t.0.join("cache");

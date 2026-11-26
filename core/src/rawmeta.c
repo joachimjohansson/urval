@@ -10,6 +10,8 @@ typedef struct {
     int has_time;
     int year, mon, day, hour, min, sec;
     char make[64], model[64], body_serial[64], internal_serial[64];
+    float iso, aperture, shutter, focal;
+    char lens[64];
 } fu_raw_meta;
 
 static void copy_str(char *dst, const char *src) {
@@ -36,6 +38,9 @@ int fu_raw_meta_read(const wchar_t *path, fu_raw_meta *out) {
         copy_str(out->model, d->idata.model);
         copy_str(out->body_serial, d->shootinginfo.BodySerial);
         copy_str(out->internal_serial, d->shootinginfo.InternalBodySerial);
+        out->iso = d->other.iso_speed; out->aperture = d->other.aperture;
+        out->shutter = d->other.shutter; out->focal = d->other.focal_len;
+        copy_str(out->lens, d->lens.Lens);
     }
     libraw_close(d);
     return r;

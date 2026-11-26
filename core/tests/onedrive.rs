@@ -1,9 +1,9 @@
 //! Steg 11: OneDrive mot en lokal server som svarar som Microsoft Graph och Microsofts inloggning (FU_ONEDRIVE_BASE).
 //! Inloggning i webbläsaren med PKCE, leverans genom kön med en ny refresh-token vid varje förnyelse, omsändning,
 //! delningslänk, import med sidbläddring, namn med specialtecken och utgången inloggning.
-use fotourval_core::dest::{self, Destination};
-use fotourval_core::export::{Mode, Selection};
-use fotourval_core::{db, exiftool, fetch, onedrive, preview, queue, transfer};
+use urval_core::dest::{self, Destination};
+use urval_core::export::{Mode, Selection};
+use urval_core::{db, exiftool, fetch, onedrive, preview, queue, transfer};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use serde_json::{json, Value};
@@ -91,7 +91,7 @@ fn handle(r: Req) -> Res {
             "authorization_code" => {
                 assert_eq!(f["code"], "kod-m");
                 let v = f["code_verifier"].clone();
-                assert_eq!(fotourval_core::oauth::challenge(&v), s.challenge, "PKCE");
+                assert_eq!(urval_core::oauth::challenge(&v), s.challenge, "PKCE");
                 s.refresh = "mrt0".into();
                 resp(200, json!({ "access_token": "mat", "refresh_token": "mrt0", "expires_in": 3600 }))
             }
@@ -256,7 +256,7 @@ fn onedrive_login_deliver_share_and_import() {
     let secrets = move |_: &Destination| Ok(Some(sec.clone()));
     let send = |resend: bool| {
         let mut c = db::open(&job).unwrap();
-        let r = queue::Request { dest: &d, sel: Selection::default(), mode: Mode::Jpeg { max_edge: 600, quality: 80 }, profile: None, correction: "", resend };
+        let r = queue::Request { dest: &d, sel: Selection::default(), mode: Mode::Jpeg { max_edge: 600, quality: 80, watermark: false }, profile: None, correction: "", resend };
         queue::enqueue(&mut c, &job, &r, &|_, _| {}).unwrap()
     };
     assert_eq!(send(false).queued, 3);

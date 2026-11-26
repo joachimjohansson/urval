@@ -1,11 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! Urval: granskning (steg 3) och metadata (steg 4). Gränssnittet ligger i ../ui; allt tungt görs i fotourval-core.
+//! Urval: granskning (steg 3) och metadata (steg 4). Gränssnittet ligger i ../ui; allt tungt görs i urval-core.
 //! Bilder levereras via protokollet `fu://` (på Windows `http://fu.localhost`): /t|s|f/<id>?p=<prioritet>.
 //! XMP synkas i en egen tråd var 2:a sekund: katalogens ändringar skrivs, andra programs ändringar hämtas in.
-use fotourval_core::exiftool::ExifTool;
-use fotourval_core::preview::{Item, Level, Previews};
-use fotourval_core::rusqlite::Connection;
-use fotourval_core::{cache, db, dest, export, fields, live, preview, profile, query, queue, rename, sched, xmp};
+use urval_core::exiftool::ExifTool;
+use urval_core::preview::{Item, Level, Previews};
+use urval_core::rusqlite::Connection;
+use urval_core::{cache, db, dest, export, fields, live, preview, profile, query, queue, rename, sched, xmp};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -57,7 +57,7 @@ struct SharpStatus {
 /// Köar bedömning av jobbets obedömda bilder som P6: de körs bara när inget viktigare väntar i schemaläggaren.
 /// Varje färdig bild skickas till gränssnittet som `sharp-result`.
 fn start_sharp(app: &tauri::AppHandle, dir: &std::path::Path, gen: u64) -> Result<(), String> {
-    use fotourval_core::sharp;
+    use urval_core::sharp;
     let st = app.state::<AppState>();
     let conn = db::open(dir).map_err(|e| e.to_string())?;
     if !sharp::enabled(&conn) {
@@ -97,7 +97,7 @@ fn stop_sharp(st: &AppState) {
 fn sharp_status(st: State<AppState>) -> Result<SharpStatus, String> {
     let g = st.job.lock().unwrap();
     let job = g.as_ref().ok_or("inget jobb öppet")?;
-    Ok(SharpStatus { enabled: fotourval_core::sharp::enabled(&job.conn), left: st.sharp_left.load(Ordering::SeqCst) })
+    Ok(SharpStatus { enabled: urval_core::sharp::enabled(&job.conn), left: st.sharp_left.load(Ordering::SeqCst) })
 }
 
 /// Slår på eller av skärpebedömningen för jobbet. Påslagen köas alla obedömda bilder.
@@ -106,7 +106,7 @@ fn set_sharp(on: bool, st: State<AppState>, app: tauri::AppHandle) -> Result<Sha
     let dir = {
         let g = st.job.lock().unwrap();
         let job = g.as_ref().ok_or("inget jobb öppet")?;
-        fotourval_core::sharp::set_enabled(&job.conn, on).map_err(|e| e.to_string())?;
+        urval_core::sharp::set_enabled(&job.conn, on).map_err(|e| e.to_string())?;
         job.dir.clone()
     };
     if on {
@@ -173,7 +173,7 @@ async fn video_src(id: i64, proxy: bool, app: tauri::AppHandle) -> Result<String
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
         let item = st.job.lock().unwrap().as_ref().and_then(|j| j.items.get(&id).cloned()).ok_or("okänt klipp")?;
-        let p = if proxy { fotourval_core::video::ensure_proxy(&item.path, &item.content)? } else { item.path };
+        let p = if proxy { urval_core::video::ensure_proxy(&item.path, &item.content)? } else { item.path };
         Ok(p.to_string_lossy().into_owned())
     })
     .await
@@ -320,7 +320,7 @@ fn remove_destination(name: String) -> Result<(), String> {
 /// (Google), appnyckeln (Dropbox) eller klient-id (Box); `client_secret` behövs bara för Box.
 #[tauri::command]
 async fn cloud_login(d: dest::Destination, key: String, client_secret: String, old_name: String) -> Result<(), String> {
-    use fotourval_core::{boxcom, dropbox, gdrive, oauth, onedrive};
+    use urval_core::{boxcom, dropbox, gdrive, oauth, onedrive};
     tauri::async_runtime::spawn_blocking(move || {
         let key = key.trim().trim_matches('"').to_string();
         if key.is_empty() {
@@ -349,7 +349,7 @@ async fn cloud_login(d: dest::Destination, key: String, client_secret: String, o
 async fn share_link(dest: String, dir: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let d = dest::load(&dest)?;
-        fotourval_core::transfer::share_link(&d, dest::secret(&d.name)?.as_deref(), &dir)
+        urval_core::transfer::share_link(&d, dest::secret(&d.name)?.as_deref(), &dir)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -458,7 +458,7 @@ fn open_job(dir: String, st: State<AppState>, app: tauri::AppHandle) -> Result<V
         return Err(format!("{} är ingen mapp", dir.display()));
     }
     // En vanlig mapp öppnas där den ligger, utan import; ett importerat jobb lämnas som det är.
-    fotourval_core::import::adopt(&dir)?;
+    urval_core::import::adopt(&dir)?;
     // Videon spelas via asset-protokollet (stöder Range, så att man kan spola); bara jobbmappen och proxyerna är tillåtna.
     let scope = app.asset_protocol_scope();
     scope.allow_directory(&dir, false).map_err(|e| e.to_string())?;
@@ -486,7 +486,7 @@ fn open_job(dir: String, st: State<AppState>, app: tauri::AppHandle) -> Result<V
 #[tauri::command]
 fn cloud_only(st: State<AppState>) -> Result<usize, String> {
     let dir = st.job.lock().unwrap().as_ref().ok_or("inget jobb öppet")?.dir.clone();
-    Ok(fotourval_core::import::cloud_only(&dir).len())
+    Ok(urval_core::import::cloud_only(&dir).len())
 }
 
 /// Läser om bilderna (efter klockkorrigering eller när andra program ändrat XMP).
@@ -501,6 +501,68 @@ fn set_marks(ids: Vec<i64>, rating: Option<i64>, color: Option<String>, flag: Op
     let mut g = st.job.lock().unwrap();
     let job = g.as_mut().ok_or("inget jobb öppet")?;
     query::set_marks(&mut job.conn, &ids, rating, color.as_deref(), flag.as_deref())
+}
+
+/// Sök och ersätt i textfälten. `field` tom = alla textfält.
+#[tauri::command]
+fn replace_text(ids: Vec<i64>, field: String, find: String, with: String, ignore_case: bool, st: State<AppState>) -> Result<usize, String> {
+    let mut g = st.job.lock().unwrap();
+    let job = g.as_mut().ok_or("inget jobb öppet")?;
+    query::replace_text(&mut job.conn, &ids, (!field.is_empty()).then_some(field.as_str()), &find, &with, ignore_case)
+}
+
+/// GPS från spårloggar (GPX) för bilderna. Returnerar (fick position, utanför spåret).
+#[tauri::command]
+fn gps_tag(ids: Vec<i64>, files: Vec<String>, tz_offset_s: i64, max_gap_s: i64, st: State<AppState>) -> Result<(usize, usize), String> {
+    let mut pts = vec![];
+    for f in &files {
+        let text = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
+        pts.extend(urval_core::geo::parse_gpx(&text).map_err(|e| format!("{f}: {e}"))?);
+    }
+    pts.sort_by_key(|p| p.0);
+    let mut g = st.job.lock().unwrap();
+    let job = g.as_mut().ok_or("inget jobb öppet")?;
+    urval_core::geo::geotag(&mut job.conn, &ids, &pts, tz_offset_s, max_gap_s)
+}
+
+/// Ortnamn från OpenStreetMap för bilderna med GPS (egen anslutning: uppslagen tar en sekund var).
+#[tauri::command]
+async fn gps_places(ids: Vec<i64>, lang: String, app: tauri::AppHandle) -> Result<(usize, Vec<String>), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = app.state::<AppState>().job.lock().unwrap().as_ref().ok_or("inget jobb öppet")?.dir.clone();
+        let mut c = db::open(&dir).map_err(|e| e.to_string())?;
+        urval_core::geo::place_names(&mut c, &ids, &mut urval_core::geo::openstreetmap(&lang))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Kodersättningarna som text (Photo Mechanics format).
+#[tauri::command]
+fn codes_get() -> String {
+    urval_core::codes::load_text()
+}
+
+#[tauri::command]
+fn codes_save(text: String) -> Result<usize, String> {
+    urval_core::codes::save_text(&text)?;
+    Ok(urval_core::codes::parse(&text).len())
+}
+
+/// Läser en kodfil (t.ex. från Photo Mechanic) och returnerar texten, utan att spara.
+#[tauri::command]
+fn codes_import(path: String) -> Result<String, String> {
+    urval_core::codes::read_file(std::path::Path::new(&path))
+}
+
+#[tauri::command]
+fn watermark_get() -> urval_core::watermark::Watermark {
+    urval_core::watermark::load()
+}
+
+#[tauri::command]
+fn watermark_save(wm: urval_core::watermark::Watermark) -> Result<(), String> {
+    urval_core::watermark::save(&wm)
 }
 
 #[tauri::command]
@@ -666,12 +728,14 @@ struct FieldDto {
     var: &'static str,
     list: bool,
     news: bool,
+    /// Fasta val (kod, text), t.ex. för AI-träning.
+    choices: &'static [(&'static str, &'static str)],
 }
 
 /// Textfälten i katalogen, för metadatapanelen.
 #[tauri::command]
 fn text_fields() -> Vec<FieldDto> {
-    fields::TEXT_FIELDS.iter().enumerate().map(|(i, f)| FieldDto { key: f.key, label: f.label, var: f.var, list: f.list, news: i >= 4 }).collect()
+    fields::TEXT_FIELDS.iter().enumerate().map(|(i, f)| FieldDto { key: f.key, label: f.label, var: f.var, list: f.list, news: i >= 4, choices: if f.key == "data_mining" { fields::DATA_MINING } else { &[] } }).collect()
 }
 
 /// Mottagarprofilerna (skapar förinställningarna första gången).
@@ -688,24 +752,24 @@ fn plan_export(job: &Job, dest: &std::path::Path, ids: Vec<i64>, mode: export::M
     export::plan_for(&job.conn, &job.dir, dest, &sel, mode, delivery.as_ref())
 }
 
-fn export_mode(original: bool, size: u32, quality: i32) -> export::Mode {
+fn export_mode(original: bool, size: u32, quality: i32, watermark: bool) -> export::Mode {
     if original {
         export::Mode::Original
     } else {
-        export::Mode::Jpeg { max_edge: size, quality: quality.clamp(1, 100) }
+        export::Mode::Jpeg { max_edge: size, quality: quality.clamp(1, 100), watermark }
     }
 }
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-fn export_preview(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, profile: String, correction: String, st: State<AppState>) -> Result<ExportPreview, String> {
+fn export_preview(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, watermark: bool, profile: String, correction: String, st: State<AppState>) -> Result<ExportPreview, String> {
     let g = st.job.lock().unwrap();
     let job = g.as_ref().ok_or("inget jobb öppet")?;
     let dest = PathBuf::from(dest.trim());
     if dest.as_os_str().is_empty() {
         return Ok(ExportPreview { photos: 0, files: 0, problems: vec!["ange en leveransmapp".into()], issues: vec![] });
     }
-    let p = plan_export(job, &dest, ids, export_mode(original, size, quality), &profile, &correction)?;
+    let p = plan_export(job, &dest, ids, export_mode(original, size, quality, watermark), &profile, &correction)?;
     Ok(ExportPreview { photos: p.photos, files: p.items.len(), problems: p.problems, issues: p.issues })
 }
 
@@ -726,25 +790,25 @@ struct SendPreview {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn send_request<'a>(d: &'a dest::Destination, prof: Option<&'a profile::Profile>, ids: Vec<i64>, original: bool, size: u32, quality: i32, correction: &'a str, resend: bool) -> queue::Request<'a> {
-    queue::Request { dest: d, sel: export::Selection { ids: Some(ids), ..Default::default() }, mode: export_mode(original, size, quality), profile: prof, correction, resend }
+fn send_request<'a>(d: &'a dest::Destination, prof: Option<&'a profile::Profile>, ids: Vec<i64>, original: bool, size: u32, quality: i32, watermark: bool, correction: &'a str, resend: bool) -> queue::Request<'a> {
+    queue::Request { dest: d, sel: export::Selection { ids: Some(ids), ..Default::default() }, mode: export_mode(original, size, quality, watermark), profile: prof, correction, resend }
 }
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-fn send_preview(ids: Vec<i64>, destination: String, original: bool, size: u32, quality: i32, profile: String, correction: String, resend: bool, st: State<AppState>) -> Result<SendPreview, String> {
+fn send_preview(ids: Vec<i64>, destination: String, original: bool, size: u32, quality: i32, watermark: bool, profile: String, correction: String, resend: bool, st: State<AppState>) -> Result<SendPreview, String> {
     let g = st.job.lock().unwrap();
     let job = g.as_ref().ok_or("inget jobb öppet")?;
     let d = dest::load(&destination)?;
     let prof = (!profile.is_empty()).then(|| profile::load(&profile)).transpose()?;
-    let (p, skipped) = queue::plan(&job.conn, &job.dir, &send_request(&d, prof.as_ref(), ids, original, size, quality, &correction, resend))?;
+    let (p, skipped) = queue::plan(&job.conn, &job.dir, &send_request(&d, prof.as_ref(), ids, original, size, quality, watermark, &correction, resend))?;
     Ok(SendPreview { plan: ExportPreview { photos: p.photos, files: p.items.len(), problems: p.problems, issues: p.issues }, skipped: skipped.len() })
 }
 
 /// Förbereder filerna och lägger dem i kön; kötråden skickar dem. Händelsen "export-progress" visar förberedelsen.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-async fn send_run(ids: Vec<i64>, destination: String, original: bool, size: u32, quality: i32, profile: String, correction: String, resend: bool, app: tauri::AppHandle) -> Result<(usize, Vec<String>), String> {
+async fn send_run(ids: Vec<i64>, destination: String, original: bool, size: u32, quality: i32, watermark: bool, profile: String, correction: String, resend: bool, app: tauri::AppHandle) -> Result<(usize, Vec<String>), String> {
     use tauri::Emitter;
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
@@ -753,7 +817,7 @@ async fn send_run(ids: Vec<i64>, destination: String, original: bool, size: u32,
         // Egen katalogkoppling, så att gränssnittet inte väntar medan filerna förbereds.
         let dir = st.job.lock().unwrap().as_ref().ok_or("inget jobb öppet")?.dir.clone();
         let mut c = db::open(&dir).map_err(|e| e.to_string())?;
-        let e = queue::enqueue(&mut c, &dir, &send_request(&d, prof.as_ref(), ids, original, size, quality, &correction, resend), &|done, total| {
+        let e = queue::enqueue(&mut c, &dir, &send_request(&d, prof.as_ref(), ids, original, size, quality, watermark, &correction, resend), &|done, total| {
             let _ = app.emit("export-progress", (done, total));
         })?;
         // De filer som gick att förbereda är köade även om andra misslyckades; felen visas i dialogen.
@@ -766,14 +830,14 @@ async fn send_run(ids: Vec<i64>, destination: String, original: bool, size: u32,
 /// Exporterar utanför huvudtråden och skickar händelsen "export-progress" med (klara, totalt).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-async fn export_run(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, profile: String, correction: String, app: tauri::AppHandle) -> Result<ExportResult, String> {
+async fn export_run(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, watermark: bool, profile: String, correction: String, app: tauri::AppHandle) -> Result<ExportResult, String> {
     use tauri::Emitter;
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
         let (dir, plan, mode) = {
             let g = st.job.lock().unwrap();
             let job = g.as_ref().ok_or("inget jobb öppet")?;
-            let mode = export_mode(original, size, quality);
+            let mode = export_mode(original, size, quality, watermark);
             (job.dir.clone(), plan_export(job, &PathBuf::from(dest.trim()), ids, mode, &profile, &correction)?, mode)
         };
         let threads = sched::Scheduler::default_threads();
@@ -789,7 +853,7 @@ async fn export_run(ids: Vec<i64>, dest: String, original: bool, size: u32, qual
 /// Kryssrutan "Kamerans färger i 100 %": RAW-avkodad 100 % med den inbäddade bildens färger eller neutral.
 #[tauri::command]
 fn set_camera_look(on: bool) {
-    fotourval_core::preview::set_camera_look(on);
+    urval_core::preview::set_camera_look(on);
 }
 
 /// Huvudfönstret är dolt medan startbilden visas; gränssnittet anropar detta när det har laddat (och öppnat mappen).
@@ -814,7 +878,7 @@ fn show_main(app: &tauri::AppHandle) {
 #[tauri::command]
 fn dng_plan(ids: Vec<i64>, st: State<AppState>) -> Result<(usize, u64), String> {
     let dir = st.job.lock().unwrap().as_ref().ok_or("inget jobb öppet")?.dir.clone();
-    fotourval_core::dng::plan(&dir, &ids)
+    urval_core::dng::plan(&dir, &ids)
 }
 
 #[derive(Serialize)]
@@ -829,12 +893,12 @@ struct DngResult {
 /// Konverterar de valda bildernas RAW-filer till DNG (core::dng). Förlopp skickas som `dng-progress`.
 /// `dng_stop` avbryter efter filen som håller på. Gränssnittet öppnar jobbet på nytt efteråt.
 #[tauri::command]
-async fn dng_convert(ids: Vec<i64>, app: tauri::AppHandle) -> Result<DngResult, String> {
+async fn dng_convert(ids: Vec<i64>, preview_full: Option<bool>, lossy: Option<bool>, app: tauri::AppHandle) -> Result<DngResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
         let dir = st.job.lock().unwrap().as_ref().ok_or("inget jobb öppet")?.dir.clone();
         st.dng_stop.store(false, Ordering::SeqCst);
-        let r = fotourval_core::dng::convert(&dir, &ids, &st.dng_stop, &|p| {
+        let r = urval_core::dng::convert(&dir, &ids, urval_core::dng::Options { preview_full: preview_full.unwrap_or(true), lossy: lossy.unwrap_or(false) }, &st.dng_stop, &|p| {
             let _ = app.emit("dng-progress", p);
         })?;
         Ok(DngResult { converted: r.converted, bytes_before: r.bytes_before, bytes_after: r.bytes_after, stopped: r.stopped, problems: r.skipped.into_iter().chain(r.errors).collect() })
@@ -853,7 +917,7 @@ fn dng_stop(st: State<AppState>) {
 #[tauri::command]
 async fn zoom_hint(id: i64, app: tauri::AppHandle) -> Option<u32> {
     let path = app.state::<AppState>().job.lock().unwrap().as_ref()?.items.get(&id)?.path.clone();
-    tauri::async_runtime::spawn_blocking(move || fotourval_core::preview::decoded_long_edge(&path)).await.ok().flatten()
+    tauri::async_runtime::spawn_blocking(move || urval_core::preview::decoded_long_edge(&path)).await.ok().flatten()
 }
 
 /// Användaren tittar på `current`: P0 för den, P1 för grannarna; köade P0/P1 för andra bilder avbryts.
@@ -892,6 +956,8 @@ fn text(status: u16, msg: String) -> Response<Vec<u8>> {
 }
 
 fn main() {
+    // Före webbvyn: dess data ligger i mappen som flyttas från det gamla namnet Fotourval.
+    urval_core::legacy::migrate_app_dirs();
     let cache = cache::Cache::new(cache::default_dir(), 20 << 30).expect("kunde inte skapa cachemappen");
     let previews = Previews::new(cache, sched::Scheduler::default_threads(), preview::SCREEN_EDGE);
     tauri::Builder::default()
@@ -945,7 +1011,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, app_ready, cloud_only, photos, set_marks, set_text, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            open_job, app_ready, cloud_only, photos, set_marks, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit
         ])

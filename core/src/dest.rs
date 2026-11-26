@@ -1,5 +1,5 @@
 //! Mottagare för uppladdning (SPEC 6.2): server, protokoll och katalogmall. Inställningarna är JSON-filer i
-//! `%APPDATA%\Fotourval\destinations` (eller `FU_DESTINATIONS`). Lösenord och nyckellösenord ligger i
+//! `%APPDATA%\se.urval.app\destinations` (eller `FU_DESTINATIONS`). Lösenord och nyckellösenord ligger i
 //! operativsystemets nyckelring och aldrig i filerna, katalogen eller loggar. Kända värdnycklar för SSH ligger i
 //! `known_hosts` bredvid mappen.
 use crate::profile::{ascii_name, config_dir};
@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub const PROTOCOLS: [&str; 10] = ["ftp", "ftps", "sftp", "scp", "s3", "webdav", "gdrive", "dropbox", "box", "onedrive"];
-const KEYRING_SERVICE: &str = "Fotourval";
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -157,7 +156,7 @@ pub fn remove(name: &str) -> Result<(), String> {
 // ---------- hemligheter ----------
 
 fn entry(name: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYRING_SERVICE, &format!("mottagare:{}", name.to_lowercase())).map_err(|e| format!("nyckelringen: {e}"))
+    crate::legacy::keyring_entry(&format!("mottagare:{}", name.to_lowercase()))
 }
 
 /// Lösenordet (eller nyckelns lösenord) från nyckelringen; `None` om inget är sparat.

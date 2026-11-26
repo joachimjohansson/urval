@@ -1,10 +1,10 @@
 //! `fu` – kommandoradsverktyg för katalog och import (steg 1, utan gränssnitt).
-use fotourval_core::{db, import, query};
+use urval_core::{db, import, query};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "Användning:
-  fu import <jobbmapp> <källa>... [--force]   importera, verifiera och återuppta
+  fu import <jobbmapp> <källa>... [--force] [--backup <mapp>]   importera, verifiera och återuppta; --backup gör en verifierad andra kopia
   fu import <jobbmapp> --from <mottagare>[:/<mapp>]   hämta nya bilder från en S3-, WebDAV-, Dropbox-, Box- eller OneDrive-mottagare och importera dem
   fu status <jobbmapp>                       status per källa
   fu dng <jobbmapp> [filnamn]...              konvertera RAW till DNG (Adobe DNG Converter); originalen flyttas till RAW-original/
@@ -54,7 +54,7 @@ const USAGE: &str = "Användning:
   fu video <jobbmapp> <filnamn> [--proxy]   klippets längd, kodek och upplösning; --proxy skapar uppspelningskopia";
 
 fn video_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
-    use fotourval_core::video;
+    use urval_core::video;
     let c = db::open(job).map_err(|e| e.to_string())?;
     let name = args.get(2).ok_or(USAGE)?;
     let hash: String = c.query_row("SELECT COALESCE(hash, printf('q%d-%d-%d', id, size, mtime_ns)) FROM file WHERE dest_rel = ?1 AND state = 'committed'", [name], |r| r.get(0)).map_err(|_| format!("{name} finns inte bland importerade filer"))?;
@@ -83,22 +83,22 @@ fn num(args: &[String], f: &str, d: i64) -> Result<i64, String> {
 
 /// Urval, format, profil och rättelse från flaggorna (gemensamt för export och send). `default_profile` används
 /// om `--profile` saknas.
-fn delivery_args(args: &[String], default_profile: &str) -> Result<(fotourval_core::export::Selection, fotourval_core::export::Mode, Option<fotourval_core::profile::Profile>, String), String> {
-    use fotourval_core::export::{Mode, Selection};
+fn delivery_args(args: &[String], default_profile: &str) -> Result<(urval_core::export::Selection, urval_core::export::Mode, Option<urval_core::profile::Profile>, String), String> {
+    use urval_core::export::{Mode, Selection};
     let name = value(args, "--profile").unwrap_or_else(|| default_profile.to_string());
-    let profile = (!name.is_empty()).then(|| fotourval_core::profile::load(&name)).transpose()?;
+    let profile = (!name.is_empty()).then(|| urval_core::profile::load(&name)).transpose()?;
     let mode = if flag(args, "--original") {
         Mode::Original
     } else if let (Some(p), false) = (&profile, flag(args, "--size") || flag(args, "--quality")) {
         p.mode()
     } else {
-        Mode::Jpeg { max_edge: num(args, "--size", 0)?.max(0) as u32, quality: num(args, "--quality", 90)?.clamp(1, 100) as i32 }
+        Mode::Jpeg { max_edge: num(args, "--size", 0)?.max(0) as u32, quality: num(args, "--quality", 90)?.clamp(1, 100) as i32, watermark: args.iter().any(|a| a == "--watermark") }
     };
     let sel = Selection { ids: None, picks: flag(args, "--picks"), min_rating: num(args, "--min-rating", 0)?, not_rejected: flag(args, "--not-rejected"), color: value(args, "--color") };
     Ok((sel, mode, profile, value(args, "--correct").unwrap_or_default()))
 }
 
-fn print_issues(plan: &fotourval_core::export::Plan) -> usize {
+fn print_issues(plan: &urval_core::export::Plan) -> usize {
     let errors = plan.issues.iter().filter(|i| i.error).count();
     plan.problems.iter().take(10).for_each(|p| println!("  PROBLEM: {p}"));
     for i in plan.issues.iter().take(20) {
@@ -108,7 +108,7 @@ fn print_issues(plan: &fotourval_core::export::Plan) -> usize {
 }
 
 fn send_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
-    use fotourval_core::{dest, queue};
+    use urval_core::{dest, queue};
     let d = dest::load(args.get(2).filter(|a| !a.starts_with("--")).ok_or(USAGE)?)?;
     let (sel, mode, profile, correction) = delivery_args(args, &d.profile)?;
     let mut c = db::open(job).map_err(|e| e.to_string())?;
@@ -141,8 +141,8 @@ fn send_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
     show_failed(&c)
 }
 
-fn show_failed(c: &fotourval_core::rusqlite::Connection) -> Result<ExitCode, String> {
-    use fotourval_core::queue;
+fn show_failed(c: &urval_core::rusqlite::Connection) -> Result<ExitCode, String> {
+    use urval_core::queue;
     let failed: Vec<_> = queue::entries(c).map_err(|e| e.to_string())?.into_iter().filter(|e| e.state == "failed").collect();
     for e in failed.iter().take(10) {
         println!("  FEL {} → {}: {}", e.name, e.dest, e.error.as_deref().unwrap_or(""));
@@ -154,7 +154,7 @@ fn show_failed(c: &fotourval_core::rusqlite::Connection) -> Result<ExitCode, Str
 }
 
 fn queue_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
-    use fotourval_core::{dest, queue};
+    use urval_core::{dest, queue};
     let c = db::open(job).map_err(|e| e.to_string())?;
     if flag(args, "--retry") {
         println!("köade om {}", queue::retry(&c, None).map_err(|e| e.to_string())?);
@@ -164,7 +164,7 @@ fn queue_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
         println!("skickade {}, nya försök senare {}, misslyckade {}", rep.sent, rep.retrying, rep.failed);
     }
     for e in queue::entries(&c).map_err(|e| e.to_string())?.iter().take(30) {
-        let when = e.sent_at.map(|t| fotourval_core::meta::format_ns((t / 1000 + fotourval_core::video::local_offset_s()) * 1_000_000_000)).unwrap_or_default();
+        let when = e.sent_at.map(|t| urval_core::meta::format_ns((t / 1000 + urval_core::video::local_offset_s()) * 1_000_000_000)).unwrap_or_default();
         println!("{:<8} {} → {}:{} {}{}", e.state, e.name, e.dest, e.remote, when, e.error.as_ref().map(|x| format!("  ({x})")).unwrap_or_default());
     }
     let (q, f, s) = queue::counts(&c).map_err(|e| e.to_string())?;
@@ -173,7 +173,7 @@ fn queue_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
 }
 
 fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
-    use fotourval_core::dest::{self, Destination};
+    use urval_core::dest::{self, Destination};
     let name = || args.get(2).cloned().ok_or(USAGE.to_string());
     match args.get(1).map(String::as_str) {
         None => {
@@ -201,7 +201,7 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
                 parallel: num(args, "--parallel", 2)?.clamp(1, 8) as usize,
             };
             if !d.profile.is_empty() {
-                fotourval_core::profile::load(&d.profile)?;
+                urval_core::profile::load(&d.profile)?;
             }
             dest::save(&d)?;
             println!("sparade {}; sätt lösenordet med `fu dest password \"{}\"`", d.name, d.name);
@@ -216,7 +216,7 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
             println!("{}", if pw.is_empty() { "lösenordet borttaget" } else { "lösenordet sparat i nyckelringen" });
         }
         Some(svc @ ("google" | "dropbox" | "box" | "onedrive")) => {
-            use fotourval_core::{boxcom, dropbox, gdrive, oauth, onedrive};
+            use urval_core::{boxcom, dropbox, gdrive, oauth, onedrive};
             let n = name()?;
             let key = args.get(3).ok_or(USAGE)?;
             let protocol = if svc == "google" { "gdrive" } else { svc };
@@ -226,7 +226,7 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
                 d.remote_dir = v;
             }
             if let Some(v) = value(args, "--profile") {
-                fotourval_core::profile::load(&v)?;
+                urval_core::profile::load(&v)?;
                 d.profile = v;
             }
             // Box klienthemlighet läses från stdin, så att den inte hamnar i skalets historik.
@@ -255,7 +255,7 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
         }
         Some("link") => {
             let d = dest::load(&name()?)?;
-            println!("{}", fotourval_core::transfer::share_link(&d, dest::secret(&d.name)?.as_deref(), args.get(3).ok_or(USAGE)?)?);
+            println!("{}", urval_core::transfer::share_link(&d, dest::secret(&d.name)?.as_deref(), args.get(3).ok_or(USAGE)?)?);
         }
         Some("trust") => {
             let d = dest::load(&name()?)?;
@@ -272,7 +272,7 @@ fn dest_cmd(args: &[String]) -> Result<ExitCode, String> {
 }
 
 fn live_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
-    use fotourval_core::{dest, live, queue};
+    use urval_core::{dest, live, queue};
     let mut cfg = live::load_config(job);
     if let Some(p) = value(args, "--port") {
         cfg.port = p.parse().map_err(|_| "--port måste vara ett tal")?;
@@ -316,7 +316,7 @@ fn live_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
 }
 
 fn export_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
-    use fotourval_core::export;
+    use urval_core::export;
     let c = db::open(job).map_err(|e| e.to_string())?;
     let dest = PathBuf::from(args.get(2).filter(|a| !a.starts_with("--")).ok_or(USAGE)?);
     let flag = |f: &str| flag(args, f);
@@ -337,7 +337,7 @@ fn export_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
     }
     if flag("--run") {
         let t0 = std::time::Instant::now();
-        let threads = fotourval_core::sched::Scheduler::default_threads();
+        let threads = urval_core::sched::Scheduler::default_threads();
         let r = export::run(job, &dest, &plan, mode, threads, &|_, _| {})?;
         println!("exporterade {}, varav {} RAW-avkodade, fel {} ({:.1} s)", r.exported, r.decoded_raw, r.errors.len(), t0.elapsed().as_secs_f64());
         r.warnings.iter().take(5).for_each(|w| println!("  obs: {w}"));
@@ -350,7 +350,7 @@ fn export_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
 }
 
 fn rename_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
-    use fotourval_core::rename;
+    use urval_core::rename;
     let mut c = db::open(job).map_err(|e| e.to_string())?;
     let flag = |f: &str| args.iter().any(|a| a == f);
     for (f, what) in [("--resume", "slutförde"), ("--rollback", "rullade tillbaka")] {
@@ -384,12 +384,12 @@ fn rename_cmd(job: &Path, args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn file_id(c: &fotourval_core::rusqlite::Connection, name: &str) -> Result<i64, String> {
+fn file_id(c: &urval_core::rusqlite::Connection, name: &str) -> Result<i64, String> {
     c.query_row("SELECT id FROM file WHERE dest_rel = ?1 AND state = 'committed'", [name], |r| r.get(0)).map_err(|_| format!("{name} finns inte bland importerade filer"))
 }
 
 fn metadata_cmd(cmd: &str, job: &Path, args: &[String]) -> Result<ExitCode, String> {
-    use fotourval_core::{exiftool::ExifTool, xmp};
+    use urval_core::{exiftool::ExifTool, xmp};
     let mut c = db::open(job).map_err(|e| e.to_string())?;
     match cmd {
         "mark" => {
@@ -447,7 +447,7 @@ fn metadata_cmd(cmd: &str, job: &Path, args: &[String]) -> Result<ExitCode, Stri
 }
 
 fn previews(job: &Path, args: &[String]) -> Result<ExitCode, String> {
-    use fotourval_core::{cache, preview, sched};
+    use urval_core::{cache, preview, sched};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     let edge = args.iter().position(|a| a == "--screen").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(preview::SCREEN_EDGE);
@@ -485,7 +485,7 @@ fn previews(job: &Path, args: &[String]) -> Result<ExitCode, String> {
 }
 
 fn preview_one(job: &Path, args: &[String]) -> Result<ExitCode, String> {
-    use fotourval_core::{cache, preview, sched};
+    use urval_core::{cache, preview, sched};
     let name = args.get(2).ok_or(USAGE)?;
     let level = args.get(3).map_or(Some(preview::Level::Screen), |s| preview::Level::parse(s)).ok_or(USAGE)?;
     let items = query::items(&db::open(job).map_err(|e| e.to_string())?, job).map_err(|e| e.to_string())?;
@@ -519,7 +519,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         return dest_cmd(args);
     }
     if cmd == "profiles" {
-        use fotourval_core::profile;
+        use urval_core::profile;
         for p in profile::list()? {
             println!("{}  ({}, minst {} px, kräver: {})", p.name, if p.format.is_empty() { "jpeg" } else { &p.format }, p.min_edge, p.required.join(", "));
         }
@@ -531,7 +531,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     match cmd {
         "import" => {
             if let Some(from) = value(&args, "--from") {
-                use fotourval_core::{dest, fetch};
+                use urval_core::{dest, fetch};
                 // Mottagarens namn får innehålla kolon, så mappen delas av vid sista ":/".
                 let (name, dir) = from.rsplit_once(":/").unwrap_or((from.as_str(), ""));
                 let d = dest::load(name)?;
@@ -543,12 +543,22 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 }
                 return Ok(if print_report(&f.reports) && f.errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(2) });
             }
-            let sources: Vec<PathBuf> = args[2..].iter().filter(|a| !a.starts_with("--")).map(PathBuf::from).collect();
+            let backup = value(&args, "--backup").map(PathBuf::from);
+            let sources: Vec<PathBuf> = args[2..].iter().filter(|a| !a.starts_with("--") && Some(PathBuf::from(a)) != backup).map(PathBuf::from).collect();
             if sources.is_empty() {
                 return Err(USAGE.into());
             }
             let r = import::run(&job, &sources, args.iter().any(|a| a == "--force"), &import::Faults::from_env())?;
-            Ok(if print_report(&r) { ExitCode::SUCCESS } else { ExitCode::from(2) })
+            let mut ok = print_report(&r);
+            if let Some(b) = backup {
+                let m = import::mirror(&job, &b)?;
+                println!("säkerhetskopia i {}: {} kopierade, {} fanns redan", b.display(), m.copied, m.present);
+                for e in &m.errors {
+                    println!("  fel: {e}");
+                }
+                ok &= m.errors.is_empty();
+            }
+            Ok(if ok { ExitCode::SUCCESS } else { ExitCode::from(2) })
         }
         "status" => {
             let c = open(&job)?;
@@ -585,7 +595,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 names.iter().map(|n| c.query_row("SELECT id FROM file WHERE dest_rel = ?1", [n.as_str()], |r| r.get(0)).map_err(|_| format!("{n} finns inte i jobbet"))).collect::<Result<_, _>>()?
             };
             drop(c);
-            let r = fotourval_core::dng::convert(&job, &ids, &std::sync::atomic::AtomicBool::new(false), &|p| if p.total > 0 { eprint!("\rkonverterar {}/{}", p.done, p.total) })?;
+            let r = urval_core::dng::convert(&job, &ids, Default::default(), &std::sync::atomic::AtomicBool::new(false), &|p| if p.total > 0 { eprint!("\rkonverterar {}/{}", p.done, p.total) })?;
             eprintln!();
             println!("konverterade {}, {:.1} MB → {:.1} MB, hoppade över {}, fel {}", r.converted, r.bytes_before as f64 / 1e6, r.bytes_after as f64 / 1e6, r.skipped.len(), r.errors.len());
             for m in r.skipped.iter().chain(&r.errors) {
@@ -594,7 +604,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             Ok(if r.errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(2) })
         }
         "sharpness" => {
-            use fotourval_core::sharp;
+            use urval_core::sharp;
             let c = open(&job)?;
             if flag(&args, "--on") || flag(&args, "--off") {
                 sharp::set_enabled(&c, flag(&args, "--on")).map_err(|e| e.to_string())?;
@@ -640,7 +650,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             if pw.is_empty() {
                 return Err("tomt lösenord".into());
             }
-            fotourval_core::live::set_password(pw)?;
+            urval_core::live::set_password(pw)?;
             println!("kamerans lösenord sparat i nyckelringen");
             Ok(ExitCode::SUCCESS)
         }

@@ -1,11 +1,11 @@
 [package]
-name = "fotourval-core"
+name = "urval-core"
 version = "0.1.0"
 edition = "2021"
-description = "Katalog och importmotor för Fotourval (steg 1 i SPEC.md)"
+description = "Katalog och importmotor för Urval (steg 1 i SPEC.md)"
 
 [lib]
-name = "fotourval_core"
+name = "urval_core"
 
 [[bin]]
 name = "fu"
@@ -34,6 +34,7 @@ url = "2"
 base64 = "0.22"
 percent-encoding = "2"
 ring = "0.17"
+png = "0.17"
 
 [dev-dependencies]
 http-body-util = "0.1"

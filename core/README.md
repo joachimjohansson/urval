@@ -1,4 +1,4 @@
-# fotourval-core
+# urval-core
 
 Kärnan i Urval: katalog, import, förhandsvisningar, metadata, namnbyte och export (steg 1, 2, 4, 5 och 6 i [docs/SPEC.md](../docs/SPEC.md)). Gränssnittet finns i `../app`.
 
@@ -44,7 +44,7 @@ cargo build --release
 - **Mall:** text och `{datum[:YYYYMMDD]}`, `{tid[:hhmmss]}`, `{jobb}`, `{kamera}`, `{original}` och `{löpnr[:4]}`. Värden från metadata rensas från tecken som inte är tillåtna i filnamn.
 - **Löpnumren följer jobbets ordning** (tid efter klockkorrigering), inte importordningen. En bild-enhet (samma kamera, tid och originalnamn, t.ex. RAW+JPEG) får ett gemensamt nummer, och XMP-filerna följer med (`IMG.xmp` → `nytt.xmp`, `IMG.JPG.xmp` → `nytt.JPG.xmp`).
 - **Inget körs om planen har problem:** krockar inom planen eller med befintliga filer (utan hänsyn till versaler), förbjudna tecken, reserverade namn i Windows, sökvägar över 259 tecken, eller en import som inte är klar.
-- **Journal och två faser:** varje fil flyttas först till ett unikt tillfälligt namn och sedan till sitt nya namn. Varje flytt vägrar att skriva över något (`MoveFileExW` utan ersättningsflagga). Journalen sparar fasen, och det gör läget entydigt också i namnkedjor (`IMG_0002 → IMG_0001` medan `IMG_0001 → IMG_0000`). Efter en krasch slutför `--resume` och `--rollback` rullar tillbaka, båda utifrån var filerna faktiskt ligger. XMP-synken pausas medan låsfilen `.fotourval/rename.lock` finns.
+- **Journal och två faser:** varje fil flyttas först till ett unikt tillfälligt namn och sedan till sitt nya namn. Varje flytt vägrar att skriva över något (`MoveFileExW` utan ersättningsflagga). Journalen sparar fasen, och det gör läget entydigt också i namnkedjor (`IMG_0002 → IMG_0001` medan `IMG_0001 → IMG_0000`). Efter en krasch slutför `--resume` och `--rollback` rullar tillbaka, båda utifrån var filerna faktiskt ligger. XMP-synken pausas medan låsfilen `.urval/rename.lock` finns.
 - **Testat:** ordning, par och sidecars, att problem stoppar körningen, krasch i båda faserna och före katalogen (återupptaget och tillbakarullat, med innehållet kontrollerat per namn), ångra och ångra ångringen, byte av bara versaler, och att namnbytet vägrar köra under en oavslutad import.
 
 ## XMP (steg 4, `src/xmp.rs`, testat i `tests/xmp.rs`)
@@ -56,11 +56,11 @@ cargo build --release
 - ExifTool hittas via `FU_EXIFTOOL`, PATH eller `%LOCALAPPDATA%\Programs\ExifTool`. Testerna hoppas över om ExifTool saknas.
 
 ## Förhandsvisningar och schemaläggare (steg 2)
-- Nivåerna är **T** (långsida 320 px), **S** (skärmstorlek, standard 2560 px) och **F** (kamerans inbäddade JPEG i full storlek). Helbildsvyn ska använda S, eftersom spikens R1 visade att F är för stor att byta på under 50 ms.
+- Nivåerna är **T** (långsida 320 px), **S** (skärmstorlek, standard 2560 px) och **F** (kamerans inbäddade JPEG i full storlek). Helbildsvyn ska använda S, eftersom mätningen R1 i SPEC visade att F är för stor att byta på under 50 ms.
 - För RAW används den inbäddade JPEG:en via LibRaw, för JPEG själva filen. Nedskalningen görs med libjpeg-turbos DCT-skalning (1/2–1/8) och sedan bilinjärt. Bilden roteras enligt EXIF eller LibRaws `flip`.
-- Cachen ligger i `%LOCALAPPDATA%\Fotourval\cache` (eller `FU_CACHE_DIR`), adresserad efter filens kontrollsumma. Taket är 20 GB, och de äldst använda filerna rensas först.
+- Cachen ligger i `%LOCALAPPDATA%\se.urval.app\cache` (eller `FU_CACHE_DIR`), adresserad efter filens kontrollsumma. Taket är 20 GB, och de äldst använda filerna rensas först.
 - Schemaläggaren har prioriteterna P0–P6, en uppgift per nyckel och höjning av prioritet, och köade uppgifter kan avbrytas (`Previews::focus` avbryter P0/P1 för bilder man har bläddrat förbi). Läsningar från samma enhet sker en i taget, och CPU-poolen har kärnor − 1 trådar.
-Katalogen är en SQLite-fil i `<jobb>\.fotourval\catalog.db`. `import` avslutas med kod 0 när allt är klart och kod 2 när någon källa är frånkopplad, pausad eller har fel. Kör samma kommando igen för att fortsätta.
+Katalogen är en SQLite-fil i `<jobb>\.urval\catalog.db`. `import` avslutas med kod 0 när allt är klart och kod 2 när någon källa är frånkopplad, pausad eller har fel. Kör samma kommando igen för att fortsätta.
 
 ## Garantier, testade i `tests/import.rs`
 - Varje fil går `queued → copying → committed`. Den räknas som klar först när den har synkats till disk, lästs tillbaka förbi OS-cachen och kontrollsumman (xxh3-128) stämmer.
@@ -75,8 +75,6 @@ Felinjektion för testerna: `FU_CRASH=<n>:<copied|synced|verified|linked|committ
 EXIF läses först med `kamadak-exif`, som ger delsekunder och samma märkessträngar oavsett format. För RAW-filer fyller LibRaw (`src/rawmeta.c`) i det som saknas: tid för RAF och CR3, och serienummer från tillverkarens MakerNotes (Canon CR2, Fuji). Kamerans identitet är okänslig för versaler, eftersom `FUJIFILM` i EXIF och `Fujifilm` i LibRaw är samma kamera. Bygget kräver LibRaw från vcpkg, se `build.rs`.
 
 ## Kända luckor
-- HEIF/HEIC, TIFF, PNG och WebP har ingen förhandsvisning än (libheif m.fl. är inte inkopplade).
-- RAW-avkodning (L2: cropbox och uppackning i förväg för zoom) är inte flyttad från spiken än.
 - Speglade EXIF-orienteringar (2, 4, 5, 7) behandlas som 1.
 - LibRaw ger bara hela sekunder. Bilder i serie från RAF/CR3 med samma sekund sorteras på filnamn.
 - JPEG från kameror som bara har serienumret i MakerNotes (Fuji) saknar serienummer. RAW+JPEG från samma kamerahus kan då bli två kameror tills paren grupperas (asset-steget).

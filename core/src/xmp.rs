@@ -14,6 +14,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::UNIX_EPOCH;
 use xxhash_rust::xxh3::xxh3_128;
 
@@ -200,7 +201,20 @@ fn save_state(c: &Connection, id: i64, rel: &str, p: &Path, seen: &Fields, base:
 
 /// Synkar alla importerade filer mot sina sidecars. Säker att köra ofta: gör bara något för filer som är
 /// ändrade i katalogen eller vars sidecar ändrats utanför appen.
+/// Bara en synk åt gången i processen: bakgrundssynken väntar medan en DNG-konvertering håller vakten.
+static RUNNING: Mutex<()> = Mutex::new(());
+
+pub fn exclusive() -> MutexGuard<'static, ()> {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub fn sync(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Report, String> {
+    let _g = exclusive();
+    sync_held(c, job, et)
+}
+
+/// Som `sync`, för den som redan håller `exclusive()`.
+pub fn sync_held(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Report, String> {
     // Under ett namnbyte flyttas filerna; en sidecar får inte skrivas till ett namn som håller på att ändras.
     if crate::rename::lock_path(job).exists() {
         return Ok(Report::default());

@@ -1,7 +1,7 @@
 //! Förhandsvisningar: storlek per nivå, rotation, cache och CLI. Bilderna är riktiga JPEG skapade med libjpeg.
-use fotourval_core::cache::Cache;
-use fotourval_core::preview::{self, Item, Level, Previews};
-use fotourval_core::sched::{Io, P_VISIBLE};
+use urval_core::cache::Cache;
+use urval_core::preview::{self, Item, Level, Previews};
+use urval_core::sched::{Io, P_VISIBLE};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

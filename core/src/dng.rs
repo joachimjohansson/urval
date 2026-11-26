@@ -1,4 +1,5 @@
-//! Konvertering av RAW-filer till DNG med Adobe DNG Converter (förlustfri, förhandsvisning i full storlek).
+//! Konvertering av RAW-filer till DNG med Adobe DNG Converter (förlustfri eller förlustig, förhandsvisning i full
+//! storlek eller mellanstor, se `Options`).
 //! Per fil: XMP-synken körs först (konverteraren läser sidecarn, så märkningen följer med), konverteringen görs
 //! till en tillfällig mapp, DNG-filen kontrolleras mot originalet (pixelstorlek, kamera och tid enligt ExifTool,
 //! och att LibRaw kan öppna den), läggs bredvid originalet, katalogens rad pekar om till den, och originalet
@@ -78,15 +79,31 @@ pub struct Progress {
     pub bytes_after: u64,
 }
 
+/// Val för konverteringen (Inställningar > DNG).
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    /// Förhandsvisning i full storlek (100 % utan RAW-avkodning), annars mellanstor.
+    pub preview_full: bool,
+    /// Förlustig komprimering: mycket mindre filer, men RAW-datan reduceras för gott.
+    pub lossy: bool,
+}
+impl Default for Options {
+    fn default() -> Self {
+        Options { preview_full: true, lossy: false }
+    }
+}
+
 /// Konverterar de valda bildernas RAW-filer (hela bild-enheter; DNG och andra format hoppas över).
 /// `stop` kontrolleras mellan filerna: den fil som håller på blir klar, resten lämnas orörda.
-pub fn convert(job: &Path, ids: &[i64], stop: &std::sync::atomic::AtomicBool, progress: &dyn Fn(&Progress)) -> Result<Report, String> {
+pub fn convert(job: &Path, ids: &[i64], opt: Options, stop: &std::sync::atomic::AtomicBool, progress: &dyn Fn(&Progress)) -> Result<Report, String> {
     use std::sync::atomic::Ordering;
     let exe = find().ok_or("Adobe DNG Converter hittades inte (installera den eller sätt FU_DNG_CONVERTER)")?;
     let mut et = ExifTool::start().map_err(|e| format!("ExifTool: {e}"))?;
     let mut c = db::open(job).map_err(|e| e.to_string())?;
     // Märkningen ska ligga i sidecarn innan konverteraren läser den.
-    xmp::sync(&mut c, job, &mut et)?;
+    // Vakten hålls under hela konverteringen, så att bakgrundssynken inte skriver sidecars samtidigt.
+    let _g = xmp::exclusive();
+    xmp::sync_held(&mut c, job, &mut et)?;
     let todo = todo(&c, ids)?;
     let mut rep = Report::default();
     let tmp = job.join(db::CATALOG_DIR).join("dng-tmp");
@@ -99,7 +116,7 @@ pub fn convert(job: &Path, ids: &[i64], stop: &std::sync::atomic::AtomicBool, pr
             break;
         }
         report(i, rel, &rep);
-        if let Err(e) = convert_one(&exe, &mut et, &c, job, &tmp, *id, rel, *had_hash, &mut rep) {
+        if let Err(e) = convert_one(&exe, opt, &mut et, &c, job, &tmp, *id, rel, *had_hash, &mut rep) {
             rep.errors.push(format!("{rel}: {e}"));
         }
     }
@@ -109,7 +126,7 @@ pub fn convert(job: &Path, ids: &[i64], stop: &std::sync::atomic::AtomicBool, pr
 }
 
 #[allow(clippy::too_many_arguments)]
-fn convert_one(exe: &Path, et: &mut ExifTool, c: &rusqlite::Connection, job: &Path, tmp: &Path, id: i64, rel: &str, had_hash: bool, rep: &mut Report) -> Result<(), String> {
+fn convert_one(exe: &Path, opt: Options, et: &mut ExifTool, c: &rusqlite::Connection, job: &Path, tmp: &Path, id: i64, rel: &str, had_hash: bool, rep: &mut Report) -> Result<(), String> {
     let src = job.join(rel);
     let new_rel = format!("{}.dng", rel.rsplit_once('.').map_or(rel, |(s, _)| s));
     let dst = job.join(&new_rel);
@@ -120,8 +137,10 @@ fn convert_one(exe: &Path, et: &mut ExifTool, c: &rusqlite::Connection, job: &Pa
     }
     let _ = std::fs::remove_dir_all(tmp);
     std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
-    // -c: förlustfri komprimering, -p2: förhandsvisning i full storlek (100 % utan RAW-avkodning).
-    let out = Command::new(exe).args(["-c", "-p2", "-d"]).arg(tmp).arg(&src).output().map_err(|e| format!("konverteraren: {e}"))?;
+    // -c: komprimerad, -lossy: förlustig; -p2/-p1: förhandsvisning i full storlek eller mellanstor.
+    let mut cmd = Command::new(exe);
+    cmd.arg("-c").args(opt.lossy.then_some("-lossy")).arg(if opt.preview_full { "-p2" } else { "-p1" });
+    let out = cmd.arg("-d").arg(tmp).arg(&src).output().map_err(|e| format!("konverteraren: {e}"))?;
     let made = tmp.join(Path::new(&new_rel).file_name().unwrap());
     if !made.is_file() {
         return Err(format!("ingen DNG skapades ({})", String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("").trim()));

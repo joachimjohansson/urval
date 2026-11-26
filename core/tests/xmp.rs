@@ -1,9 +1,9 @@
 //! Acceptanskriterier 8–10 (SPEC 8): XMP läses av andra verktyg, externa ändringar slås ihop,
 //! samma fält ändrat på båda sidor blir konflikt utan överskrivning, och originalen ändras aldrig.
 //! "Andra program" simuleras med ExifTool direkt. Hoppas över om ExifTool saknas.
-use fotourval_core::copy::{hash_file, Buf};
-use fotourval_core::exiftool::{self, ExifTool};
-use fotourval_core::preview;
+use urval_core::copy::{hash_file, Buf};
+use urval_core::exiftool::{self, ExifTool};
+use urval_core::preview;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -69,7 +69,7 @@ fn external(p: &Path, tags: &[&str]) {
 fn marks_and_text_are_written_to_a_sidecar_and_into_the_jpeg_without_touching_the_pixels() {
     let Some((_t, job)) = job("write", 2) else { return };
     let mut buf = Buf::new();
-    let pixels = |p: &std::path::Path| fotourval_core::preview::decode_rgb(&std::fs::read(p).unwrap()).unwrap();
+    let pixels = |p: &std::path::Path| urval_core::preview::decode_rgb(&std::fs::read(p).unwrap()).unwrap();
     let before = pixels(&job.join("IMG_0000.JPG"));
     let untouched = hash_file(&job.join("IMG_0001.JPG"), &mut buf, false).unwrap();
     assert!(fu(&["mark", j(&job), "IMG_0000.JPG", "rating=4", "color=red", "caption=Brud & brudgum på trappan", "keywords=bröllop; trappa, bröllop"]).0);
@@ -104,7 +104,7 @@ fn reject_is_rating_minus_one_both_ways() {
     external(&side, &["-XMP-xmp:Rating=2"]);
     assert!(fu(&["xmp", j(&job)]).0);
     let (_, list) = fu(&["list", j(&job)]);
-    let c = fotourval_core::db::open(&job).unwrap();
+    let c = urval_core::db::open(&job).unwrap();
     let (r, f): (i64, String) = c.query_row("SELECT rating, flag FROM file", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
     assert_eq!((r, f.as_str()), (2, ""), "{list}");
 }
@@ -123,7 +123,7 @@ fn external_change_in_another_field_is_merged_and_foreign_tags_survive() {
     assert_eq!(v["Rating"], 5);
     assert_eq!(v["Creator"], "Annan fotograf");
     assert_eq!(v["Credit"], "Byrån", "främmande fält försvann");
-    let c = fotourval_core::db::open(&job).unwrap();
+    let c = urval_core::db::open(&job).unwrap();
     let creator: String = c.query_row("SELECT creator FROM file", [], |r| r.get(0)).unwrap();
     assert_eq!(creator, "Annan fotograf");
 }
@@ -167,7 +167,7 @@ fn resolving_with_theirs_takes_the_file_value() {
     let (ok, out) = fu(&["xmp", j(&job)]);
     assert!(ok, "{out}");
     assert_eq!(read(&side)["Description"], "Deras text");
-    let c = fotourval_core::db::open(&job).unwrap();
+    let c = urval_core::db::open(&job).unwrap();
     let caption: String = c.query_row("SELECT caption FROM file", [], |r| r.get(0)).unwrap();
     assert_eq!(caption, "Deras text");
 }
@@ -180,7 +180,7 @@ fn existing_sidecar_from_another_program_is_adopted_and_unknown_label_kept() {
     external(&b, &["-XMP-xmp:Label=Select"]);
     let (ok, out) = fu(&["xmp", j(&job)]);
     assert!(ok && out.contains("hämtade in 1"), "{out}");
-    let c = fotourval_core::db::open(&job).unwrap();
+    let c = urval_core::db::open(&job).unwrap();
     let (r, col, kw): (i64, String, String) = c.query_row("SELECT rating, color, keywords FROM file WHERE dest_rel = 'IMG_0000.JPG'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
     assert_eq!((r, col.as_str(), kw.as_str()), (3, "green", "kyrka"));
     drop(c);
@@ -237,10 +237,10 @@ fn marks_are_embedded_in_tiff_without_touching_the_image_data() {
 #[test]
 fn many_files_are_written_in_parallel_and_all_get_the_mark() {
     let Some((_t, job)) = job("many", 250) else { return };
-    let mut c = fotourval_core::db::open(&job).unwrap();
-    let ids: Vec<i64> = fotourval_core::query::photos(&c).unwrap().iter().map(|p| p.id).collect();
+    let mut c = urval_core::db::open(&job).unwrap();
+    let ids: Vec<i64> = urval_core::query::photos(&c).unwrap().iter().map(|p| p.id).collect();
     assert_eq!(ids.len(), 250);
-    fotourval_core::query::set_marks(&mut c, &ids, Some(2), Some("green"), None).unwrap();
+    urval_core::query::set_marks(&mut c, &ids, Some(2), Some("green"), None).unwrap();
     drop(c);
     let (ok, out) = fu(&["xmp", j(&job)]);
     assert!(ok && out.starts_with("skapade 250, skrev 0"), "{out}");
@@ -251,6 +251,6 @@ fn many_files_are_written_in_parallel_and_all_get_the_mark() {
     assert_eq!(vals.len(), 500, "250 sidecars och 250 JPEG");
     assert!(vals.iter().all(|v| *v == "2"), "{vals:?}");
     assert!(fu(&["verify", j(&job)]).0);
-    let dirty: i64 = fotourval_core::db::open(&job).unwrap().query_row("SELECT COUNT(*) FROM file WHERE xmp_dirty = 1", [], |r| r.get(0)).unwrap();
+    let dirty: i64 = urval_core::db::open(&job).unwrap().query_row("SELECT COUNT(*) FROM file WHERE xmp_dirty = 1", [], |r| r.get(0)).unwrap();
     assert_eq!(dirty, 0);
 }

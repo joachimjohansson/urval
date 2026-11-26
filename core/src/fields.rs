@@ -46,6 +46,22 @@ pub const TEXT_FIELDS: &[TextField] = &[
     f("category", "Kategori", "kategori", "XMP-photoshop:Category", "Category", &["IPTC:Category"], 3, false),
     f("supp_categories", "Tilläggskategorier", "tilläggskategorier", "XMP-photoshop:SupplementalCategories", "SupplementalCategories", &["IPTC:SupplementalCategories"], 32, true),
     f("persons", "Personer i bild", "personer", "XMP-iptcExt:PersonInImage", "PersonInImage", &[], 0, true),
+    // Position i decimalgrader (negativ = söder/väster); `#` som nedan, så att ExifTool tar talet som det är.
+    f("gps_lat", "GPS latitud", "latitud", "XMP-exif:GPSLatitude#", "GPSLatitude", &[], 0, false),
+    f("gps_lon", "GPS longitud", "longitud", "XMP-exif:GPSLongitude#", "GPSLongitude", &[], 0, false),
+    // IPTC PLUS: om bilden får användas för att träna AI. Värdet är koden (t.ex. `DMI-PROHIBITED-AIMLTRAINING`);
+    // `#` gör att ExifTool skriver koden som den är i stället för att vänta sig sin engelska beskrivning.
+    f("data_mining", "AI-träning (Data Mining)", "datautvinning", "XMP-plus:DataMining#", "DataMining", &[], 0, false),
+];
+
+/// Värdena för `data_mining` med svensk text, i den ordning de visas.
+pub const DATA_MINING: &[(&str, &str)] = &[
+    ("DMI-PROHIBITED-AIMLTRAINING", "Förbjuden för AI-träning"),
+    ("DMI-PROHIBITED-GENAIMLTRAINING", "Förbjuden för träning av generativ AI"),
+    ("DMI-PROHIBITED-EXCEPTSEARCHENGINEINDEXING", "Förbjuden utom för sökmotorer"),
+    ("DMI-PROHIBITED", "Förbjuden"),
+    ("DMI-ALLOWED", "Tillåten"),
+    ("DMI-UNSPECIFIED", "Inte angiven"),
 ];
 
 /// Nyhetsfälten (allt utom de fyra ursprungliga).
@@ -82,6 +98,7 @@ pub fn normalize(key: &str, v: &str) -> String {
 // ---------- mallar ----------
 
 /// Det en mall kan referera till för en bild.
+#[derive(Default)]
 pub struct Ctx {
     pub values: BTreeMap<String, String>,
     pub capture_ns: i64,
@@ -90,6 +107,10 @@ pub struct Ctx {
     pub camera: String,
     /// Text för rättelse vid omsändning (`{rättelse}`).
     pub correction: String,
+    pub serial: String,
+    /// Bildfilen, för exponeringsvariablerna; läses först när en mall använder dem.
+    pub path: Option<std::path::PathBuf>,
+    pub shooting: std::cell::OnceCell<meta::Shooting>,
 }
 
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -139,7 +160,8 @@ pub fn format_date(ns: i64, fmt: &str) -> String {
 
 /// Fyller i en mall. Variabler: fältens svenska namn (`{bildtext}`, `{stad}`, `{landskod}` …), `{plats}` (region om
 /// den finns, annars land), `{datum[:format]}`, `{ap_datum}` ("Saturday, June 14, 2026" i AP-stil), `{tid}`,
-/// `{jobb}`, `{fil}`, `{kamera}` och `{rättelse}`. Skrivs namnet med versaler (`{STAD}`) blir värdet versalt.
+/// `{jobb}`, `{fil}`, `{kamera}`, `{serienummer}`, `{rättelse}` och exponeringen: `{iso}`, `{bländare}` (f/2.8),
+/// `{slutartid}` (1/250), `{brännvidd}` (85 mm) och `{objektiv}`. Skrivs namnet med versaler (`{STAD}`) blir värdet versalt.
 pub fn render(template: &str, c: &Ctx) -> Result<String, String> {
     let mut out = String::new();
     let mut rest = template;
@@ -160,6 +182,17 @@ pub fn render(template: &str, c: &Ctx) -> Result<String, String> {
             "fil" => c.file.clone(),
             "kamera" => c.camera.clone(),
             "rättelse" => c.correction.clone(),
+            "serienummer" => c.serial.clone(),
+            "iso" | "bländare" | "slutartid" | "brännvidd" | "objektiv" => {
+                let s = c.shooting.get_or_init(|| c.path.as_deref().map(meta::shooting).unwrap_or_default());
+                match lname.as_str() {
+                    "iso" => s.iso.clone(),
+                    "bländare" => s.aperture.clone(),
+                    "slutartid" => s.shutter.clone(),
+                    "brännvidd" => s.focal.clone(),
+                    _ => s.lens.clone(),
+                }
+            }
             other => match TEXT_FIELDS.iter().find(|f| f.var == other || f.key == other) {
                 Some(f) => value(f.key),
                 None => return Err(format!("okänd variabel {{{name}}}")),
@@ -176,16 +209,27 @@ pub fn render(template: &str, c: &Ctx) -> Result<String, String> {
 pub fn context(c: &Connection, id: i64, job: &str) -> rusqlite::Result<Ctx> {
     let cols: Vec<&str> = TEXT_FIELDS.iter().map(|f| f.key).collect();
     let sql = format!(
-        "SELECT f.capture_ns + c.clock_offset_ms * 1000000, f.dest_rel, trim(c.make || ' ' || c.model), {} FROM file f JOIN camera c ON c.id = f.camera_id WHERE f.id = ?1",
+        "SELECT f.capture_ns + c.clock_offset_ms * 1000000, f.dest_rel, trim(c.make || ' ' || c.model), c.serial, {} FROM file f JOIN camera c ON c.id = f.camera_id WHERE f.id = ?1",
         cols.iter().map(|k| format!("f.{k}")).collect::<Vec<_>>().join(", ")
     );
     c.query_row(&sql, [id], |r| {
         let file: String = r.get(1)?;
         let mut values = BTreeMap::new();
         for (i, k) in cols.iter().enumerate() {
-            values.insert(k.to_string(), r.get::<_, String>(3 + i)?);
+            values.insert(k.to_string(), r.get::<_, String>(4 + i)?);
         }
-        Ok(Ctx { values, capture_ns: r.get(0)?, job: job.to_string(), file: file.rsplit_once('.').map_or(file.clone(), |(s, _)| s.to_string()), camera: r.get(2)?, correction: String::new() })
+        // Jobbets mapp är katalogens mapps förälder (`<jobb>/.urval/catalog.db`).
+        let path = c.path().map(std::path::Path::new).and_then(|p| p.parent()?.parent()).map(|j| j.join(&file));
+        Ok(Ctx {
+            values,
+            capture_ns: r.get(0)?,
+            job: job.to_string(),
+            file: file.rsplit_once('.').map_or(file.clone(), |(s, _)| s.to_string()),
+            camera: r.get(2)?,
+            serial: r.get(3)?,
+            path,
+            ..Default::default()
+        })
     })
 }
 
@@ -197,7 +241,7 @@ mod tests {
         for (k, v) in [("caption", "Brudparet på trappan"), ("city", "Göteborg"), ("country", "Sweden"), ("creator", "Åsa Berg"), ("province", "")] {
             values.insert(k.to_string(), v.to_string());
         }
-        Ctx { values, capture_ns: meta::civil_ns(2026, 6, 13, 15, 4, 0), job: "Andersson".into(), file: "IMG_0001".into(), camera: "Canon EOS R5".into(), correction: "spelling of name".into() }
+        Ctx { values, capture_ns: meta::civil_ns(2026, 6, 13, 15, 4, 0), job: "Andersson".into(), file: "IMG_0001".into(), camera: "Canon EOS R5".into(), correction: "spelling of name".into(), ..Default::default() }
     }
 
     #[test]
@@ -208,6 +252,9 @@ mod tests {
         assert_eq!(format_date(meta::civil_ns(2026, 9, 1, 8, 5, 0), "dddd, MMM D, YYYY hh:mm"), "Tuesday, Sept. 1, 2026 08:05");
         assert_eq!(render("CORRECTS {rättelse}: {bildtext}", &c).unwrap(), "CORRECTS spelling of name: Brudparet på trappan");
         assert!(render("{finnsinte}", &c).is_err());
+        let s = meta::Shooting { iso: "3200".into(), aperture: "f/2.8".into(), shutter: "1/500".into(), focal: "70 mm".into(), lens: "RF70-200mm F2.8 L IS USM".into() };
+        let c = Ctx { shooting: s.into(), serial: "123".into(), ..ctx() };
+        assert_eq!(render("{brännvidd}, {bländare}, {slutartid}, ISO {iso} ({objektiv}, hus {serienummer})", &c).unwrap(), "70 mm, f/2.8, 1/500, ISO 3200 (RF70-200mm F2.8 L IS USM, hus 123)");
         assert!(render("{stad", &c).is_err());
     }
 

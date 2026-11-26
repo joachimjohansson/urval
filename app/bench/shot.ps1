@@ -25,7 +25,7 @@ public static class Win {
 '@
 [Win]::SetProcessDPIAware() | Out-Null
 New-Item -ItemType Directory -Force $Out | Out-Null
-$exe = Join-Path (Split-Path $PSScriptRoot) 'src-tauri\target\release\fotourval.exe'
+$exe = Join-Path (Split-Path $PSScriptRoot) 'src-tauri\target\release\urval.exe'
 $argv = @("`"$Job`"") + $(if ($Click) { @('--click', $Click) } else { @() }) + $(if ($Loupe) { @('--loupe') } else { @() })
 $p = Start-Process $exe -ArgumentList $argv -PassThru
 for ($i = 0; $i -lt 50 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 200; $p.Refresh() }

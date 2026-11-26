@@ -1,9 +1,9 @@
 //! Steg 11: Dropbox och Box mot lokala servrar som svarar som deras API:er (FU_DROPBOX_BASE, FU_BOX_BASE).
 //! Inloggning i webbläsaren, leverans genom kön, stor fil i bitar där ett svar går förlorat, Box engångstoken med
 //! två samtidiga sändningar, delningslänk, import och utgången inloggning.
-use fotourval_core::dest::{self, Destination};
-use fotourval_core::export::{Mode, Selection};
-use fotourval_core::{boxcom, db, dropbox, exiftool, fetch, oauth, preview, queue, transfer};
+use urval_core::dest::{self, Destination};
+use urval_core::export::{Mode, Selection};
+use urval_core::{boxcom, db, dropbox, exiftool, fetch, oauth, preview, queue, transfer};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use serde_json::{json, Value};
@@ -380,7 +380,7 @@ fn job(name: &str) -> Option<PathBuf> {
 
 fn send(job: &Path, d: &Destination, resend: bool) -> queue::Enqueued {
     let mut c = db::open(job).unwrap();
-    let r = queue::Request { dest: d, sel: Selection::default(), mode: Mode::Jpeg { max_edge: 600, quality: 80 }, profile: None, correction: "", resend };
+    let r = queue::Request { dest: d, sel: Selection::default(), mode: Mode::Jpeg { max_edge: 600, quality: 80, watermark: false }, profile: None, correction: "", resend };
     queue::enqueue(&mut c, job, &r, &|_, _| {}).unwrap()
 }
 

@@ -1,6 +1,6 @@
 //! Live-flöde under fotografering (SPEC 6.3): en inbyggd FTP-server som tar emot bilder trådlöst från kameran
 //! rakt in i jobbet.
-//! - Kameran laddar upp till `.fotourval/live/inkommande`. När servern säger att en fil är klar (STOR eller ett
+//! - Kameran laddar upp till `.urval/live/inkommande`. När servern säger att en fil är klar (STOR eller ett
 //!   namnbyte) och en JPEG slutar med EOI flyttas filen till `klar`, och därifrån tas den in med samma verifierade
 //!   import som från ett minneskort (kontrollsumma, katalog, tidsordning, dubbletter). En avbruten överföring
 //!   blir aldrig en bild i jobbet; kameran skickar om den.
@@ -92,7 +92,7 @@ pub fn save_config(job: &Path, c: &Config) -> Result<(), String> {
 
 /// Kamerans lösenord ligger i nyckelringen (ett för alla jobb).
 pub fn password() -> Result<Option<String>, String> {
-    let e = keyring::Entry::new("Fotourval", KEYRING_USER).map_err(|e| format!("nyckelringen: {e}"))?;
+    let e = crate::legacy::keyring_entry(KEYRING_USER)?;
     match e.get_password() {
         Ok(p) => Ok(Some(p)),
         Err(keyring::Error::NoEntry) => Ok(None),
@@ -101,7 +101,7 @@ pub fn password() -> Result<Option<String>, String> {
 }
 
 pub fn set_password(p: &str) -> Result<(), String> {
-    let e = keyring::Entry::new("Fotourval", KEYRING_USER).map_err(|e| format!("nyckelringen: {e}"))?;
+    let e = crate::legacy::keyring_entry(KEYRING_USER)?;
     e.set_password(p).map_err(|e| format!("nyckelringen: {e}"))
 }
 
@@ -221,6 +221,8 @@ pub fn start(job: &Path, cfg: &Config, password: &str, on_event: OnEvent) -> Res
     .greeting("Urval")
     .passive_ports(PASSIVE_PORTS)
     .idle_session_timeout(600)
+    // Tre fel spärrar användaren och adressen i två minuter, så att lösenordet inte kan gissas i snabb följd.
+    .failed_logins_policy(libunftp::options::FailedLoginsPolicy::default())
     .notify_data(Listener(std::sync::Mutex::new(tx.clone())))
     .build()
     .map_err(|e| e.to_string())?;
@@ -405,7 +407,7 @@ pub fn forward(job: &Path, cfg: &Config) -> Result<Option<(usize, usize)>, Strin
     let d = dest::load(&f.dest)?;
     let pname = if f.profile.is_empty() { d.profile.clone() } else { f.profile.clone() };
     let prof = (!pname.is_empty()).then(|| profile::load(&pname)).transpose()?;
-    let mode = prof.as_ref().map(|p| p.mode()).unwrap_or(Mode::Jpeg { max_edge: f.max_edge, quality: if f.quality > 0 { f.quality } else { 90 } });
+    let mode = prof.as_ref().map(|p| p.mode()).unwrap_or(Mode::Jpeg { max_edge: f.max_edge, quality: if f.quality > 0 { f.quality } else { 90 }, watermark: false });
     let mk = |ids: Vec<i64>| queue::Request { dest: &d, sel: Selection { ids: Some(ids), ..Default::default() }, mode, profile: prof.as_ref(), correction: "", resend: false };
     // Bilder som profilen inte godkänner än (t.ex. saknad rubrik) väntar; resten skickas.
     let (plan, _) = queue::plan(&c, job, &mk(ids))?;

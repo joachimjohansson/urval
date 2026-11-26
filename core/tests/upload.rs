@@ -1,9 +1,9 @@
 //! Steg 9: uppladdningskön mot riktiga servrar i testprocessen – FTP och FTPS (libunftp) samt SFTP och SCP (russh).
 //! Testar sändning med verifiering, tillfälligt namn, ingen dubbelsändning, omsändning, värdnyckel som måste
 //! bekräftas, fortsättning av en avbruten överföring, fel lösenord, nätfel med nytt försök och krasch mitt i.
-use fotourval_core::dest::{self, Destination};
-use fotourval_core::export::{Mode, Selection};
-use fotourval_core::{db, exiftool, preview, queue};
+use urval_core::dest::{self, Destination};
+use urval_core::export::{Mode, Selection};
+use urval_core::{db, exiftool, preview, queue};
 use russh::server::{Auth, Msg, Server as _, Session};
 use russh::{Channel, ChannelId};
 use russh_sftp::protocol::{Attrs, File, FileAttributes, Handle, Name, OpenFlags, Status, StatusCode, Version};
@@ -82,7 +82,7 @@ fn secret(_: &Destination) -> Result<Option<String>, String> {
 
 fn send(job: &Path, d: &Destination, resend: bool) -> queue::Enqueued {
     let mut c = db::open(job).unwrap();
-    let r = queue::Request { dest: d, sel: Selection::default(), mode: Mode::Jpeg { max_edge: 600, quality: 80 }, profile: None, correction: "", resend };
+    let r = queue::Request { dest: d, sel: Selection::default(), mode: Mode::Jpeg { max_edge: 600, quality: 80, watermark: false }, profile: None, correction: "", resend };
     queue::enqueue(&mut c, job, &r, &|_, _| {}).unwrap()
 }
 

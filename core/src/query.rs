@@ -181,6 +181,9 @@ pub fn set_text(c: &mut Connection, ids: &[i64], field: &str, value: &str) -> Re
     if fields::get(field).is_none() {
         return Err(format!("okänt fält {field}"));
     }
+    // Kodersättningar (`\kod\`) byts först, så att en kod kan innehålla mallvariabler.
+    let expanded = if value.contains('\\') { crate::codes::expand(value, &crate::codes::parse(&crate::codes::load_text())) } else { value.to_string() };
+    let value = expanded.as_str();
     let ids = &with_members(c, ids).map_err(|e| e.to_string())?;
     let tx = c.transaction().map_err(|e| e.to_string())?;
     let mut n = 0;
@@ -200,6 +203,53 @@ pub fn set_text(c: &mut Connection, ids: &[i64], field: &str, value: &str) -> Re
     }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(n)
+}
+
+/// Sök och ersätt i textfälten (alla, eller bara `field`) på flera bilder. Returnerar antalet ändrade bilder.
+pub fn replace_text(c: &mut Connection, ids: &[i64], field: Option<&str>, find: &str, with: &str, ignore_case: bool) -> Result<usize, String> {
+    if find.is_empty() {
+        return Err("skriv vad som ska ersättas".into());
+    }
+    let keys: Vec<&str> = match field {
+        Some(f) => vec![fields::get(f).ok_or_else(|| format!("okänt fält {f}"))?.key],
+        None => fields::TEXT_FIELDS.iter().filter(|f| !["data_mining", "gps_lat", "gps_lon"].contains(&f.key)).map(|f| f.key).collect(),
+    };
+    let ids = &with_members(c, ids).map_err(|e| e.to_string())?;
+    let tx = c.transaction().map_err(|e| e.to_string())?;
+    let mut changed = 0;
+    for id in ids {
+        let mut any = false;
+        for k in &keys {
+            let Ok(old) = tx.query_row(&format!("SELECT {k} FROM file WHERE id = ?1 AND state = 'committed'"), [id], |r| r.get::<_, String>(0)) else { continue };
+            let new = if ignore_case { replace_ci(&old, find, with) } else { old.replace(find, with) };
+            if new != old {
+                tx.execute(&format!("UPDATE file SET {k} = ?1, xmp_dirty = 1 WHERE id = ?2"), params![fields::normalize(k, &new), id]).map_err(|e| e.to_string())?;
+                any = true;
+            }
+        }
+        changed += any as usize;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(changed)
+}
+
+/// Ersätter utan hänsyn till versaler, tecken för tecken (så att t.ex. "Ö" och "ö" räknas som lika).
+fn replace_ci(s: &str, find: &str, with: &str) -> String {
+    let low = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let f: Vec<char> = find.chars().map(low).collect();
+    let sc: Vec<char> = s.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < sc.len() {
+        if i + f.len() <= sc.len() && sc[i..i + f.len()].iter().map(|&c| low(c)).eq(f.iter().copied()) {
+            out.push_str(with);
+            i += f.len();
+        } else {
+            out.push(sc[i]);
+            i += 1;
+        }
+    }
+    out
 }
 
 /// Sätter betyg, färg och/eller flagga på flera bilder i en transaktion. `None` = ändra inte.

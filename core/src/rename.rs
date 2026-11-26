@@ -372,7 +372,7 @@ fn run_moves(c: &mut Connection, job: &Path, label: &str, moves: &[Move], undo_o
         for (seq, m) in moves.iter().enumerate() {
             tx.execute(
                 "INSERT INTO rename_step (op_id, seq, file_id, sidecar, from_rel, tmp_rel, to_rel) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![op, seq as i64, m.file_id, m.sidecar, m.from, format!(".fotourval-ren-{op}-{seq}"), m.to],
+                params![op, seq as i64, m.file_id, m.sidecar, m.from, format!(".urval-ren-{op}-{seq}"), m.to],
             )?;
         }
         tx.commit()?;

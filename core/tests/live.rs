@@ -1,7 +1,7 @@
 //! Steg 10: live-flöde. En FTP-klient spelar kamera och laddar upp till appens inbyggda server.
-use fotourval_core::dest::{self, Destination};
-use fotourval_core::live::{self, Config, Event, Forward};
-use fotourval_core::{db, exiftool, preview, query, queue};
+use urval_core::dest::{self, Destination};
+use urval_core::live::{self, Config, Event, Forward};
+use urval_core::{db, exiftool, preview, query, queue};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -145,7 +145,7 @@ fn picks_with_caption_are_forwarded_to_the_agency() {
     }
     wait("två bilder", || Some(committed(&r.job)).filter(|v| v.len() == 2));
     let mut c = db::open(&r.job).unwrap();
-    let id = |c: &fotourval_core::rusqlite::Connection, n: &str| -> i64 { c.query_row("SELECT id FROM file WHERE dest_rel = ?1", [n], |r| r.get(0)).unwrap() };
+    let id = |c: &urval_core::rusqlite::Connection, n: &str| -> i64 { c.query_row("SELECT id FROM file WHERE dest_rel = ?1", [n], |r| r.get(0)).unwrap() };
     let (a, b) = (id(&c, "IMG_0001.JPG"), id(&c, "IMG_0002.JPG"));
     // Vald men utan bildtext: väntar. Bildtext men inte vald: skickas inte.
     query::set_marks(&mut c, &[a], None, None, Some("pick")).unwrap();

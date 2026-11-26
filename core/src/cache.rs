@@ -14,13 +14,13 @@ pub struct Cache {
     writes: AtomicU64,
 }
 
-/// Standardplats: `%LOCALAPPDATA%\Fotourval\cache`, eller `FU_CACHE_DIR` (för tester).
+/// Standardplats: `%LOCALAPPDATA%\se.urval.app\cache`, eller `FU_CACHE_DIR` (för tester).
 pub fn default_dir() -> PathBuf {
     if let Ok(d) = std::env::var("FU_CACHE_DIR") {
         return PathBuf::from(d);
     }
     let base = std::env::var("LOCALAPPDATA").or_else(|_| std::env::var("XDG_CACHE_HOME")).unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned());
-    Path::new(&base).join("Fotourval").join("cache")
+    Path::new(&base).join(crate::legacy::APP_DIR).join("cache")
 }
 
 impl Cache {

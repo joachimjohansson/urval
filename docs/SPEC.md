@@ -1,6 +1,6 @@
-# Fotourval – specifikation och plan för första prototypen
+# Urval – specifikation och plan för första prototypen
 
-Namn: **Urval** (beslutat 2026-11-26; tidigare arbetsnamn Fotourval, som finns kvar i interna namn som `fotourval-core`, `fotourval.exe` och datamappen `%APPDATA%\Fotourval`). Ett lokalt först-verktyg för Windows, macOS och Linux som tar fotografen från flera fulla minneskort till ett sorterat, betygsatt och märkt urval, redo för leverans eller publicering. Ingen bild- eller videoredigering.
+Namn: **Urval** (beslutat 2026-11-26; tidigare arbetsnamn Fotourval, bytt även i interna namn 2026-11-27, se slutet). Ett lokalt först-verktyg för Windows, macOS och Linux som tar fotografen från flera fulla minneskort till ett sorterat, betygsatt och märkt urval, redo för leverans eller publicering. Ingen bild- eller videoredigering.
 
 Status: utkast v0.1, 2026-11-22. Alla prestandasiffror är **mål** tills de är uppmätta enligt avsnitt 7.
 
@@ -136,7 +136,7 @@ Redigering av bild eller video, framkallning med reglage, ansiktsigenkänning, f
 ```
 
 ### 4.1 Katalog
-En SQLite-fil per jobb, i jobbmappen under `.fotourval/`. Jobbet går då att flytta och arkivera tillsammans med bilderna. Cachen ligger i stället lokalt i appdata, aldrig i en molnsynkad mapp.
+En SQLite-fil per jobb, i jobbmappen under `.urval/`. Jobbet går då att flytta och arkivera tillsammans med bilderna. Cachen ligger i stället lokalt i appdata, aldrig i en molnsynkad mapp.
 
 De viktigaste tabellerna:
 - `source`: kort eller mapp, volym-id (serienummer/UUID + fingeravtryck av DCIM), status, senaste fel.
@@ -152,7 +152,7 @@ discovered → queued → copying → copied → verified → committed
                  ↘ failed(orsak) ↗  (nytt försök)      ↘ conflict
 ```
 - **Upptäckt.** Appen listar filerna och läser huvudena (tid, kamera, serienummer, bildnummer) från källan. Sorteringsnyckeln är därmed känd innan kopieringen börjar.
-- **Genomkopiering.** Varje fil läses en gång från kortet in i en buffert. Samma buffert skrivs till `namn.ext.fotourval-part`, används för att räkna kontrollsumman och för att läsa ut den inbäddade förhandsvisningen. Korten slipper på så sätt extra läsningar.
+- **Genomkopiering.** Varje fil läses en gång från kortet in i en buffert. Samma buffert skrivs till `namn.ext.urval-part`, används för att räkna kontrollsumman och för att läsa ut den inbäddade förhandsvisningen. Korten slipper på så sätt extra läsningar.
 - **Verifiering.** Filen synkas till disk (fsync), läses tillbaka **förbi operativsystemets cache** (`FILE_FLAG_NO_BUFFERING` på Windows, `F_NOCACHE` på macOS, `posix_fadvise(DONTNEED)`/`O_DIRECT` på Linux) och kontrollsumman jämförs. Den delvisa filen byter sedan namn atomärt till det slutliga namnet, och tillståndet sparas i samma transaktion.
 - **Ingen överskrivning.** Destinationsfilen öppnas med `create_new` (O_EXCL). En befintlig fil med samma kontrollsumma betyder *redan importerad* och hoppas över. En befintlig fil med annan kontrollsumma betyder *konflikt*: filen får ett nytt namn med suffix och användaren ser det. Destinationssökvägar har en unik begränsning i katalogen.
 - **Återupptagning.** Vid start eller när ett kort sätts i igen matchas filerna på volym-id + relativ sökväg + storlek + mtime, och kontrollsumman bekräftar. Filer i `copying` återställs till `queued` och delvisa filer tas bort. Filer i `committed` rörs inte. Nya filer på samma kort läggs till som `discovered`.
@@ -414,7 +414,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 ## 8. Acceptanskriterier (v1)
 
 1. Import av två virtuella kort till samma jobb parallellt, där det ena avmonteras vid 50 % och monteras igen: alla filer på plats, kontrollsummorna stämmer mot källan och ingen fil har kopierats två gånger (verifieras med loggen och checksummefilen).
-2. Döda appens process (kill -9 / Aktivitetshanteraren) vid tio slumpmässiga tidpunkter under importen och starta om: importen fortsätter, inga `.fotourval-part`-filer blir kvar och ingen fil är markerad klar utan att vara verifierad.
+2. Döda appens process (kill -9 / Aktivitetshanteraren) vid tio slumpmässiga tidpunkter under importen och starta om: importen fortsätter, inga `.urval-part`-filer blir kvar och ingen fil är markerad klar utan att vara verifierad.
 3. Full disk: importen pausas med ett tydligt meddelande. Ingen delvis fil räknas som klar. Importen fortsätter när utrymme frigjorts.
 4. En befintlig fil med samma namn och annat innehåll i destinationen skrivs aldrig över (testat med 100 krockar).
 5. Rutnätets ordning är identisk efter tre importer med olika ordning mellan korten och efter en återupptagen import.
@@ -461,7 +461,7 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
 
 **Kvar till v1 (Windows), genomgånget 2026-11-23** mot omfattningen i avsnitt 2 och kriterierna i avsnitt 8:
 - **Byggsteg:**
-  - **A. Format:** förhandsvisning och JPEG-export för HEIC/HEIF, TIFF, PNG och WebP. *Byggt 2026-11-26 via FFmpeg; formatmatrisen (kriterium 12) återstår.*
+  - **A. Format:** förhandsvisning och JPEG-export för HEIC/HEIF, TIFF, PNG och WebP. *Byggt 2026-11-26 via FFmpeg; formatmatrisen står under D.*
   - **B. RAW-avkodning i bakgrunden (L2)** för 100 % och skärpebedömning när den inbäddade bilden är för liten. *Första delen byggd 2026-11-25. 2026-11-26: full upplösning görs i förväg för bilden man står på, och DNG med förhandsvisning i full storlek behöver ingen avkodning. Cropbox återstår.*
   - **C. RAW+JPEG som en bild** i rutnätet, märkning och filter. *Byggt 2026-11-26.*
   - **D. Det mindre:**
@@ -478,14 +478,13 @@ Kortläsare: UHS-II SD och CFexpress typ B på USB 3.2 10 Gbit/s. Destinationer:
   - licens (A1)
   - kameror (A2)
   - nästa program (A3)
-  - ~~appens namn och ikon~~ *Urval, ikon från V-märket (2026-11-26)*
+  - ~~appens namn och ikon~~ *Urval, ikon med U som bildtratt (2026-11-26)*
   - kodsignering av installationsprogrammet
 
 **Att göra (inte schemalagt):**
 - macOS och Linux (efter v1): paket, mätningar och formatmatris per OS.
 - Publicering till Instagram, Threads och Facebook (6.6).
 - Lösa trådar från v1:
-  - appens namn och ikon
   - kodsignering av installationsprogrammet
   - mätningar med riktiga kortläsare (macOS och Linux efter v1)
   - en LGPL-build av FFmpeg i installationsprogrammet
@@ -730,7 +729,7 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Variablerna är fältens namn samt `{plats}`, `{datum:…}` (engelska månader, AP-förkortningar med `MMM`), `{ap_datum}`, `{tid}`, `{fil}`, `{kamera}` och `{rättelse}`. Versaler ger ett versalt värde.
   - Okända variabler ger fel i stället för tom text.
 - **Mottagarprofiler (`profile.rs`):**
-  - JSON-filer i `%APPDATA%\Fotourval\profiles` (eller `FU_PROFILES`).
+  - JSON-filer i `%APPDATA%\se.urval.app\profiles` (eller `FU_PROFILES`).
   - En profil anger format, största och minsta långsida, kvalitet, ASCII-filnamn, obligatoriska fält, regler (`one_of`, `shape` som `AAA`, `forbid`, `each` för listor, fel eller varning), fasta värden (får vara mallar), bildtextformel och rättelseformler.
   - **Förinställningar:**
     - *Getty Images (redaktionellt)*: formeln *STAD, PLATS - Month D: … (Photo by Namn/Getty Images)*, Credit och Source är "Getty Images", kategori A/E/S/I, landskod med tre versaler, ©-tecken ger varning, och långsidan ska vara minst 3000 px.
@@ -770,7 +769,7 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - `keyring` för Windows Autentiseringshanteraren, macOS Keychain och Secret Service.
   - Spiken blev själva bygget: testerna kör riktiga servrar (libunftp, och russh som server) i testprocessen.
 - **Mottagare (`dest.rs`):**
-  - JSON-filer i `%APPDATA%\Fotourval\destinations` med protokoll, server, port, användare, katalogmall, tillfälligt namn, aktivt FTP-läge, SSH-nyckel, eget rotcertifikat för FTPS, standardprofil och antal samtidiga överföringar.
+  - JSON-filer i `%APPDATA%\se.urval.app\destinations` med protokoll, server, port, användare, katalogmall, tillfälligt namn, aktivt FTP-läge, SSH-nyckel, eget rotcertifikat för FTPS, standardprofil och antal samtidiga överföringar.
   - Lösenord och nyckellösenord ligger bara i nyckelringen.
   - Kända värdnycklar (`SHA256:…`) ligger i `known_hosts` bredvid.
 - **Överföring (`transfer.rs`):**
@@ -779,7 +778,7 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - SSH stoppar vid en okänd eller ändrad värdnyckel och visar fingeravtrycket för bekräftelse.
   - Fel klassas som *nytt försök* (nätet) eller *stopp* (lösenord, värdnyckel, certifikat, åtkomst nekad).
 - **Kön (`queue.rs`, tabellen `send`):**
-  - En sändning förbereds som en export, med mottagarprofil, till en utkorg i `%LOCALAPPDATA%\Fotourval\outbox`. Varje fil blir en rad: `queued → sending → sent`, eller `failed`.
+  - En sändning förbereds som en export, med mottagarprofil, till en utkorg i `%LOCALAPPDATA%\se.urval.app\outbox`. Varje fil blir en rad: `queued → sending → sent`, eller `failed`.
   - **Tillfälligt namn:** filen laddas upp som `namn.part`, storleken kontrolleras och sedan döps den om.
   - **Återupptagning:** en avbruten fil fortsätter där servern är (FTP med APPE, SFTP med offset).
   - **Inga dubbletter eller överskrivningar:** en bild som redan är skickad till mottagaren hoppas över, och en befintlig fil på servern skrivs aldrig över utan *omsändning*.
@@ -817,9 +816,9 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
 - **Mottagaren (`live.rs`):**
   - En FTP-server (libunftp) på alla nätverkskort, standardport 2121 och passiva portar 50100–50199.
   - Användare och lösenord krävs. Lösenordet ligger i nyckelringen och är gemensamt för alla jobb.
-  - Inställningarna (port, användare, stämpel, vidaresändning) ligger per jobb i `.fotourval/live/live.json`.
+  - Inställningarna (port, användare, stämpel, vidaresändning) ligger per jobb i `.urval/live/live.json`.
 - **Från kameran in i jobbet:**
-  - Kameran laddar upp till `.fotourval/live/inkommande`.
+  - Kameran laddar upp till `.urval/live/inkommande`.
   - Först när servern rapporterar att en överföring är klar (STOR eller ett namnbyte från ett tillfälligt namn) flyttas filen till `klar`. En JPEG flyttas bara om den slutar med EOI.
   - Därifrån tas filerna in med samma verifierade import som från ett minneskort (kontrollsumma, katalog, tidsordning, dubbletter). Det som tagits in tas sedan bort ur `klar`.
   - En avbruten överföring blir aldrig en bild i jobbet. Kameran skickar om filen, och samma bild två gånger blir en dubblett.
@@ -860,7 +859,7 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - **S3:** adress, bucket, region och åtkomstnyckel, med den hemliga nyckeln i nyckelringen. Förfrågningarna signeras med SigV4 (rusty-s3) och skickas med ureq över rustls och systemets certifikat. AWS-adresser använder bucketen i värdnamnet, andra (R2, B2, Wasabi, MinIO) sökvägsformen. Inget tillfälligt namn behövs, eftersom ett S3-objekt syns först när det är helt.
   - **WebDAV:** hela adressen till mappen, användare och lösenord (Basic över HTTPS; för Nextcloud ett applösenord). Kataloger skapas med MKCOL. Med tillfälligt namn laddas filen upp som `.part` och döps om med MOVE.
   - Fel nyckel, fel lösenord eller en bucket som saknas upptäcks redan vid anslutningen och stoppar kön utan nya försök. Nätfel, 429 och 5xx prövas igen med ökande väntan.
-- **Import från molnet** (`fetch.rs`): `fu import <jobb> --from <mottagare>[:/<mapp>]` listar mappen rekursivt (S3 ListObjectsV2, WebDAV PROPFIND med Depth 1 per katalog), hämtar nya bilder och videor till `.fotourval/moln/<mottagare>/filer` och kontrollerar storleken. Sedan går de genom samma verifierade import som ett kort.
+- **Import från molnet** (`fetch.rs`): `fu import <jobb> --from <mottagare>[:/<mapp>]` listar mappen rekursivt (S3 ListObjectsV2, WebDAV PROPFIND med Depth 1 per katalog), hämtar nya bilder och videor till `.urval/moln/<mottagare>/filer` och kontrollerar storleken. Sedan går de genom samma verifierade import som ett kort.
   - Det som har importerats tas bort ur mellanlagringen och skrivs i `hamtade.txt`, så att nästa hämtning bara tar nya filer.
   - Namn från servern som skulle hamna utanför mellanlagringen (`..`, enhetsbokstäver) hämtas inte.
   - Mappar plattas till precis som från ett kort.
@@ -972,7 +971,7 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
   - Video bedöms inte.
 
 ### Öppna en mapp utan import (2026-11-25, `core/` och `app/`)
-- Appen öppnar vilken mapp som helst. En mapp utan katalog registreras där den ligger (`import::adopt`): ingen kopia och ingen verifiering, `dest_rel` är sökvägen i mappen och katalogen hamnar i `.fotourval` i mappen.
+- Appen öppnar vilken mapp som helst. En mapp utan katalog registreras där den ligger (`import::adopt`): ingen kopia och ingen verifiering, `dest_rel` är sökvägen i mappen och katalogen hamnar i `.urval` i mappen.
 - Varje öppning går igenom mappen igen: nya filer läggs till, ändrade får ny storlek och tid (märkningen behålls), borttagna blir `missing` och kommer tillbaka om de dyker upp igen.
 - Ingen kontrollsumma räknas vid öppningen, så att den inte läser alla bilder. Förhandsvisningarnas cachenyckel blir id, storlek och tid i stället, och `fu verify` hoppar över de här filerna.
 - En mapp som redan är ett importerat jobb lämnas orörd. XMP-filer i mappen räknas som sidecars, inte som egna bilder.
@@ -1047,8 +1046,8 @@ Det körs först på Windows och sedan på Mac och Linux innan steg 1 börjar. R
 - **Luckor:** bara Windows; iCloud på macOS känns inte igen. En fil som redan fanns i katalogen och sedan blir molnfil döljs (`missing`) tills den finns lokalt igen.
 
 ### Namn och ikon (2026-11-26, `app/`)
-- Appen heter **Urval** i fönstertiteln, produktnamnet och installationsprogrammet. Interna namn (`fotourval-core`, `fotourval.exe`, `%APPDATA%\Fotourval`, cachen) är kvar, så att inställningar och cache inte försvinner.
-- **Ikonen** är V-märket (V som bildtratt) på en marinblå ruta (#202F52) med ljust V (#F5F3EE) och orange bildrutor (#FF8A00). Källorna ligger i `app/branding/`: dina SVG:er för ordmärket och V:et, `ikon.svg` och `ikon-liten.svg`.
+- Appen heter **Urval** i fönstertiteln, produktnamnet och installationsprogrammet. Interna namn byttes 2026-11-27 (se *Namnbytet i koden* i slutet).
+- **Ikonen** var först V-märket på en marinblå ruta; den är ersatt av U-ikonen (se *Ny ikon* nedan). Ordmärkets SVG:er ligger kvar i `app/branding/`.
 - **Provat ner till 16 px** på ljust och mörkt aktivitetsfält: V:et utan ruta fungerar bara mot ena bakgrunden (det ljusa försvinner mot ljust, det marinblå mot mörkt), och en ljus ruta flyter ihop med ljust aktivitetsfält; den marinblå rutan syns mot båda. Vid 16 och 24 px blir de små bildrutorna bruna fläckar, så `icon.ico` har en förenklad version (V och en ruta i tratten) i 16 och 24 px och hela märket från 32 px.
 - **Lucka:** vid 32 px är de små rutorna fortfarande grova.
 - **Ny ikon (2026-11-26):** U som bildtratt, med dina färdiga filer i `app/branding/programikoner/` (Windows-ICO 16–256 px med förenklad version i 16 och 24 px, macOS-ICNS, PNG, SVG). Ersätter V-ikonen ovan.
@@ -1079,7 +1078,7 @@ Gjorda utan tangentbord och kortläsare: `cargo run --release --example bench --
 - LibRaw ger en neutral tolkning utan kameraprofil, tonkurva eller filmsimulering, så 100 % såg platt ut jämfört med förhandsvisningen. Tillverkarnas profiler finns inte att få, men varje RAW-fil har looken i sin inbäddade bild (kamerans JPEG, eller Lightroms tolkning i en DNG därifrån).
 - 100 % räknar därför fram en 3D-LUT (17³) från den avkodade bilden nedskalad till den inbäddade bildens storlek (cirka 256 px) och lägger den på hela den avkodade bilden med trilinjär interpolation. Bildpunkter vid kanter räknas inte (en liten förskjutning mellan bilderna gav annars mörka prickar runt lampor), och tabellen jämnas ut lätt. Har bilderna olika format (annan beskärning) används den neutrala tolkningen.
 - Följer med: tonkurva, mättnad, vitbalans, svartvita filmsimuleringar och Lightroom-justeringar i en DNG. Följer inte med: brusreducering och skärpning, så 100 % visar filens eget brus.
-- **Kryssrutan *Kamerans färger i 100 %*** i verktygsraden (på från början, sparas mellan körningar) slår av matchningen och visar LibRaws neutrala tolkning; märket säger *kamerans färger* eller *neutrala färger*. De två varianterna har egna cachenycklar, och inställningen läses när bilden begärs, så att nyckel och innehåll hör ihop. Provat i appen åt båda hållen.
+- **Kryssrutan *Kamerans färger i 100 %*** (sedan 2026-11-26 under Inställningar > RAW; på från början, sparas mellan körningar) slår av matchningen och visar LibRaws neutrala tolkning; märket säger *kamerans färger* eller *neutrala färger*. De två varianterna har egna cachenycklar, och inställningen läses när bilden begärs, så att nyckel och innehåll hör ihop. Provat i appen åt båda hållen.
 - Skärpebedömningen använder den neutrala tolkningen som förut.
 - **JPEG-export från RAW (2026-11-26)** får också kamerans färger när kryssrutan (nu *Kamerans färger för RAW*) är ibockad: avkodningen sker utan JPEG emellan, färgtabellen läggs på och bilden skalas ner (medelvärde över rutor) innan den kodas en gång. *Full storlek* betyder nu full upplösning: den inbäddade bilden används bara om den är minst 90 % av sensorns långsida, som i 100 %. Tidigare gav Olympus 3200 px (sensorn 5240), PEN-F 3200 (10388) och Hasselblad 3888 (11664). Provat: fem RAW-filer i full storlek på 20 s, Fuji svartvit och Canon med kvällsljuset som i förhandsvisningen.
 - **Testat:** enhetstester i `look.rs` (inlärd S-kurva och mättnad på 1000×750 från 200×150 med medelfel under 3 av 255, svartvit förebild ger svartvitt, annat format lämnas orört). Jämfört på din Lightroom-DNG, Fuji med svartvit filmsimulering och Canon 1Ds II. Tar 0,4–0,8 s extra ovanpå avkodningen.
@@ -1100,3 +1099,26 @@ Gjorda utan tangentbord och kortläsare: `cargo run --release --example bench --
 1. **Licens (A1):** Ska appen kunna distribueras med stängd källkod, eller räcker privat bruk eller öppen källkod? Det avgör ExifTool eller Exiv2 och vilken FFmpeg-build som används.
 2. **Kameror (A2):** Vilka kamerahus och vilka RAW-format använder du? Det avgör testmaterialet till spik R2.
 3. **Nästa program (A3):** Vilket program öppnar urvalet efteråt? Det avgör XMP-konventionerna.
+
+### Inställningar, teman och hjälp (2026-11-26)
+- **Inställningar** (knapp längst till höger) samlar det som tidigare låg i verktygsraden: *Utseende* (Mörkt, Ljust i Windows 11:s ljusgrå, eller Följ Windows via `prefers-color-scheme`; titelraden följer med via `setTheme`), *RAW* (Kamerans färger för RAW) och *DNG* (förhandsvisning i full storlek `-p2` eller mellanstor `-p1`, förlustfri eller förlustig `-lossy`; `dng::Options`). Valen sparas i webbvyns localStorage. Alla färger är CSS-variabler i `style.css`.
+- **Verktygsraden** har tre grupper: mapp (fält + Välj mapp; knappen Öppna togs bort, Enter öppnar), märkning (Välj, Avvisa) och verktyg till höger. Sök och Sortera ligger i filterraden, och filterikonerna är SVG.
+- **Kom igång** visas där rutnätet är när ingen mapp med bilder är öppen (tre steg). **Hjälpen** (F1, ?, eller tangentraden i statusfältet) visar samma steg och alla kortkommandon.
+
+### Namnbytet i koden (2026-11-27)
+- Kärnan heter `urval-core` (`urval_core`), appen `urval.exe` och app-id `se.urval.app`. Jobbets katalogmapp heter `.urval`, programmets mappar `%APPDATA%\se.urval.app` (profiler, mottagare) och `%LOCALAPPDATA%\se.urval.app` (cache, utkorg, webbvyns data), och nyckelringen `Urval`. Mapparna kan inte heta `Urval`, eftersom installationen ligger i `%LOCALAPPDATA%\Urval`.
+- **Flytt från Fotourval** (`core/src/legacy.rs`): `db::open` flyttar ett jobbs `.fotourval` till `.urval`. Appen flyttar vid start `Fotourval` och `se.fotourval.app` under `%APPDATA%` och `%LOCALAPPDATA%` till `se.urval.app`, innan webbvyn skapas. En hemlighet som bara finns under `Fotourval` i nyckelringen flyttas första gången den läses. Allt flyttas bara när det nya saknas; det som inte kan flyttas ligger kvar. Kommandot `fu` flyttar inte programmets mappar, så att en äldre installation inte tappar sina data av ett test.
+- Den gamla installationen (app-id `se.fotourval.app`) är ett eget program för Windows och avinstalleras för hand en gång.
+
+### Funktioner från Photo Mechanic (2026-11-27)
+Jämförelsen med Photo Mechanic 6 (camerabits.com, funktionssidan och listan över kortkommandon för Windows) gav nio tillägg. E-post, webbgallerier, utskrivna kontaktark och bränning till skiva är medvetet utelämnade.
+- **Kortkommandon som Photo Mechanic** (`app/ui/app.js`, `ACTIONS`): mellanslag eller Ctrl+R storbild, Esc tillbaka, T välj (tagg) av/på, +/- välj/ta bort i rutnätet och zooma i storbilden, Alt+1–5 och 1–5 betyg, Alt+0/0 tar bort, Ctrl+1–5 färg (röd, gul, grön, blå, lila), Ctrl+0 tar bort färgen, Z eller * 100 %, I metadata, M/Enter/Ctrl+M byt namn, U/Ctrl+U/Ctrl+Alt+X exportera och skicka, Ctrl+O öppna, Ctrl+F sök, Ctrl+Shift+F sök och ersätt, Ctrl+A/Ctrl+D/Ctrl+Shift+O markera alla/inga/invertera, Ctrl+T markera valda, Ctrl+Shift+1–5 markera färg, Alt+Shift+1–5/6/0 markera betyg, W/D lägg till/ta bort ur markeringen, F1–F4 visa alla/markerade/valda/ej valda, F5 läs om, F helskärm, Ctrl+Alt+G live, Ctrl+Alt+C kodersättningar, Ctrl+, inställningar. Urvals egna: X avvisa av/på, ? hjälp. U betyder nu exportera (som i Photo Mechanic), inte "ta bort flagga"; T och X växlar. Siffror läses från tangentens plats, så Alt+Shift+1 fungerar på svenskt tangentbord.
+- **Egna kortkommandon**: i hjälpen (?) har varje åtgärd en Ändra-knapp; nästa tangent blir den nya, och används den redan i samma läge tas den bort där. *Som Photo Mechanic* återställer. Sparas i webbvyns localStorage (`keys`).
+- **Jämför två bilder** (2-up): V ovanför varandra, H bredvid varandra, O en bild, Tab byter aktiv bild (pilarna och märkningen gäller den), G eller / byter plats. Storbild med två markerade bilder i rutnätet jämför dem direkt. shortcut: ingen 100 % och ingen länkad zoom i jämförelsen.
+- **Kodersättningar** (`core/src/codes.rs`): `\kod\` byts mot kodens text när ett fält sparas (också i Live-stämpeln). Listan ligger i `%APPDATA%\se.urval.app\kodersättningar.txt`, en kod per rad med tabb eller `=`; Photo Mechanics kodfiler läses in som de är (UTF-16, UTF-8 eller Latin-1). Okända koder lämnas orörda. shortcut: bara första textkolumnen (inte `\kod#2\`).
+- **Fler variabler i mallar**: `{iso}`, `{bländare}` (f/2.8), `{slutartid}` (1/500), `{brännvidd}` (70 mm), `{objektiv}` och `{serienummer}`. Exponeringen läses ur EXIF när en mall använder den, för RAF och CR3 ur LibRaw (`meta::shooting`, `rawmeta.c`).
+- **Sök och ersätt** (`query::replace_text`): i alla textfält eller ett, på markerade eller visade bilder, med eller utan hänsyn till versaler; ändrade bilder synkas till XMP.
+- **Andra kopia vid import** (`import::mirror`, `fu import … --backup <mapp>`): efter importen kopieras varje importerad fil till samma plats under säkerhetskopians mapp, verifierad mot importens kontrollsumma. Kan köras om; det som redan finns hoppas över och ingenting skrivs över. Appen har ingen importdialog än, så det här finns bara i kommandot `fu`.
+- **Vattenmärke** (`core/src/watermark.rs`): en PNG läggs i ett hörn eller i mitten, med bredd i procent av bilden och täckning, på JPEG från export och sändning när *Vattenmärke* är ibockat i exportdialogen, i en mottagarprofil (`"watermark": true`) eller med `--watermark` i `fu export`. Inställningen ligger i `%APPDATA%\se.urval.app\vattenmärke.json`. PNG läses med `png`-craten (nytt beroende, ren Rust).
+- **GPS från spårlogg** (`core/src/geo.rs`, knappen GPS… i metadatapanelen): GPX-punkter (UTC) matchas mot tagningstiden med kamerans tidszon och klockkorrigering; mellan två punkter som ligger högst den valda gränsen isär interpoleras positionen, annars används närmaste punkt inom gränsen. Positionen sparas i fälten `gps_lat`/`gps_lon` (XMP-exif:GPSLatitude/Longitude). Ortnamn (stad, region, land, landskod) hämtas från OpenStreetMap (Nominatim, högst ett anrop i sekunden, ett per kilometer) och fyller bara tomma fält. shortcut: positionen skrivs bara som XMP, inte som EXIF-GPS, vid leverans.
+- **AI-träning (IPTC PLUS Data Mining)**: fältet `data_mining` med Photo Mechanics och IPTC:s värden (t.ex. *Förbjuden för AI-träning* = `DMI-PROHIBITED-AIMLTRAINING`), valbart i metadatapanelen och i mallar som `{datautvinning}`.

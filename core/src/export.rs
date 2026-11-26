@@ -26,8 +26,8 @@ pub(crate) const FULL_EMBEDDED_MIN: u32 = 3000;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
     Original,
-    /// `max_edge` 0 = full storlek.
-    Jpeg { max_edge: u32, quality: i32 },
+    /// `max_edge` 0 = full storlek. `watermark`: lägg på vattenmärket (crate::watermark).
+    Jpeg { max_edge: u32, quality: i32, watermark: bool },
 }
 
 /// Vilka bilder som exporteras; alla villkor måste gälla.
@@ -410,6 +410,18 @@ pub fn run(job: &Path, dest: &Path, plan: &Plan, mode: Mode, threads: usize, pro
         return Err(format!("exporten kördes inte: {}: {}", i.file, i.message));
     }
     std::fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    // Vattenmärket läses en gång; saknas bilden stoppas exporten innan något skrivs.
+    let wm = match mode {
+        Mode::Jpeg { watermark: true, .. } => {
+            let w = crate::watermark::load();
+            if w.image.is_empty() {
+                return Err("välj en bild för vattenmärket under Inställningar".into());
+            }
+            let logo = crate::watermark::Logo::read(std::path::Path::new(&w.image))?;
+            Some((w, logo))
+        }
+        _ => None,
+    };
     let mut et = ExifTool::start().map_err(|e| format!("metadata kan inte skrivas: {e}"))?;
     let rep = Mutex::new(Report::default());
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
@@ -424,7 +436,11 @@ pub fn run(job: &Path, dest: &Path, plan: &Plan, mode: Mode, threads: usize, pro
                     let (src, out) = (job.join(&it.src), dest.join(&it.out));
                     let r = match mode {
                         Mode::Original => copy::copy_verified(&src, &out, &mut buf, &mut |_| Ok(())).map(|_| (false, None)).map_err(|e| format!("{}: {e}", it.src)),
-                        Mode::Jpeg { max_edge, quality } => render(&src, it.raw, max_edge, quality).and_then(|(b, dec, w)| {
+                        Mode::Jpeg { max_edge, quality, .. } => render(&src, it.raw, max_edge, quality).and_then(|(b, dec, w)| {
+                            let b = match &wm {
+                                Some((wm, logo)) => crate::watermark::apply(&b, wm, logo, quality).map_err(|e| format!("{}: {e}", it.src))?,
+                                None => b,
+                            };
                             let long = jpeg_long_edge(&b);
                             if long < plan.min_edge {
                                 return Err(format!("{}: bara {long} px på långsidan, mottagaren kräver minst {} px", it.src, plan.min_edge));

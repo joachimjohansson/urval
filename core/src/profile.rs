@@ -1,6 +1,6 @@
 //! Mottagarprofiler (SPEC 6.1): vad en mottagare kräver av en leverans – format, storlek, fält som måste vara
 //! ifyllda, regler för fältens form, fasta värden och bildtextformel. Profilerna är JSON-filer i
-//! `%APPDATA%\Fotourval\profiles` (eller `FU_PROFILES`) så att de kan redigeras och delas. Förinställningarna
+//! `%APPDATA%\se.urval.app\profiles` (eller `FU_PROFILES`) så att de kan redigeras och delas. Förinställningarna
 //! skrivs dit första gången och är utgångspunkter: mottagarens aktuella instruktioner gäller före dem.
 use crate::export::Mode;
 use crate::fields::{self, Ctx};
@@ -22,6 +22,8 @@ pub struct Profile {
     pub quality: i32,
     /// Filnamn med bara A–Z, 0–9, `-`, `_` och `.` (å → a, mellanslag → _).
     pub ascii_names: bool,
+    /// Vattenmärke (Inställningar > Vattenmärke) på JPEG-bilderna.
+    pub watermark: bool,
     /// Fält som måste vara ifyllda.
     pub required: Vec<String>,
     pub rules: Vec<Rule>,
@@ -64,7 +66,7 @@ impl Profile {
         if self.format == "original" {
             Mode::Original
         } else {
-            Mode::Jpeg { max_edge: self.max_edge, quality: if self.quality > 0 { self.quality.clamp(1, 100) } else { 90 } }
+            Mode::Jpeg { max_edge: self.max_edge, quality: if self.quality > 0 { self.quality.clamp(1, 100) } else { 90 }, watermark: self.watermark }
         }
     }
 
@@ -169,13 +171,13 @@ pub fn ascii_name(name: &str) -> String {
 
 // ---------- lagring ----------
 
-/// `%APPDATA%\Fotourval\<sub>`, eller miljövariabeln `env` om den är satt (används av testerna).
+/// `%APPDATA%\se.urval.app\<sub>`, eller miljövariabeln `env` om den är satt (används av testerna).
 pub fn config_dir(env: &str, sub: &str) -> PathBuf {
     if let Some(d) = std::env::var_os(env) {
         return d.into();
     }
     let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    base.join("Fotourval").join(sub)
+    base.join(crate::legacy::APP_DIR).join(sub)
 }
 
 pub fn dir() -> PathBuf {
@@ -277,7 +279,7 @@ mod tests {
         let values = [("caption", "Fans firar"), ("city", "Malmö"), ("country", "Sweden"), ("country_code", "SWE"), ("creator", "Åsa Berg"), ("category", "S"), ("headline", "Firande"), ("instructions", "")]
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .into();
-        Ctx { values, capture_ns: meta::civil_ns(2026, 6, 13, 21, 0, 0), job: String::new(), file: "IMG_1".into(), camera: String::new(), correction: String::new() }
+        Ctx { values, capture_ns: meta::civil_ns(2026, 6, 13, 21, 0, 0), job: String::new(), file: "IMG_1".into(), ..Default::default() }
     }
 
     #[test]

@@ -2,7 +2,6 @@
 const { invoke } = window.__TAURI__.core;
 const BASE = navigator.userAgent.includes('Windows') ? 'http://fu.localhost' : 'fu://localhost';
 const CELL = 200, AHEAD = 3, BEHIND = 1;
-const COLORS = { 6: 'red', 7: 'yellow', 8: 'green', 9: 'blue' };
 const RAW = /\.(cr2|cr3|crw|nef|nrw|arw|srf|sr2|raf|orf|rw2|pef|srw|dng|3fr|iiq|x3f|rwl|ori)$/i;
 const $ = (id) => document.getElementById(id);
 const url = (lvl, id, p) => `${BASE}/${lvl}/${id}?p=${p}`;
@@ -17,7 +16,8 @@ let zoomed = false;
 let dir = 1;              // senaste bläddringsriktning
 let cols = 1;
 // Mängderna i filtret: tom = alla. Flera val i samma grupp = något av dem.
-const filt = { flag: new Set(), rating: 0, ratingOp: 'ge', color: new Set(), kind: new Set(), sharp: new Set(), text: '', sort: 'time' };
+// `ids`: bara de här bilderna (Visa bara de markerade, F2), annars null.
+const filt = { flag: new Set(), rating: 0, ratingOp: 'ge', color: new Set(), kind: new Set(), sharp: new Set(), text: '', sort: 'time', ids: null };
 const pre = new Map();    // id -> { ready, p: Promise<img> } för storbild
 const cells = new Map();  // id -> rutnätscell
 
@@ -29,7 +29,8 @@ function toast(msg) {
 }
 
 // Fel som annars bara skulle synas i konsolen (t.ex. i en async-knapp) visas för användaren.
-window.addEventListener('error', (e) => toast(`Fel i gränssnittet: ${e.message} (rad ${e.lineno})`));
+// ResizeObserver-varningen är ofarlig (webbläsaren skjuter bara upp en mätning) och visas inte.
+window.addEventListener('error', (e) => /ResizeObserver loop/.test(e.message) || toast(`Fel i gränssnittet: ${e.message} (rad ${e.lineno})`));
 window.addEventListener('unhandledrejection', (e) => toast(`Fel i gränssnittet: ${e.reason?.message ?? e.reason}`));
 
 function status() {
@@ -41,11 +42,13 @@ function status() {
   $('mark-pick').setAttribute('aria-pressed', String(p?.flag === 'pick'));
   $('mark-reject').setAttribute('aria-pressed', String(p?.flag === 'reject'));
   $('empty').hidden = view.length > 0 || !all.length;
+  $('welcome').hidden = all.length > 0;
   schedulePanel();
 }
 
 // ---------- filter ----------
 function passes(p) {
+  if (filt.ids && !filt.ids.has(p.id)) return false;
   if (filt.flag.size && !filt.flag.has(p.flag || 'none')) return false;
   if (filt.rating) {
     const r = p.rating, n = filt.rating;
@@ -160,7 +163,7 @@ grid.addEventListener('mousedown', (e) => {
   cur = i;
   renderGrid(); status();
 });
-grid.addEventListener('dblclick', (e) => { if (e.target.closest('.cell')) setMode('loupe'); });
+grid.addEventListener('dblclick', (e) => { if (e.target.closest('.cell')) openPreview(); });
 
 function selectRange(a, b) {
   const [lo, hi] = a < b ? [a, b] : [b, a];
@@ -191,8 +194,9 @@ async function show() {
   invoke('focus', { current: p.id, neighbors: near.map((n) => n.id) });
   const e = load(p.id, 0);
   near.forEach((n) => load(n.id, 1));
-  const keep = new Set([p.id, ...near.map((n) => n.id)]);
+  const keep = new Set([p.id, ...near.map((n) => n.id), ...(two?.ids ?? [])]);
   for (const id of pre.keys()) if (!keep.has(id)) pre.delete(id);
+  if (two) return showTwo(p);
   if (isVideo(p)) return showVideo(p);
   let img;
   try { img = await e.p; } catch {
@@ -274,7 +278,7 @@ async function runMatrix(dir) {
 
 async function toggleZoom() {
   const p = view[cur];
-  if (mode !== 'loupe' || !p || isVideo(p)) return;
+  if (mode !== 'loupe' || !p || isVideo(p) || two) return; // shortcut: ingen 100 % i jämförelsen
   zoomed = !zoomed;
   showRegion();
   if (!zoomed) { show(); return; }
@@ -330,12 +334,13 @@ async function zoomIn(rel) {
   if (!zoomed || view[cur]?.id !== p.id) return;
   // Har man dragit i förhandsvisningen under tiden behålls det stället.
   zoomBox(img, img.naturalWidth / devicePixelRatio, preview ? zoomCenter() : rel); // 100 % = en bildpunkt per skärmpunkt
-  $('badge').textContent = `100 % · ${fromRaw ? `RAW-avkodad, ${$('camera-look').checked ? 'kamerans färger' : 'neutrala färger'}` : RAW.test(p.name) ? 'Kamerans inbäddade JPEG' : p.pair?.length ? 'Kamerans JPEG' : 'Originalfil'} ${img.naturalWidth}×${img.naturalHeight}`;
+  $('badge').textContent = `100 % · ${fromRaw ? `RAW-avkodad, ${settings.cameraLook ? 'kamerans färger' : 'neutrala färger'}` : RAW.test(p.name) ? 'Kamerans inbäddade JPEG' : p.pair?.length ? 'Kamerans JPEG' : 'Originalfil'} ${img.naturalWidth}×${img.naturalHeight}`;
 }
 
 function setMode(m) {
   mode = m;
   zoomed = false;
+  two = null;
   $('grid').hidden = m !== 'grid';
   $('loupe').hidden = m !== 'loupe';
   $('to-grid').hidden = m !== 'loupe';
@@ -374,6 +379,7 @@ async function mark(change) {
   const before = targets.map((p) => ({ ...p }));
   for (const p of targets) Object.assign(p, change);
   renderGrid(); status();
+  if (two) show(); // jämförelsens bildtexter visar märkningen
   try {
     await invoke('set_marks', { ids: targets.map((p) => p.id), rating: change.rating ?? null, color: change.color ?? null, flag: change.flag ?? null });
   } catch (e) {
@@ -383,6 +389,91 @@ async function mark(change) {
   }
 }
 
+// ---------- kortkommandon ----------
+// Standard som i Photo Mechanic (Windows). Egna val sparas i localStorage 'keys' som { åtgärd: ['Ctrl+1', …] }.
+// `when` begränsar en åtgärd till rutnätet eller storbilden, så att samma tangent kan betyda olika saker där.
+const COLOR_ORDER = ['red', 'yellow', 'green', 'blue', 'purple'];
+const COLOR_NAME = { red: 'röd', yellow: 'gul', green: 'grön', blue: 'blå', purple: 'lila' };
+const selectWhere = (f) => { sel = new Set(view.filter(f).map((p) => p.id)); renderGrid(); status(); };
+// Växlar en flagga: har alla berörda bilder den redan tas den bort, annars sätts den.
+const toggleFlag = (flag) => mark({ flag: targets().every((p) => p.flag === flag) ? '' : flag });
+const ACTIONS = [
+  { id: 'next', group: 'Bläddra och visa', label: 'Nästa bild (Skift utökar markeringen)', keys: ['ArrowRight'], run: (e) => move(1, e.shiftKey) },
+  { id: 'prev', group: 'Bläddra och visa', label: 'Föregående bild', keys: ['ArrowLeft'], run: (e) => move(-1, e.shiftKey) },
+  { id: 'down', group: 'Bläddra och visa', label: 'Raden under', keys: ['ArrowDown'], when: 'grid', run: (e) => move(cols, e.shiftKey) },
+  { id: 'up', group: 'Bläddra och visa', label: 'Raden över', keys: ['ArrowUp'], when: 'grid', run: (e) => move(-cols, e.shiftKey) },
+  { id: 'first', group: 'Bläddra och visa', label: 'Första bilden', keys: ['Home'], run: (e) => move(-cur, e.shiftKey) },
+  { id: 'last', group: 'Bläddra och visa', label: 'Sista bilden', keys: ['End'], run: (e) => move(view.length - 1 - cur, e.shiftKey) },
+  { id: 'preview', group: 'Bläddra och visa', label: 'Storbild (två markerade: jämför dem)', keys: ['Space', 'Ctrl+R'], when: 'grid', run: openPreview },
+  { id: 'close', group: 'Bläddra och visa', label: 'Tillbaka (ur 100 %, sedan till rutnätet)', keys: ['Escape'], when: 'loupe', run: () => (zoomed ? toggleZoom() : setMode('grid')) },
+  { id: 'zoom', group: 'Bläddra och visa', label: '100 % av och på (dra med musen för att flytta)', keys: ['Z', '*'], when: 'loupe', run: () => toggleZoom() },
+  { id: 'zoomin', group: 'Bläddra och visa', label: 'Zooma in till 100 %', keys: ['+'], when: 'loupe', run: () => zoomed || toggleZoom() },
+  { id: 'zoomout', group: 'Bläddra och visa', label: 'Zooma ut', keys: ['-'], when: 'loupe', run: () => zoomed && toggleZoom() },
+  { id: 'two-land', group: 'Bläddra och visa', label: 'Jämför två bilder, ovanför varandra', keys: ['V'], when: 'loupe', run: () => twoUp('column') },
+  { id: 'two-port', group: 'Bläddra och visa', label: 'Jämför två bilder, bredvid varandra', keys: ['H'], when: 'loupe', run: () => twoUp('row') },
+  { id: 'one-up', group: 'Bläddra och visa', label: 'En bild', keys: ['O'], when: 'loupe', run: () => { if (two) { two = null; show(); } } },
+  { id: 'pane', group: 'Bläddra och visa', label: 'Byt aktiv bild i jämförelsen', keys: ['Tab'], when: 'loupe', run: switchPane },
+  { id: 'swap', group: 'Bläddra och visa', label: 'Byt plats på bilderna i jämförelsen', keys: ['G', '/'], when: 'loupe', run: () => { if (two) { two.ids.reverse(); two.active ^= 1; show(); } } },
+  { id: 'play', group: 'Bläddra och visa', label: 'Spela eller pausa video', keys: ['Space', 'A'], when: 'loupe', run: () => { const v = $('stage').querySelector('video'); if (v) v.paused ? v.play() : v.pause(); } },
+  { id: 'fullscreen', group: 'Bläddra och visa', label: 'Helskärm av och på', keys: ['F'], run: toggleFullscreen },
+
+  { id: 'tag', group: 'Märkning', label: 'Välj av och på (tagga)', keys: ['T'], run: () => toggleFlag('pick') },
+  { id: 'tag-on', group: 'Märkning', label: 'Välj', keys: ['+'], when: 'grid', run: () => mark({ flag: 'pick' }) },
+  { id: 'tag-off', group: 'Märkning', label: 'Ta bort valet', keys: ['-'], when: 'grid', run: () => mark({ flag: '' }) },
+  { id: 'reject', group: 'Märkning', label: 'Avvisa av och på', keys: ['X'], run: () => toggleFlag('reject') },
+  ...[0, 1, 2, 3, 4, 5].map((n) => ({ id: `rate${n}`, group: 'Märkning', label: n ? `${n} ${n > 1 ? 'stjärnor' : 'stjärna'}` : 'Ta bort betyget', keys: [`Alt+${n}`, `${n}`], run: () => mark({ rating: n }) })),
+  ...COLOR_ORDER.map((c, k) => ({ id: `color${k + 1}`, group: 'Märkning', label: `Färg ${COLOR_NAME[c]}`, keys: [`Ctrl+${k + 1}`], run: () => mark({ color: c }) })),
+  { id: 'color0', group: 'Märkning', label: 'Ta bort färgen', keys: ['Ctrl+0'], run: () => mark({ color: '' }) },
+
+  { id: 'sel-all', group: 'Markera', label: 'Markera alla', keys: ['Ctrl+A'], when: 'grid', run: () => selectWhere(() => true) },
+  { id: 'sel-none', group: 'Markera', label: 'Avmarkera alla', keys: ['Ctrl+D'], when: 'grid', run: () => { sel = new Set(view[cur] ? [view[cur].id] : []); renderGrid(); status(); } },
+  { id: 'sel-invert', group: 'Markera', label: 'Invertera markeringen', keys: ['Ctrl+Shift+O'], when: 'grid', run: () => selectWhere((p) => !sel.has(p.id)) },
+  { id: 'sel-tagged', group: 'Markera', label: 'Markera valda', keys: ['Ctrl+T'], when: 'grid', run: () => selectWhere((p) => p.flag === 'pick') },
+  { id: 'sel-add', group: 'Markera', label: 'Lägg till bilden i markeringen', keys: ['W'], run: () => { if (view[cur]) { sel.add(view[cur].id); renderGrid(); status(); } } },
+  { id: 'sel-remove', group: 'Markera', label: 'Ta bort bilden ur markeringen', keys: ['D'], run: () => { if (view[cur]) { sel.delete(view[cur].id); renderGrid(); status(); } } },
+  ...COLOR_ORDER.map((c, k) => ({ id: `sel-color${k + 1}`, group: 'Markera', label: `Markera färg ${COLOR_NAME[c]}`, keys: [`Ctrl+Shift+${k + 1}`], when: 'grid', run: () => selectWhere((p) => p.color === c) })),
+  ...[1, 2, 3, 4, 5].map((n) => ({ id: `sel-rate${n}`, group: 'Markera', label: `Markera ${n} ${n > 1 ? 'stjärnor' : 'stjärna'}`, keys: [`Alt+Shift+${n}`], when: 'grid', run: () => selectWhere((p) => p.rating === n) })),
+  { id: 'sel-rated', group: 'Markera', label: 'Markera alla med betyg', keys: ['Alt+Shift+6'], when: 'grid', run: () => selectWhere((p) => p.rating > 0) },
+  { id: 'sel-unrated', group: 'Markera', label: 'Markera alla utan betyg', keys: ['Alt+Shift+0'], when: 'grid', run: () => selectWhere((p) => !p.rating) },
+
+  { id: 'view-all', group: 'Visa', label: 'Visa alla (filter av)', keys: ['F1'], run: () => resetFilters() },
+  { id: 'view-sel', group: 'Visa', label: 'Visa bara de markerade', keys: ['F2'], run: () => sel.size && changeFilter(() => { filt.ids = new Set(sel); }) },
+  { id: 'view-tagged', group: 'Visa', label: 'Visa valda', keys: ['F3'], run: () => changeFilter(() => { filt.flag = new Set(['pick']); }) },
+  { id: 'view-untagged', group: 'Visa', label: 'Visa ej valda', keys: ['F4'], run: () => changeFilter(() => { filt.flag = new Set(['none', 'reject']); }) },
+  { id: 'refresh', group: 'Visa', label: 'Läs om mappen', keys: ['F5'], run: () => $('dir').value && openJob($('dir').value) },
+
+  { id: 'meta', group: 'Verktyg', label: 'Metadata', keys: ['I'], run: () => togglePanel() },
+  { id: 'rename', group: 'Verktyg', label: 'Byt namn', keys: ['M', 'Ctrl+M', 'Enter'], when: 'grid', run: () => $('ren-open').click() },
+  { id: 'export', group: 'Verktyg', label: 'Exportera och skicka', keys: ['U', 'Ctrl+U', 'Ctrl+Alt+X'], run: () => $('exp-open').click() },
+  { id: 'open', group: 'Verktyg', label: 'Öppna mapp', keys: ['Ctrl+O'], run: () => $('browse').click() },
+  { id: 'search', group: 'Verktyg', label: 'Sök', keys: ['Ctrl+F'], run: () => $('search').focus() },
+  { id: 'replace', group: 'Verktyg', label: 'Sök och ersätt i texterna', keys: ['Ctrl+Shift+F'], run: () => openReplace() },
+  { id: 'live', group: 'Verktyg', label: 'Live från kameran', keys: ['Ctrl+Alt+G'], run: () => liveOpen() },
+  { id: 'codes', group: 'Verktyg', label: 'Kodersättningar', keys: ['Ctrl+Alt+C'], run: () => openSettings('codes') },
+  { id: 'settings', group: 'Verktyg', label: 'Inställningar', keys: ['Ctrl+,'], run: () => openSettings() },
+  { id: 'help', group: 'Verktyg', label: 'Hjälp och kortkommandon', keys: ['?'], run: () => openHelp() },
+  { id: 'report', hidden: true, keys: ['F9'], run: () => saveReport() },
+];
+
+function keymap() {
+  let custom = {};
+  try { custom = JSON.parse(localStorage.getItem('keys') || '{}'); } catch { /* trasig lagring: standard */ }
+  return ACTIONS.map((a) => ({ ...a, keys: custom[a.id] ?? a.keys }));
+}
+let KEYS = keymap();
+
+/// Tangenten som text, t.ex. `Ctrl+Shift+1`, `Alt+3`, `T`, `Space`, `+`. Siffror läses från tangentens plats, så att
+/// Skift+1 blir `Shift+1` och inte `!`. Skift skrivs inte för tecken som kräver Skift på tangentbordet (`?`, `*`).
+function keyName(e) {
+  let k = e.key;
+  if (/^(Digit|Numpad)\d$/.test(e.code)) k = e.code.slice(-1);
+  else if (k === ' ') k = 'Space';
+  else if (k.length === 1) k = k.toUpperCase();
+  const shift = e.shiftKey && (k.length > 1 || /^[A-Z0-9]$/.test(k));
+  return [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', shift && 'Shift', k].filter(Boolean).join('+');
+}
+const actionFor = (name) => KEYS.find((a) => a.keys.includes(name) && (!a.when || a.when === mode));
+
 document.addEventListener('keydown', (e) => {
   const tag = e.target.tagName;
   if (document.querySelector('dialog[open]')) return; // dialogen sköter sina egna tangenter, Esc stänger den
@@ -391,30 +482,114 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') e.target.blur();
     return;
   }
-  const k = e.key;
-  if (k === 'ArrowRight') move(1, e.shiftKey);
-  else if (k === 'ArrowLeft') move(-1, e.shiftKey);
-  else if (k === 'ArrowDown' && mode === 'grid') move(cols, e.shiftKey);
-  else if (k === 'ArrowUp' && mode === 'grid') move(-cols, e.shiftKey);
-  else if (k === 'Enter' && mode === 'grid' && view.length) setMode('loupe');
-  else if (k === 'Escape') zoomed ? toggleZoom() : mode === 'loupe' && setMode('grid');
-  else if (k === 'g' || k === 'G') setMode('grid');
-  else if (/^[0-5]$/.test(k)) mark({ rating: +k });
-  else if (COLORS[k]) mark({ color: COLORS[k] });
-  else if (k === 'p' || k === 'P') mark({ flag: 'pick' });
-  else if (k === 'x' || k === 'X') mark({ flag: 'reject' });
-  else if (k === 'u' || k === 'U') mark({ flag: '' });
-  else if (k === 'z' || k === 'Z') toggleZoom();
-  else if (k === ' ' && mode === 'loupe' && $('stage').querySelector('video')) { const v = $('stage').querySelector('video'); v.paused ? v.play() : v.pause(); }
-  else if ((k === 'a' || k === 'A') && (e.ctrlKey || e.metaKey) && mode === 'grid') { sel = new Set(view.map((p) => p.id)); renderGrid(); status(); }
-  else if (k === 'i' || k === 'I') togglePanel();
-  else if ((k === 'f' || k === 'F') && (e.ctrlKey || e.metaKey)) $('search').focus();
-  else if (k === 'F2') $('ren-open').click();
-  else if ((k === 'e' || k === 'E') && (e.ctrlKey || e.metaKey)) $('exp-open').click();
-  else if (k === 'F9') saveReport();
-  else return;
+  if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+  const name = keyName(e);
+  // Skift med en tangent som inte har en egen Skift-åtgärd (t.ex. pilarna) betyder "utöka markeringen".
+  const a = actionFor(name) ?? (e.shiftKey ? actionFor(name.replace('Shift+', '')) : undefined);
+  if (!a) return;
   e.preventDefault();
+  a.run(e);
 });
+
+// Hjälpens tabell visar de gällande tangenterna, och där ändras de.
+function renderKeys() {
+  const t = $('keys-table');
+  t.replaceChildren();
+  let group = '';
+  for (const a of KEYS.filter((a) => !a.hidden)) {
+    if (a.group !== group) {
+      group = a.group;
+      const th = el('th', 'grp', group);
+      th.colSpan = 3;
+      t.insertRow().append(th);
+    }
+    const r = t.insertRow();
+    const keys = el('th', 'kbd', a.keys.join(', ') || '–');
+    const change = el('button', 'link', 'Ändra');
+    change.type = 'button';
+    change.onclick = () => recordKey(a, keys);
+    r.append(keys, el('td', '', a.label));
+    r.insertCell().append(change);
+  }
+}
+function saveKeys(custom) {
+  localStorage.setItem('keys', JSON.stringify(custom));
+  KEYS = keymap();
+  renderKeys();
+}
+/// Väntar på nästa tangent och ger den åt åtgärden. Används tangenten redan i samma läge tas den bort där.
+function recordKey(a, cell) {
+  cell.textContent = 'Tryck tangenten … (Esc avbryter, Backsteg tar bort)';
+  const onKey = (e) => {
+    if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+    e.preventDefault(); e.stopPropagation();
+    window.removeEventListener('keydown', onKey, true);
+    let custom = {};
+    try { custom = JSON.parse(localStorage.getItem('keys') || '{}'); } catch { /* börja om */ }
+    if (e.key === 'Escape') return renderKeys();
+    if (e.key === 'Backspace') { custom[a.id] = []; return saveKeys(custom); }
+    const name = keyName(e);
+    for (const o of KEYS) {
+      if (o.id !== a.id && o.keys.includes(name) && (!o.when || !a.when || o.when === a.when)) {
+        custom[o.id] = o.keys.filter((k) => k !== name);
+        toast(`${name} gällde ${o.label.toLowerCase()}; där är den borttagen.`);
+      }
+    }
+    custom[a.id] = [name];
+    saveKeys(custom);
+  };
+  window.addEventListener('keydown', onKey, true);
+}
+$('keys-reset').onclick = () => { localStorage.removeItem('keys'); KEYS = keymap(); renderKeys(); toast('Kortkommandona är som i Photo Mechanic igen.'); };
+
+async function toggleFullscreen() {
+  const w = window.__TAURI__.window?.getCurrentWindow?.();
+  if (w) await w.setFullscreen(!(await w.isFullscreen()));
+}
+
+// ---------- två bilder (som Photo Mechanics 2-up) ----------
+// `two.ids` är bilderna i ordning på skärmen; `two.active` är den som pilarna och märkningen gäller (= view[cur]).
+let two = null;
+function openPreview() {
+  if (!view.length) return;
+  const pair = sel.size === 2 ? view.filter((p) => sel.has(p.id)) : [];
+  setMode('loupe');
+  if (pair.length === 2) {
+    cur = view.indexOf(pair[0]);
+    two = { ids: pair.map((p) => p.id), active: 0, dir: 'row' };
+    show(); status();
+  }
+}
+function twoUp(dirn) {
+  if (mode !== 'loupe' || view.length < 2) return;
+  if (zoomed) toggleZoom();
+  if (!two) two = { ids: [view[cur].id, view[(cur + 1) % view.length].id], active: 0, dir: dirn };
+  two.dir = dirn;
+  show();
+}
+function switchPane() {
+  if (!two) return;
+  two.active ^= 1;
+  const i = view.findIndex((p) => p.id === two.ids[two.active]);
+  if (i >= 0) cur = i;
+  show(); status();
+}
+async function showTwo(p) {
+  two.ids[two.active] = p.id;
+  const items = two.ids.map((id) => all.find((q) => q.id === id));
+  const imgs = await Promise.all(items.map((q) => (q && !isVideo(q) ? load(q.id, 0).p.catch(() => null) : null)));
+  if (!two || view[cur]?.id !== p.id || mode !== 'loupe') return;
+  const box = el('div', `two ${two.dir}`);
+  items.forEach((q, k) => {
+    const pane = el('div', k === two.active ? 'pane active' : 'pane');
+    if (imgs[k]) pane.append(imgs[k].cloneNode());
+    if (q) pane.append(el('span', 'cap', [q.name, '★'.repeat(q.rating), q.flag === 'pick' ? 'vald' : q.flag === 'reject' ? 'avvisad' : ''].filter(Boolean).join(' · ')));
+    pane.onclick = () => k !== two.active && switchPane();
+    box.append(pane);
+  });
+  $('stage').replaceChildren(box);
+  $('badge').textContent = 'Jämförelse · Tab byter aktiv bild · G byter plats · O en bild';
+}
 
 // ---------- jobb ----------
 async function openJob(d) {
@@ -435,7 +610,6 @@ async function openJob(d) {
   sharpRefresh();
 }
 
-$('open').onclick = () => openJob($('dir').value);
 $('to-grid').onclick = () => setMode('grid');
 $('loupe').addEventListener('dblclick', () => setMode('grid'));
 // Inzoomat: klicka och dra för att flytta bilden (som att skrolla, men med handen).
@@ -455,18 +629,51 @@ $('stage').addEventListener('pointerdown', (e) => {
 $('f-sort').onchange = (e) => { filt.sort = e.target.value; e.target.blur(); applyFilter(); };
 
 // Kamerans färger i 100 %: sparas mellan körningar. Är man inzoomad laddas 100 % om med den nya inställningen.
-$('camera-look').checked = localStorage.getItem('cameraLook') !== 'off';
-invoke('set_camera_look', { on: $('camera-look').checked });
-$('camera-look').onchange = async (e) => {
-  e.target.blur();
-  localStorage.setItem('cameraLook', e.target.checked ? 'on' : 'off');
-  await invoke('set_camera_look', { on: e.target.checked });
-  if (zoomed) zoomIn(zoomCenter());
+// ---------- inställningar (sparas i webbvyns localStorage) ----------
+const settings = {
+  get theme() { return localStorage.getItem('theme') || 'dark'; },
+  get cameraLook() { return localStorage.getItem('cameraLook') !== 'off'; },
+  get dngPreview() { return localStorage.getItem('dngPreview') || 'full'; },
+  get dngLossy() { return localStorage.getItem('dngLossy') === 'on'; },
+};
+// Tema: mörkt, ljust eller som Windows (prefers-color-scheme följer Windows inställning). Titelraden följer med.
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  const t = settings.theme, light = t === 'light' || (t === 'system' && !systemDark.matches);
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  window.__TAURI__.window?.getCurrentWindow?.().setTheme(t === 'system' ? null : t).catch(() => {});
+}
+systemDark.addEventListener('change', applyTheme);
+applyTheme();
+invoke('set_camera_look', { on: settings.cameraLook });
+
+$('settings-open').onclick = (e) => { e.currentTarget.blur(); openSettings(); };
+function openSettings(part) {
+  invoke('codes_get').then((t) => { $('codes-text').value = t; $('codes-status').textContent = ''; });
+  invoke('watermark_get').then(wmShow);
+  const f = $('settings').querySelector('form');
+  f.elements.theme.value = settings.theme;
+  $('camera-look').checked = settings.cameraLook;
+  f.elements['dng-preview'].value = settings.dngPreview;
+  $('dng-lossy').checked = settings.dngLossy;
+  $('settings').showModal();
+  if (part) $(`settings-${part}`)?.scrollIntoView();
+}
+$('settings').querySelector('form').onchange = async (e) => {
+  const el = e.target;
+  if (el.name === 'theme') { localStorage.setItem('theme', el.value); applyTheme(); }
+  if (el.name === 'dng-preview') localStorage.setItem('dngPreview', el.value);
+  if (el.id === 'dng-lossy') localStorage.setItem('dngLossy', el.checked ? 'on' : 'off');
+  if (el.id === 'camera-look') {
+    localStorage.setItem('cameraLook', el.checked ? 'on' : 'off');
+    await invoke('set_camera_look', { on: el.checked });
+    if (zoomed) zoomIn(zoomCenter()); // 100 % laddas om med den nya inställningen
+  }
 };
 
 // ---------- filterraden ----------
 function filterActive() {
-  return !!(filt.flag.size || filt.rating || filt.color.size || filt.kind.size || filt.sharp.size || filt.text);
+  return !!(filt.ids || filt.flag.size || filt.rating || filt.color.size || filt.kind.size || filt.sharp.size || filt.text);
 }
 function paintFilterbar() {
   for (const b of document.querySelectorAll('#filterbar [data-f]')) b.setAttribute('aria-pressed', String(filt[b.dataset.f].has(b.dataset.v)));
@@ -487,17 +694,21 @@ $('f-rating-op').onchange = (e) => { e.target.blur(); changeFilter(() => { filt.
 function resetFilters() {
   changeFilter(() => {
     for (const k of ['flag', 'color', 'kind', 'sharp']) filt[k].clear();
-    filt.rating = 0; filt.ratingOp = 'ge'; filt.text = ''; $('search').value = '';
+    filt.rating = 0; filt.ratingOp = 'ge'; filt.text = ''; filt.ids = null; $('search').value = '';
   });
 }
 $('filter-off').onclick = (e) => { e.currentTarget.blur(); resetFilters(); };
 $('empty-reset').onclick = resetFilters;
+// Kom igång (visas när ingen mapp med bilder är öppen) och hjälpen (F1).
+const openHelp = () => { renderKeys(); $('help-dlg').showModal(); };
+$('help').onclick = $('welcome-help').onclick = (e) => { e.currentTarget.blur(); openHelp(); };
+$('welcome-open').onclick = () => $('browse').click();
 $('browse').onclick = async (e) => {
   e.currentTarget.blur();
   const d = await window.__TAURI__.dialog.open({ directory: true, title: 'Välj mapp med bilder', defaultPath: $('dir').value.trim() || undefined });
   if (d) openJob(d);
 };
-// Knapparna växlar: samma flagga igen tar bort den (tangenterna P/X sätter, U tar bort).
+// Knapparna växlar: samma flagga igen tar bort den (som T och X).
 for (const [id, flag] of [['mark-pick', 'pick'], ['mark-reject', 'reject']]) {
   $(id).onclick = (e) => { e.currentTarget.blur(); mark({ flag: view[cur]?.flag === flag ? '' : flag }); };
 }
@@ -508,10 +719,18 @@ const TEXT_FIELDS = ['caption', 'keywords', 'creator', 'rights'];
 // Nyhetsfälten kommer från kärnans register (fields.rs), så att panelen alltid har samma fält som XMP och exporten.
 invoke('text_fields').then((fs) => {
   const box = $('news-fields');
+  for (const f of fs) if (f.key !== 'data_mining') $('rep-field').append(new Option(f.label, f.key));
   for (const f of fs.filter((f) => f.news)) {
     const lab = el('label', '', f.label + ' ');
-    const inp = el('input');
-    Object.assign(inp, { name: f.key, spellcheck: false, placeholder: f.list ? 'flera skiljs med komma' : '' });
+    let inp;
+    if (f.choices.length) {
+      inp = el('select');
+      inp.name = f.key;
+      inp.append(new Option('', ''), ...f.choices.map(([code, text]) => new Option(text, code)));
+    } else {
+      inp = el('input');
+      Object.assign(inp, { name: f.key, spellcheck: false, placeholder: f.list ? 'flera skiljs med komma' : '' });
+    }
     lab.append(inp);
     box.append(lab);
     TEXT_FIELDS.push(f.key);
@@ -760,6 +979,7 @@ const expArgs = () => ({
   original: $('exp-mode').value === 'original',
   size: +$('exp-size').value,
   quality: Math.min(100, Math.max(1, parseInt($('exp-quality').value || '90', 10) || 90)),
+  watermark: $('exp-watermark').checked,
   profile: $('exp-profile').value,
   correction: $('exp-correct').value,
 });
@@ -830,6 +1050,7 @@ $('dng-open').onclick = async (e) => {
   dngIds = targets.map((p) => p.id);
   let n, bytes;
   try { [n, bytes] = await invoke('dng_plan', { ids: dngIds }); } catch (err) { return toast(err); }
+  $('dng-how').textContent = `${settings.dngLossy ? 'förlustig komprimering' : 'förlustfritt'}, förhandsvisning ${settings.dngPreview === 'full' ? 'i full storlek' : 'mellanstor'}`;
   if (!n) return toast('Inga RAW-filer att konvertera bland bilderna som visas (DNG-filer hoppas över).');
   // Förlustfri DNG blev 51–102 % av originalet i provet (Fuji runt 60 %, Canon runt 85 %); en grov uppskattning.
   $('dng-summary').textContent = `${n} RAW-fil${n > 1 ? 'er' : ''} bland ${sel.size > 1 ? 'de markerade' : 'bilderna som visas'}, totalt ${mb(bytes)}. Okomprimerade RAW (t.ex. Fuji) blir ofta 35–50 % mindre; redan komprimerade (CR3, NEF) kan bli större.`;
@@ -842,7 +1063,7 @@ $('dng-go').onclick = async () => {
   $('dng-go').hidden = true; $('dng-stop').hidden = false; $('dng-stop').disabled = false; $('dng-close').hidden = true;
   $('dng-run').hidden = false; $('dng-progress').value = 0;
   let r;
-  try { r = await invoke('dng_convert', { ids: dngIds }); } catch (err) { r = { converted: 0, bytes_before: 0, bytes_after: 0, stopped: 0, problems: [String(err)] }; }
+  try { r = await invoke('dng_convert', { ids: dngIds, previewFull: settings.dngPreview === 'full', lossy: settings.dngLossy }); } catch (err) { r = { converted: 0, bytes_before: 0, bytes_after: 0, stopped: 0, problems: [String(err)] }; }
   dngRunning = false;
   $('dng-status').textContent = `Klart: ${r.converted} konverterade${r.stopped ? `, ${r.stopped} kvar (stoppad)` : ''}${r.problems.length ? `, ${r.problems.length} med problem` : ''}. Originalen ligger i RAW-original.`;
   $('dng-saved').textContent = dngSaved(r.bytes_before, r.bytes_after);
@@ -1301,3 +1522,101 @@ async function saveReport() {
     }
   }
 })();
+
+// ---------- kodersättningar och vattenmärke (Inställningar) ----------
+$('codes-load').onclick = async () => {
+  const p = await window.__TAURI__.dialog.open({ title: 'Kodfil (t.ex. från Photo Mechanic)', filters: [{ name: 'Text', extensions: ['txt', 'tsv', 'csv'] }] });
+  if (!p) return;
+  try { $('codes-text').value = await invoke('codes_import', { path: p }); $('codes-status').textContent = 'Inläst; spara för att använda koderna.'; } catch (e) { toast(e); }
+};
+$('codes-save').onclick = async () => {
+  try { $('codes-status').textContent = `${await invoke('codes_save', { text: $('codes-text').value })} koder sparade.`; } catch (e) { toast(e); }
+};
+
+let wmCurrent = null;
+function wmShow(w) {
+  wmCurrent = w;
+  $('wm-file').textContent = w.image ? w.image.split(/[\\/]/).pop() : 'Ingen bild vald';
+  $('wm-file').title = w.image;
+  $('wm-pos').value = w.position;
+  $('wm-size').value = w.size;
+  $('wm-opacity').value = w.opacity;
+}
+async function wmSave(change) {
+  const w = { ...wmCurrent, ...change };
+  try { await invoke('watermark_save', { wm: w }); wmShow(w); } catch (e) { toast(e); wmShow(wmCurrent); }
+}
+$('wm-pick').onclick = async () => {
+  const p = await window.__TAURI__.dialog.open({ title: 'Vattenmärke', filters: [{ name: 'PNG', extensions: ['png'] }] });
+  if (p) wmSave({ image: p });
+};
+$('wm-pos').onchange = (e) => wmSave({ position: e.target.value });
+const clampPct = (v, d) => Math.min(100, Math.max(1, parseInt(v, 10) || d));
+$('wm-size').onchange = (e) => wmSave({ size: clampPct(e.target.value, 20) });
+$('wm-opacity').onchange = (e) => wmSave({ opacity: clampPct(e.target.value, 70) });
+
+// ---------- sök och ersätt ----------
+function openReplace() {
+  if (!view.length) return;
+  const multi = sel.size > 1;
+  $('replace').querySelector(`input[name=rep-scope][value=${multi ? 'sel' : 'view'}]`).checked = true;
+  $('rep-status').textContent = '';
+  $('replace').showModal();
+  $('rep-find').focus();
+}
+$('rep-close').onclick = () => $('replace').close();
+// Ersätt är formulärets knapp, så att Enter i sökfältet ersätter i stället för att stänga dialogen.
+$('replace').querySelector('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const scope = $('replace').querySelector('input[name=rep-scope]:checked').value;
+  const ids = (scope === 'sel' && sel.size ? view.filter((p) => sel.has(p.id)) : view).map((p) => p.id);
+  try {
+    const n = await invoke('replace_text', { ids, field: $('rep-field').value, find: $('rep-find').value, with: $('rep-with').value, ignoreCase: $('rep-case').checked });
+    $('rep-status').textContent = n ? `Ändrat i ${n} ${n > 1 ? 'bilder' : 'bild'}.` : 'Ingen träff.';
+    metaCache.clear();
+    await refreshPhotos();
+  } catch (e) { $('rep-status').textContent = String(e); }
+};
+
+// ---------- GPS från spårlogg ----------
+let gpsFiles = [];
+$('gps-open').onclick = () => {
+  if (!view.length) return;
+  $('gps').querySelector(`input[name=gps-scope][value=${sel.size > 1 ? 'sel' : 'view'}]`).checked = true;
+  // Datorns tidszon vid den aktuella bildens tid är en bra gissning för kamerans.
+  if ($('gps-tz').value === '') $('gps-tz').value = -new Date().getTimezoneOffset() / 60;
+  $('gps-lang').value = localStorage.getItem('gpsLang') || 'en';
+  $('gps-status').textContent = '';
+  $('gps').showModal();
+};
+$('gps-close').onclick = () => $('gps').close();
+$('gps-lang').onchange = (e) => localStorage.setItem('gpsLang', e.target.value);
+$('gps-pick').onclick = async () => {
+  const p = await window.__TAURI__.dialog.open({ title: 'Spårlogg', multiple: true, filters: [{ name: 'GPX', extensions: ['gpx'] }] });
+  if (!p) return;
+  gpsFiles = Array.isArray(p) ? p : [p];
+  $('gps-files').textContent = gpsFiles.map((f) => f.split(/[\\/]/).pop()).join(', ');
+};
+$('gps').querySelector('form').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!gpsFiles.length) { $('gps-status').textContent = 'Välj en GPX-fil först.'; return; }
+  const scope = $('gps').querySelector('input[name=gps-scope]:checked').value;
+  const ids = (scope === 'sel' && sel.size ? view.filter((p) => sel.has(p.id)) : view).map((p) => p.id);
+  const run = $('gps-run');
+  run.disabled = true;
+  try {
+    const [tagged, outside] = await invoke('gps_tag', { ids, files: gpsFiles, tzOffsetS: Math.round(parseFloat($('gps-tz').value || '0') * 3600), maxGapS: Math.max(1, parseInt($('gps-gap').value, 10) || 10) * 60 });
+    let msg = `${tagged} ${tagged === 1 ? 'bild' : 'bilder'} fick position${outside ? `, ${outside} låg utanför spåret (kontrollera tidszonen)` : ''}.`;
+    $('gps-status').textContent = msg;
+    if (tagged && $('gps-places').checked) {
+      $('gps-status').textContent = `${msg} Hämtar ortnamn …`;
+      const [filled, errors] = await invoke('gps_places', { ids, lang: $('gps-lang').value });
+      msg += ` Ortnamn ifyllda på ${filled}.${errors.length ? ` Fel: ${errors[0]}` : ''}`;
+    }
+    $('gps-status').textContent = msg;
+    metaCache.clear();
+    await refreshPhotos();
+  } catch (err) { $('gps-status').textContent = String(err); }
+  run.disabled = false;
+};
+

@@ -1,8 +1,8 @@
 //! Steg 11: S3 och WebDAV mot riktiga servrar i testprocessen (s3s-fs och dav-server). Leverans genom samma kö som
 //! FTP/SFTP, fel nyckel som stoppar, och import från molnet som bara hämtar nya filer.
-use fotourval_core::dest::{self, Destination};
-use fotourval_core::export::{Mode, Selection};
-use fotourval_core::{db, exiftool, fetch, preview, queue};
+use urval_core::dest::{self, Destination};
+use urval_core::export::{Mode, Selection};
+use urval_core::{db, exiftool, fetch, preview, queue};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -61,7 +61,7 @@ fn job(name: &str) -> Option<PathBuf> {
 
 fn send(job: &Path, d: &Destination, resend: bool) -> queue::Enqueued {
     let mut c = db::open(job).unwrap();
-    let r = queue::Request { dest: d, sel: Selection::default(), mode: Mode::Jpeg { max_edge: 600, quality: 80 }, profile: None, correction: "", resend };
+    let r = queue::Request { dest: d, sel: Selection::default(), mode: Mode::Jpeg { max_edge: 600, quality: 80, watermark: false }, profile: None, correction: "", resend };
     queue::enqueue(&mut c, job, &r, &|_, _| {}).unwrap()
 }
 
@@ -203,10 +203,10 @@ fn s3_delivers_into_the_bucket_and_resends() {
 fn s3_wrong_secret_is_refused_at_connect() {
     let root = base().join("s3-fel-root");
     let d = s3_dest("S3 fel", s3_server(&root, "b"), "b", "");
-    let e = fotourval_core::transfer::connect(&d, Some("fel")).err().expect("fel nyckel ska nekas");
+    let e = urval_core::transfer::connect(&d, Some("fel")).err().expect("fel nyckel ska nekas");
     assert!(!e.retry, "{e}");
     let d = Destination { bucket: "finns-inte".into(), ..d };
-    assert!(fotourval_core::transfer::connect(&d, Some(SECRET)).is_err(), "okänd bucket ska nekas");
+    assert!(urval_core::transfer::connect(&d, Some(SECRET)).is_err(), "okänd bucket ska nekas");
 }
 
 fn import_twice(d: &Destination, put: &dyn Fn(&str, &[u8]), name: &str) {

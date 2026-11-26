@@ -2,10 +2,10 @@
 //! märkning och JPEG-export i ett eget tillfälligt jobb och skriver en tabell per fil.
 //! `cargo run --release --example format_matrix -- <mapp med provfiler> [rapport.json]`
 //! Provfilerna kopieras; mappen ändras inte. Kräver ExifTool, och FFmpeg för HEIC/TIFF/PNG/WebP/AVIF/JPEG XL.
-use fotourval_core::exiftool::ExifTool;
-use fotourval_core::preview::{self, Level};
-use fotourval_core::sched::Io;
-use fotourval_core::{db, export, import, query, xmp};
+use urval_core::exiftool::ExifTool;
+use urval_core::preview::{self, Level};
+use urval_core::sched::Io;
+use urval_core::{db, export, import, query, xmp};
 use std::path::{Path, PathBuf};
 
 /// Resultat per cell: "ok …", "fel: …" eller "–" (gäller inte).
@@ -90,7 +90,7 @@ fn one(src: &Path, work: &Path, et: &mut ExifTool) -> Row {
     let out = work.join("ut");
     row.export = cell(
         (|| {
-            let mode = export::Mode::Jpeg { max_edge: 1024, quality: 85 };
+            let mode = export::Mode::Jpeg { max_edge: 1024, quality: 85, watermark: false };
             let plan = export::plan(&c, &job, &out, &export::Selection::default(), mode)?;
             let r = export::run(&job, &out, &plan, mode, 2, &|_, _| {})?;
             if let Some(e) = r.errors.first() {

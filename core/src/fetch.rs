@@ -16,7 +16,7 @@ pub struct Fetched {
 }
 
 pub fn staging(job: &Path, dest: &str) -> PathBuf {
-    job.join(".fotourval").join("moln").join(ascii_name(dest))
+    job.join(crate::db::CATALOG_DIR).join("moln").join(ascii_name(dest))
 }
 
 /// Ett namn från servern blir en relativ sökväg i mellanlagringen; `..` och absoluta sökvägar släpps inte igenom.
