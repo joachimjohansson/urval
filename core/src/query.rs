@@ -37,26 +37,30 @@ pub fn timeline(c: &Connection) -> rusqlite::Result<Vec<Row>> {
     rows.collect()
 }
 
-/// Bild-enheter (t.ex. RAW+JPEG): filer med samma originalstam, samma sekund och samma kameramodell.
+/// Bild-enheter (t.ex. RAW+JPEG): filer i samma målmapp med samma originalstam, sekund och kameramodell.
 /// Serienumret jämförs inte, eftersom Fujis JPEG saknar det, och sekunden räcker, eftersom LibRaw bara ger hela
 /// sekunder för RAF/CR3 medan JPEG har delsekunder. Returnerar fil-id → enhetens id, som är den fil som visas:
 /// kamerans JPEG om den finns, annars RAW, annars den första. XMP-filer och video ingår inte.
 pub fn units(c: &Connection) -> rusqlite::Result<std::collections::HashMap<i64, i64>> {
     use std::collections::HashMap;
     let mut s = c.prepare(
-        "SELECT f.id, f.name, f.capture_ns / 1000000000, lower(c.make), lower(c.model) FROM file f JOIN camera c ON c.id = f.camera_id
+        "SELECT f.id, f.name, f.capture_ns / 1000000000, lower(c.make), lower(c.model), f.dest_rel FROM file f JOIN camera c ON c.id = f.camera_id
          WHERE f.state = 'committed' AND f.duration_ms = 0 AND lower(f.name) NOT LIKE '%.xmp' ORDER BY f.id",
     )?;
-    let rows: Vec<(i64, String, i64, String, String)> = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?;
+    let rows: Vec<(i64, String, i64, String, String, String)> = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
     let rank = |name: &str| {
         let p = Path::new(name);
         let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
         if ext == "jpg" || ext == "jpeg" { 0 } else if crate::preview::is_raw(p) { 1 } else { 2 }
     };
-    let mut groups: HashMap<(i64, String, String, String), Vec<(i64, &str)>> = HashMap::new();
-    for (id, name, sec, make, model) in &rows {
+    let mut groups: HashMap<(i64, String, String, String, String), Vec<(i64, &str)>> = HashMap::new();
+    for (id, name, sec, make, model, dest_rel) in &rows {
         let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
-        groups.entry((*sec, stem, make.clone(), model.clone())).or_default().push((*id, name));
+        // Adopted nested folders stay separate, while cards imported into the same flat
+        // destination can still contribute RAW+JPEG members to one image unit.
+        let folder = Path::new(dest_rel).parent().unwrap_or_else(|| Path::new(""));
+        let folder = folder.to_string_lossy().replace('\\', "/").to_lowercase();
+        groups.entry((*sec, stem, make.clone(), model.clone(), folder)).or_default().push((*id, name));
     }
     let mut out = HashMap::new();
     for m in groups.values() {

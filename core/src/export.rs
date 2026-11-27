@@ -316,12 +316,12 @@ fn render(path: &Path, raw: bool, max_edge: u32, quality: i32) -> Result<(Vec<u8
         // långsida (som 100 %), annars avkodas RAW-filen. Nedskalat räcker den om den är minst så stor som målet.
         let sensor = emb.as_ref().map_or(0, |e| e.2);
         let need = if max_edge > 0 { max_edge } else { FULL_EMBEDDED_MIN.max((sensor as u64 * 9).div_ceil(10) as u32) };
-        if let Some((e, o, _)) = &emb {
+        if let Some((e, o, _, mono)) = &emb {
             if jpeg_long_edge(e) >= need {
                 return preview::scale_jpeg_q(e, max_edge, *o, quality).map(|r| (r.0, false, None));
             }
             // RAW-avkodad export får kamerans färger (samma inställning som 100 %), annars LibRaws neutrala tolkning.
-            if preview::camera_look() {
+            if preview::camera_look() && !mono {
                 if let Ok(j) = decode_raw_with_look(path, e, *o, max_edge, quality) {
                     return Ok((j, true, None));
                 }

@@ -27,6 +27,7 @@
 #panel h2 { font-size: 14px; margin: 0; overflow-wrap: anywhere; }
 #panel h3 { font-size: 12px; margin: 6px 0 0; color: var(--muted); font-weight: 600; text-transform: none; }
 #edit { display: flex; flex-direction: column; gap: 8px; }
+#edit-fields { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
 #edit label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
 #edit textarea, #edit input { width: 100%; resize: vertical; }
 .row { display: flex; gap: 8px; align-items: center; }
@@ -109,12 +110,19 @@ button:disabled { cursor: default; }
 #bar .tools { margin-left: auto; }
 #bar label { color: var(--muted); display: flex; gap: 6px; align-items: center; }
 #dir { flex: 1; min-width: 120px; }
+#folder-loading { display: flex; gap: 10px; align-items: center; padding: 5px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+#folder-loading > [role="status"] { flex: none; }
+#folder-loading-path { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
+#folder-loading progress { flex: none; width: min(120px, 25vw); }
+#trash-message { margin: 0; }
+#trash-errors { overflow: auto; max-height: 30vh; overflow-wrap: anywhere; }
 
 main { flex: 1; position: relative; min-height: 0; }
 #grid { position: absolute; inset: 0; overflow-y: auto; outline: none; }
 #spacer { position: relative; }
 .cell { position: absolute; top: 0; left: 0; width: var(--cell); height: var(--cell); padding: 8px; cursor: default; user-select: none; }
-.cell img { width: 100%; height: calc(100% - 18px); object-fit: contain; background: var(--thumb); border-radius: 3px; display: block; }
+.cell img { width: 100%; height: calc(100% - 36px); object-fit: contain; background: var(--thumb); border-radius: 3px; display: block; }
+.cell .filename { height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cell.sel img { outline: 2px solid var(--selected); }
 .cell.cur img { outline: 2px solid var(--accent); }
 .cell.reject img { opacity: .35; }
@@ -171,10 +179,13 @@ dialog table.keys td { color: var(--muted); padding: 4px 0; }
 #stage .zoom img { display: block; max-width: none; max-height: none; margin: auto; }
 #badge { position: absolute; left: 10px; bottom: 10px; background: var(--badge-bg); color: var(--badge-text); padding: 4px 8px; border-radius: 4px; font-size: 12px; }
 #badge:empty { display: none; }
+#loupe:has(#zoom-filename:not([hidden])) #stage { bottom: 30px; }
+#loupe:has(#zoom-filename:not([hidden])) #badge { bottom: 40px; }
+#zoom-filename { position: absolute; inset: auto 0 0; height: 30px; padding: 0 10px; line-height: 29px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px solid var(--line); background: var(--panel); color: var(--text); }
 
-#status { display: flex; gap: 16px; padding: 4px 10px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); white-space: nowrap; overflow: hidden; }
-#current { color: var(--text); }
-#help { margin-left: auto; overflow: hidden; text-overflow: ellipsis; background: none; border: 0; padding: 0; color: inherit; font-size: inherit; }
+#status { display: flex; gap: 10px; padding: 4px 10px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+#current { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+#help { flex: none; background: none; border: 0; padding: 0; color: inherit; font-size: inherit; }
 #help:hover { color: var(--text); text-decoration: underline; }
 #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: var(--toast); color: var(--text); border: 1px solid var(--red); padding: 8px 14px; border-radius: 6px; }
 

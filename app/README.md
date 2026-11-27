@@ -8,35 +8,42 @@ cd src-tauri; cargo build --release
 .\target\release\urval.exe "D:\Jobb\2026-06-14"            # öppnar jobbet i rutnätet
 .\target\release\urval.exe "D:\Jobb\2026-06-14" --loupe    # direkt i storbild
 ```
-Vilken mapp som helst går att öppna. En vanlig mapp öppnas där den ligger, utan att något kopieras: bilderna registreras i en katalog i `.urval` i mappen, och nya, ändrade och borttagna filer följs med varje gång mappen öppnas. Ett jobb som importerats med `fu import` (se `core`) öppnas som vanligt. Bygget kräver samma vcpkg-LibRaw som kärnan.
+En vanlig mapp öppnas där den ligger. Bilderna i hela mappträdet visas i samma vy, och varje mapp som innehåller bilder har sin egen `.urval` med märkning och metadata. Öppna en undermapp separat för att avgränsa vyn till den delen av trädet. Vid export från flera bildmappar behålls deras relativa mappstruktur i leveransen. Öppna en enskild bildmapp för namnbyte och Live. Jobb som importerats med `fu import` (se `core`) öppnas med sin befintliga katalog. Bygget kräver samma vcpkg-LibRaw som kärnan.
 
 ## Namn, ikon och startbild
 Appen heter Urval. Programikonerna (U som bildtratt) ligger färdiga i `branding/programikoner/`: `Windows/Urval.ico` (16–256 px, förenklad i 16 och 24 px), `macOS/Urval.icns`, PNG och SVG-original. De är kopierade till `src-tauri/icons/`; övriga storlekar där kommer från `npx tauri icon branding/programikoner/PNG/urval-1024.png`. Ordmärket ligger i `branding/`.
 
 Installationsguiden (på svenska) har ikonen och URVAL på marinblått i sidofältet (`src-tauri/installer/sidebar.bmp`) och ikonen i sidhuvudet (`header.bmp`), ritade i 150 % så att de är skarpa på skärmar med 150 % skalning. Startbildens ordbild (`ui/splash-urval.png`) och installationsbilderna ritas med `branding/rita-grafik.ps1`, som kräver Proxima Nova Extra Bold (Adobe Fonts) och ritar texten med WPF.
 
-Vid start visas en startbild (`ui/splash.html`, U-ikonen och URVAL på marinblått) i ett eget fönster utan ram. Huvudfönstret är dolt tills gränssnittet har öppnat mappen (`app_ready`), och visas ändå efter 15 s om något går fel.
+Vid start visas en startbild (`ui/splash.html`, U-ikonen och URVAL på marinblått) i ett eget fönster utan ram. Huvudfönstret visas när gränssnittet är redo (`app_ready`), och en laddningsindikator visas när en mapp öppnas.
+
+Filnamnet visas under varje miniatyr och i zoomläget. **Markera alla** väljer bilderna som visas efter filtrering. **Radera avvisade…** ber om bekräftelse och flyttar avvisade bilder från hela den öppna vyn till `.urval/Papperskorg` i respektive bildmapp, med tillhörande RAW/JPEG och sidofiler.
 
 ## Installationsprogram (Windows)
 ```powershell
 .\package.ps1
 ```
+Vid ett lyckat bygge höjer skriptet patchnumret i `src-tauri/tauri.conf.json`. Startbilden och installationsfilen använder samma versionsnummer.
+
 Skriptet kopierar ExifTool från den lokala installationen (eller `FU_EXIFTOOL`) till `src-tauri/resources/exiftool`, som inte versionshanteras. Sedan bygger det ett NSIS-installationsprogram med `tauri.bundle.conf.json` och lägger det i `src-tauri/target/release/bundle/nsis/`. Installationen sker per användare och behöver inte administratörsrättigheter. ExifTool följer med (med sina licenser), och appen pekar `FU_EXIFTOOL` på den inbyggda kopian vid start. Installationsprogrammet är inte kodsignerat, så Windows SmartScreen varnar vid första körningen.
 
 ## Tangenter
+Standardinställningar. Hjälp visar de kortkommandon som gäller just nu.
+
 | Tangent | Gör |
 |---|---|
 | ← → (↑ ↓ i rutnätet) | bläddra; med Shift utökas markeringen |
-| Enter / Esc / G | storbild / tillbaka / rutnät (även **◀ Rutnät** eller dubbelklick i storbilden); i storbilden går ← → runt |
+| Mellanslag eller Ctrl+R / Esc | storbild / tillbaka till rutnätet (även **◀ Rutnät** eller dubbelklick i storbilden). Vid 100 % går Esc först ur zoomläget. I storbilden går ← → runt |
 | Z | 100 % (för RAW som avkodas visas förhandsvisningen direkt i 100 %-storlek och byts när den skarpa bilden är klar; flytta bilden genom att klicka och dra eller skrolla; bläddring med ← → stannar inzoomad på samma ställe i nästa bild, räknat som andel av bilden): kamerans inbäddade bild i full storlek, eller RAW-avkodad när den inbäddade är under 3000 px (Fuji, äldre Canon, cirka 2 s). Märket visar källa och upplösning |
 | 1–5, 0 | betyg, nollställ |
-| 6–9 | röd, gul, grön, blå (samma färg igen tar bort den) |
-| P / X / U | välj / avvisa / ta bort flagga (även knapparna **Välj** och **Avvisa**, som växlar) |
+| Ctrl+1–5 | röd, gul, grön, blå, lila (samma färg igen tar bort den) |
+| T / X | växla flaggan vald eller avvisad (även knapparna **Välj** och **Avvisa**) |
 | Ctrl+A, Ctrl-klick, Shift-klick | flerval i rutnätet; märkning gäller alla markerade |
 | I | metadatapanelen: bildtext, nyckelord, kreatör, upphovsrätt och de fällbara nyhetsfälten (gäller alla markerade; ett värde med `{ }` är en mall per bild), konflikter och all EXIF/IPTC/XMP med filter |
 | Ctrl+F | sök i namn, kamera, bildtext, nyckelord och kreatör |
-| F2 | byt namn: mall, förhandsgranskning av alla nya namn och problem, Ctrl+Enter kör, *Ångra senaste namnbyte* |
-| Ctrl+E | exportera markerade eller alla som visas: JPEG i vald storlek eller originalfiler, med förlopp. *Mottagare* väljer en profil (t.ex. Getty) som sätter format och storlek och kontrollerar varje bild före leverans |
+| F2 | visa bara de markerade bilderna |
+| M eller Ctrl+M | byt namn: mall, förhandsgranskning av alla nya namn och problem, Ctrl+Enter kör, *Ångra senaste namnbyte* |
+| U eller Ctrl+U | exportera markerade, den aktiva bilden i storbild eller alla som visas. Välj JPEG i vald storlek eller originalfiler. *Mottagare* väljer en profil (t.ex. Getty) som sätter format och storlek och kontrollerar varje bild före leverans |
 | F9 | spara mätrapport (Event Timing) i `reports/` |
 
 **Filterraden** under verktygsraden visar bara bilder som matchar och ändrar inga bilder: flagga (vald, utan flagga, avvisad), betyg (≥, = eller ≤ ett antal stjärnor; samma stjärna igen tar bort filtret), färg (fem färger och *ingen färg*), typ (bilder, video) och skärpa (oskarp?, skarp). Flera val i samma grupp betyder något av dem; inget valt betyder alla. *Filter av* tar bort alla filter och sökningen. *Sortera* ordnar efter tid, namn, betyg eller kamera. **Välj mapp…** öppnar Utforskarens mappdialog; fältet går också att klistra in en sökväg i. Filer som bara finns i molnet (OneDrive) laddas inte ner; appen säger hur många som inte visas. RAW+JPEG visas som en bild (kamerans JPEG), och märkning och text gäller båda filerna. Filtret tillämpas när det ändras, inte när en bild märks, så en bild man just avvisat försvinner inte under markören. Visar filtret inga bilder står det så, med knappen *Visa alla bilder*.
@@ -59,7 +66,7 @@ Profilerna ligger som JSON-filer i `%APPDATA%\se.urval.app\profiles`. Getty och 
 - **Google Drive:** välj protokollet Google Drive, ange klientfilen som du laddat ner från Google Cloud Console (OAuth-klient av typen Desktop app, behörigheten `drive.file`) och tryck *Logga in hos Google…*. Inloggningen sker i webbläsaren och sparas i nyckelringen. I *Sändning* ger *Delningslänk…* en länk till mappen som alla med länken kan se.
 - **Dropbox och Box:** välj protokollet, ange appnyckeln (Dropbox) eller klient-id och klienthemlighet (Box) och tryck *Logga in hos …*. Omdirigeringen `http://localhost:53682/callback` ska vara registrerad i appen hos tjänsten. Delningslänken fungerar som för Drive.
 - **OneDrive:** registrera en app i Microsoft Entra (Appregistreringar → Ny registrering, kontotyp *personliga konton och organisationskonton*, plattformen *Mobil- och skrivbordsprogram* med omdirigeringen `http://localhost:53682/callback`, API-behörigheten Microsoft Graph *Files.ReadWrite*). Välj protokollet OneDrive, ange appens program-id (Application ID) och tryck *Logga in hos Microsoft…*. Ingen klienthemlighet behövs.
-- **Skicka:** välj mottagaren under *Leverera till* i exportdialogen (Ctrl+E). Filerna förbereds med profilen och läggs i kön, och appen skickar dem i bakgrunden så länge jobbet är öppet. Bilder som redan skickats dit hoppas över, utom med *Skicka igen*.
+- **Skicka:** välj mottagaren under *Leverera till* i exportdialogen (Ctrl+U som standard). Filerna förbereds med profilen och läggs i kön, och appen skickar dem i bakgrunden så länge jobbet är öppet. Bilder som redan skickats dit hoppas över, utom med *Skicka igen*.
 - **Sändning** i statusraden visar kön och historiken: status per bild, fel och nästa försök. *Försök igen nu* prövar direkt. En ny SSH-server visar sitt fingeravtryck, och inget skickas förrän du har valt *Lita på servern*.
 - **Prova lokalt:** `cargo run --example ftpserver -- 2121 C:\temp\ftp` i `core/` startar en FTP-server som tar emot alla användare.
 

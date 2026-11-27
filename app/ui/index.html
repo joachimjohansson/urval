@@ -19,17 +19,19 @@
       <button id="browse" title="Välj en mapp i Utforskaren och öppna den">Välj mapp…</button>
     </div>
     <div class="group">
-      <button id="to-grid" hidden title="Tillbaka till rutnätet (Esc eller G)">◀ Rutnät</button>
-      <button id="mark-pick" aria-pressed="false" title="Välj bilden (T); tryck igen för att ta bort">Välj</button>
-      <button id="mark-reject" aria-pressed="false" title="Avvisa bilden (X); tryck igen för att ta bort">Avvisa</button>
+      <button id="to-grid" hidden data-shortcut="close" data-label="Tillbaka till rutnätet">◀ Rutnät</button>
+      <button id="mark-pick" aria-pressed="false" disabled data-shortcut="tag" data-label="Växla vald flagga">Välj</button>
+      <button id="mark-reject" aria-pressed="false" disabled data-shortcut="reject" data-label="Växla avvisad flagga">Avvisa</button>
+      <button id="select-all" disabled data-shortcut="sel-all" data-label="Markera alla visade bilder">Markera alla</button>
+      <button id="trash-open" disabled title="Flytta alla avvisade bilder i den öppna mappen till Urvals papperskorg">Radera avvisade…</button>
     </div>
     <div class="group tools">
       <button id="cams-open" title="Kamerahus och klockkorrigering">Kameror</button>
-      <button id="ren-open" title="Byt namn (F2)">Byt namn</button>
-      <button id="exp-open" title="Exportera och leverera (Ctrl+E)">Exportera</button>
+      <button id="ren-open" data-shortcut="rename">Byt namn</button>
+      <button id="exp-open" data-shortcut="export" data-label="Exportera och leverera">Exportera</button>
       <button id="dng-open" title="Konvertera RAW-filerna för markerade bilder (eller alla som visas) till DNG; originalen flyttas till RAW-original">Till DNG</button>
       <button id="live-open" aria-pressed="false" title="Ta emot bilder från kameran med FTP">Live</button>
-      <button id="panel-toggle" aria-pressed="false" title="Metadata (I)">Metadata</button>
+      <button id="panel-toggle" aria-pressed="false" data-shortcut="meta">Metadata</button>
       <button id="settings-open" title="Utseende, färger för RAW och DNG">Inställningar</button>
     </div>
   </header>
@@ -53,7 +55,7 @@
       <button data-f="sharp" data-v="flagged" aria-pressed="false" title="Skärpebedömningen har flaggat bilden">Oskarp?</button><button data-f="sharp" data-v="ok" aria-pressed="false" title="Bedömd och inte flaggad">Skarp</button>
     </span>
     <span class="fb-group view">
-      <input id="search" type="search" placeholder="Sök namn, kamera, text (Ctrl+F)" spellcheck="false" aria-label="Sök">
+      <input id="search" type="search" placeholder="Sök namn, kamera, text" spellcheck="false" aria-label="Sök" data-shortcut="search" data-label="Sök">
       <label>Sortera <select id="f-sort">
         <option value="time">Tid</option><option value="time-desc">Tid, nyast först</option><option value="name">Namn</option>
         <option value="rating">Betyg, högst först</option><option value="camera">Kamera</option>
@@ -62,6 +64,12 @@
     </span>
   </nav>
 
+  <div id="folder-loading" hidden>
+    <span role="status">Öppnar mappen…</span>
+    <span id="folder-loading-path"></span>
+    <progress aria-label="Läser in bilder från mappen"></progress>
+  </div>
+
   <div id="body">
     <main>
       <div id="grid" tabindex="-1"><div id="spacer"></div></div>
@@ -69,32 +77,36 @@
         <h2>Kom igång</h2>
         <ol class="steps">
         <li><b>Öppna en mapp.</b> Skriv sökvägen och tryck Enter, eller klicka på Välj mapp. Bilderna visas där de ligger; inget kopieras.</li>
-        <li><b>Gallra.</b> Bläddra med piltangenterna och mellanslag för storbild. T väljer, X avvisar, 1–5 ger betyg, Ctrl+1–5 färg och Z visar 100 %. Kortkommandona är desamma som i Photo Mechanic.</li>
+        <li><b>Gallra.</b> Öppna en bild i storbild, flagga den eller sätt betyg och färg. Under Kortkommandon ser du vilka tangenter som gäller.</li>
         <li><b>Lämna vidare.</b> Filtrera fram de valda och använd Exportera, Byt namn eller Till DNG. Märkningen skrivs också till XMP, så Lightroom ser den.</li>
       </ol>
-        <div class="row"><button id="welcome-open" class="primary">Välj mapp…</button><button id="welcome-help">Alla kortkommandon (?)</button></div>
+        <div class="row"><button id="welcome-open" class="primary">Välj mapp…</button><button id="welcome-help" data-shortcut="help">Alla kortkommandon</button></div>
       </div>
-      <div id="empty" hidden><p>Inga bilder matchar filtret.</p><button id="empty-reset">Visa alla bilder</button></div>
+      <div id="empty" hidden><p id="empty-message">Inga bilder matchar filtret.</p><button id="empty-reset">Visa alla bilder</button></div>
       <div id="loupe" hidden>
         <div id="stage"></div>
         <div id="sharp-region" hidden></div>
         <div id="badge"></div>
+        <div id="zoom-filename" hidden></div>
       </div>
     </main>
     <aside id="panel" hidden aria-label="Metadata">
       <h2 id="panel-title">Metadata</h2>
       <div id="conflicts"></div>
       <form id="edit">
-        <label>Bildtext <textarea name="caption" rows="3"></textarea></label>
-        <label>Nyckelord <input name="keywords" placeholder="bröllop, kyrka"></label>
-        <label>Kreatör <input name="creator"></label>
-        <label>Upphovsrätt <input name="rights" placeholder="© 2026 Namn"></label>
-        <details id="news">
-          <summary>Nyhetsfält (IPTC)</summary>
-          <div id="news-fields"></div>
-          <p class="muted">Ett värde med { } är en mall som fylls i per bild, t.ex. <code>{STAD}, {land} – {datum:MMMM D}</code>. Variabler: fältens namn (<span id="news-vars"></span>), {plats}, {datum:…}, {ap_datum}, {fil}, {kamera}, {serienummer}, {iso}, {bländare}, {slutartid}, {brännvidd}, {objektiv}. Versaler ger versalt värde. Kodersättningar skrivs <code>\kod\</code>.</p>
-        </details>
-        <div class="row"><button type="submit">Spara</button><span id="edit-scope"></span><span class="grow"></span><button type="button" id="gps-open" title="Position från en spårlogg (GPX) och ortnamn">GPS…</button></div>
+        <fieldset id="edit-fields" aria-label="Redigera metadata" disabled>
+          <label>Bildtext <textarea name="caption" rows="3"></textarea></label>
+          <label>Nyckelord <input name="keywords" placeholder="bröllop, kyrka"></label>
+          <label>Kreatör <input name="creator"></label>
+          <label>Upphovsrätt <input name="rights" placeholder="© 2026 Namn"></label>
+          <details id="news">
+            <summary>Nyhetsfält (IPTC)</summary>
+            <div id="news-fields"></div>
+            <p class="muted">Ett värde med { } är en mall som fylls i per bild, t.ex. <code>{STAD}, {land} – {datum:MMMM D}</code>. Variabler: fältens namn (<span id="news-vars"></span>), {plats}, {datum:…}, {ap_datum}, {fil}, {kamera}, {serienummer}, {iso}, {bländare}, {slutartid}, {brännvidd}, {objektiv}. Versaler ger versalt värde. Kodersättningar skrivs <code>\kod\</code>.</p>
+          </details>
+          <div class="row"><button type="submit">Spara</button><button type="button" id="edit-discard" hidden>Förkasta ändringar</button><span class="grow"></span><button type="button" id="gps-open" title="Position från en spårlogg (GPX) och ortnamn">GPS…</button></div>
+        </fieldset>
+        <span id="edit-scope" role="status"></span>
       </form>
       <h3>Filens metadata</h3>
       <input id="meta-filter" type="search" placeholder="Filtrera, t.ex. ISO eller Lens" aria-label="Filtrera metadata">
@@ -109,8 +121,20 @@
     <button id="queue" class="link" title="Uppladdning: kö och historik">Sändning</button>
     <button id="live-stat" class="link live" hidden title="Live: ta emot från kameran">Live</button>
     <button id="sharp" class="link" title="Skärpebedömning: klicka för att slå på eller av">Skärpa: av</button>
-    <button id="help" title="Hjälp och alla kortkommandon (?)">←→ bläddra · T välj · X avvisa · 1–5 betyg · Z 100 % · ? hjälp</button>
+    <button id="help" data-shortcut="help" data-label="Hjälp och alla kortkommandon">Hjälp</button>
   </footer>
+
+  <dialog id="trash-dialog" aria-labelledby="trash-title" aria-describedby="trash-message">
+    <form method="dialog">
+      <h2 id="trash-title">Radera avvisade bilder</h2>
+      <p id="trash-message" role="status"></p>
+      <ul id="trash-errors" class="problems"></ul>
+      <div class="row">
+        <button id="trash-close" autofocus>Avbryt</button>
+        <button id="trash-confirm" type="button">Flytta till Urvals papperskorg</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="live" class="wide">
     <form method="dialog" id="live-form">
@@ -286,7 +310,7 @@
       <h2>Så fungerar Urval</h2>
       <ol class="steps">
         <li><b>Öppna en mapp.</b> Skriv sökvägen och tryck Enter, eller klicka på Välj mapp. Bilderna visas där de ligger; inget kopieras.</li>
-        <li><b>Gallra.</b> Bläddra med piltangenterna och mellanslag för storbild. T väljer, X avvisar, 1–5 ger betyg, Ctrl+1–5 färg och Z visar 100 %. Kortkommandona är desamma som i Photo Mechanic.</li>
+        <li><b>Gallra.</b> Öppna en bild i storbild, flagga den eller sätt betyg och färg.</li>
         <li><b>Lämna vidare.</b> Filtrera fram de valda och använd Exportera, Byt namn eller Till DNG. Märkningen skrivs också till XMP, så Lightroom ser den.</li>
       </ol>
       <h3>Kortkommandon</h3>

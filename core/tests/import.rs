@@ -470,6 +470,61 @@ fn backup_gets_a_verified_second_copy_and_can_run_again() {
     assert_eq!((m.copied, m.present, m.errors.len()), (0, 3, 0), "en andra körning kopierar inget");
 }
 
+#[test]
+fn backup_with_wrong_contents_and_same_size_is_not_counted_as_present() {
+    let t = Tmp::new("backup-corrupt");
+    let (kort, job, bak) = (t.join("kort"), t.join("jobb"), t.join("backup"));
+    let files = card(&kort, &CANON, 1, 0);
+    let o = import(&job, &[&kort, Path::new("--backup"), &bak], &[]);
+    assert!(o.status.success(), "{}", text(&o));
+
+    let backup = bak.join(&files[0]);
+    let mut contents = fs::read(&backup).unwrap();
+    let last = contents.len() - 1;
+    contents[last] ^= 1;
+    fs::write(&backup, &contents).unwrap();
+
+    let m = urval_core::import::mirror(&job, &bak).unwrap();
+    assert_eq!((m.copied, m.present, m.errors.len()), (0, 0, 1));
+    assert_eq!(fs::read(backup).unwrap(), contents, "en befintlig backupfil skrivs inte över");
+}
+
+#[test]
+fn mismatching_source_never_gets_a_final_backup_name() {
+    let t = Tmp::new("backup-wrong-source");
+    let (kort, job, bak) = (t.join("kort"), t.join("jobb"), t.join("backup"));
+    let files = card(&kort, &CANON, 1, 0);
+    let o = import(&job, &[&kort], &[]);
+    assert!(o.status.success(), "{}", text(&o));
+
+    let source = job.join(&files[0]);
+    let mut contents = fs::read(&source).unwrap();
+    contents[0] ^= 1;
+    fs::write(source, &contents).unwrap();
+
+    let m = urval_core::import::mirror(&job, &bak).unwrap();
+    assert_eq!((m.copied, m.present, m.errors.len()), (0, 0, 1));
+    assert_eq!(fs::read_dir(bak).unwrap().count(), 0);
+}
+
+#[test]
+fn recovery_keeps_unrelated_files_with_import_temporary_suffix() {
+    let t = Tmp::new("unrelated-part");
+    let (kort, job) = (t.join("kort"), t.join("jobb"));
+    let files = card(&kort, &CANON, 1, 0);
+    let unrelated = job.join("anteckning.urval-part");
+    let occupied = job.join(format!("{}{PART_SUFFIX}", files[0]));
+    fs::create_dir_all(&job).unwrap();
+    fs::write(&unrelated, b"anvandarens fil").unwrap();
+    fs::write(&occupied, b"anvandarens andra fil").unwrap();
+
+    let o = import(&job, &[&kort], &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(fs::read(unrelated).unwrap(), b"anvandarens fil");
+    assert_eq!(fs::read(occupied).unwrap(), b"anvandarens andra fil");
+    assert!(job.join(files[0].replace(".JPG", "-1.JPG")).is_file());
+}
+
 fn walk(dir: &Path) -> Vec<PathBuf> {
     let mut out = vec![];
     for e in fs::read_dir(dir).unwrap().flatten() {

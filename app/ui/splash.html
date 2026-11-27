@@ -19,5 +19,13 @@
 <img class="word" src="splash-urval.png" alt="URVAL">
 <div class="bar" role="progressbar" aria-label="Startar"></div>
 <p>Från fulla minneskort till ett färdigt urval</p>
+<p id="version" hidden></p>
+<script>
+  window.__TAURI__.app.getVersion().then((version) => {
+    const label = document.getElementById('version');
+    label.textContent = `Version ${version}`;
+    label.hidden = false;
+  });
+</script>
 </body>
 </html>

@@ -95,6 +95,37 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
+/// Bildfiler vid vanlig mappöppning. Sidofiler och DNG-konverteringens arkiv är inte egna bilder.
+fn browse(dir: &Path, recursive: bool, out: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            if recursive && !name.eq_ignore_ascii_case(crate::dng::ORIGINALS) {
+                browse(&path, true, out)?;
+            }
+        } else if kind.is_file() && is_media(&path) && !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("xmp")) {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// Mappar i trädet som själva innehåller synlig media, i stabil sökvägsordning.
+pub fn media_folders(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    browse(dir, true, &mut files).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut folders: Vec<_> = files.iter().filter_map(|path| path.parent().map(Path::to_path_buf)).collect();
+    folders.sort();
+    folders.dedup();
+    Ok(folders)
+}
+
 /// Filtyper som importen tar med.
 pub fn is_media(p: &Path) -> bool {
     p.extension().and_then(|x| x.to_str()).is_some_and(|x| MEDIA_EXT.contains(&x.to_ascii_lowercase().as_str()))
@@ -164,6 +195,15 @@ fn discover(job: &Path, source: i64, root: &Path) -> Result<usize, String> {
 /// En mapp som redan är ett importerat jobb (katalog med andra källor) lämnas orörd; returnerar då `None`.
 /// Ingen kontrollsumma räknas, så att öppningen inte läser alla bilder; `hash` är NULL för de här filerna.
 pub fn adopt(dir: &Path) -> Result<Option<usize>, String> {
+    adopt_scope(dir, true)
+}
+
+/// Öppnar en fysisk bildmapp med egen katalog. Undermappar kan öppnas som egna jobb.
+pub fn adopt_local(dir: &Path) -> Result<Option<usize>, String> {
+    adopt_scope(dir, false)
+}
+
+fn adopt_scope(dir: &Path, recursive: bool) -> Result<Option<usize>, String> {
     let mut c = db::open(dir).map_err(|e| e.to_string())?;
     let (vol, root) = volume::identity(dir);
     let sources: Vec<(String, String)> = c.prepare("SELECT volume, root FROM source").and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()).map_err(|e| e.to_string())?;
@@ -172,11 +212,13 @@ pub fn adopt(dir: &Path) -> Result<Option<usize>, String> {
     }
     let source = register(&c, dir).map_err(|e| e.to_string())?;
     let mut files = vec![];
-    walk(dir, &mut files).map_err(|e| format!("{}: {e}", dir.display()))?;
-    // XMP-filerna här är bildernas sidecars (appen skriver dem själv), inte egna bilder.
-    files.retain(|p| !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xmp")));
-    // Original som konverterats till DNG ligger kvar i RAW-original/ men är inte längre egna bilder.
-    files.retain(|p| !p.strip_prefix(dir).is_ok_and(|r| r.starts_with(crate::dng::ORIGINALS)));
+    if recursive {
+        walk(dir, &mut files).map_err(|e| format!("{}: {e}", dir.display()))?;
+        files.retain(|p| !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xmp")));
+        files.retain(|p| !p.strip_prefix(dir).is_ok_and(|r| r.starts_with(crate::dng::ORIGINALS)));
+    } else {
+        browse(dir, false, &mut files).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
     files.sort();
     let known: std::collections::HashMap<String, (i64, i64, i64)> = c
         .prepare("SELECT dest_rel, id, size, mtime_ns FROM file WHERE source_id = ?1")
@@ -201,6 +243,10 @@ pub fn adopt(dir: &Path) -> Result<Option<usize>, String> {
             None => new.push((meta::read(&p, mt), p, rel, size, mt)),
         }
     }
+    // Migrera vid första lokala indexeringen. Nya filer som senare får ett gammalt
+    // filnamn ska inte ärva metadata från en äldre övermappskatalog.
+    let first_local_scan = !recursive && !known.keys().any(|rel| !rel.contains(['/','\\']));
+    let ancestors = if first_local_scan && !new.is_empty() { ancestor_catalogs(dir).map_err(|e| e.to_string())? } else { vec![] };
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
     for &(id, ..) in known.values() {
         let state = if seen.contains(&id) { "committed" } else { "missing" };
@@ -222,24 +268,105 @@ pub fn adopt(dir: &Path) -> Result<Option<usize>, String> {
             params![source, rel, name, size, mt, cam, m.capture_ns, m.estimated, m.video.as_ref().map_or(0, |v| v.0), m.video.as_ref().map_or("", |v| v.1.as_str())],
         )
         .map_err(|e| e.to_string())?;
+        if !ancestors.is_empty() {
+            inherit_folder_metadata(&tx, tx.last_insert_rowid(), &rel, &ancestors).map_err(|e| e.to_string())?;
+        }
     }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(Some(added))
 }
 
-/// Efter en krasch: ta bort `.part`-filer och avgör varje fil som stod i `copying`.
-fn recover(c: &Connection, job: &Path, buf: &mut Buf) -> Result<(), String> {
-    for e in std::fs::read_dir(job).map_err(|e| e.to_string())?.flatten() {
-        if e.file_name().to_string_lossy().ends_with(copy::PART_SUFFIX) {
-            std::fs::remove_file(e.path()).map_err(|e| e.to_string())?;
+struct AncestorCatalog {
+    conn: Connection,
+    /// Relativ katalogväg från den gamla rotmappen till den här bildmappen.
+    prefix: String,
+    select: String,
+    update: String,
+    fields: usize,
+    xmp_state: bool,
+    xmp_conflict: bool,
+}
+
+/// Tidigare versioner registrerade undermappar i katalogen där öppningen började.
+/// Läs bara befintliga kataloger, närmaste först. En katalog i en övermapp lämnas orörd.
+fn ancestor_catalogs(dir: &Path) -> rusqlite::Result<Vec<AncestorCatalog>> {
+    let dir = std::fs::canonicalize(dir).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let mut out = Vec::new();
+    for parent in dir.ancestors().skip(1) {
+        let Some(path) = [db::CATALOG_DIR, ".fotourval"].into_iter().map(|name| parent.join(name).join("catalog.db")).find(|p| p.is_file()) else { continue };
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(30))?;
+        conn.execute_batch("BEGIN")?;
+        let cols = conn.prepare("SELECT name FROM pragma_table_info('file')")?
+            .query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
+        if !cols.contains("dest_rel") {
+            continue;
         }
+        let fields: Vec<_> = ["rating", "color", "flag", "xmp_dirty"].into_iter()
+            .chain(crate::fields::TEXT_FIELDS.iter().map(|f| f.key))
+            .filter(|f| cols.contains(*f)).collect();
+        let selection = std::iter::once("id").chain(fields.iter().copied()).collect::<Vec<_>>().join(", ");
+        let select = format!("SELECT {selection} FROM file WHERE dest_rel = ?1");
+        let assignments = fields.iter().map(|col| format!("{col} = ?")).collect::<Vec<_>>().join(", ");
+        let update = format!("UPDATE file SET {assignments} WHERE id = ?");
+        let has_table = |name| -> rusqlite::Result<bool> {
+            conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?1)", [name], |r| r.get(0))
+        };
+        let xmp_state = has_table("xmp_state")?;
+        let xmp_conflict = has_table("xmp_conflict")?;
+        let prefix = dir.strip_prefix(parent).unwrap().to_string_lossy().replace('\\', "/");
+        out.push(AncestorCatalog { conn, prefix, select, update, fields: fields.len(), xmp_state, xmp_conflict });
     }
+    Ok(out)
+}
+
+fn inherit_folder_metadata(c: &Connection, id: i64, rel: &str, ancestors: &[AncestorCatalog]) -> rusqlite::Result<()> {
+    for a in ancestors {
+        let path = format!("{}/{rel}", a.prefix);
+        let old: Option<(i64, Vec<rusqlite::types::Value>)> = a.conn.prepare_cached(&a.select)?.query_row(
+            [&path], |r| Ok((r.get(0)?, (1..=a.fields).map(|i| r.get(i)).collect::<rusqlite::Result<_>>()?)),
+        ).optional()?;
+        let Some((old_id, values)) = old else { continue };
+        if !values.is_empty() {
+            c.prepare_cached(&a.update)?.execute(rusqlite::params_from_iter(values.into_iter().chain([id.into()])))?;
+        }
+        if a.xmp_state {
+            let state: Option<(String, i64, i64, String, String)> = a.conn.prepare_cached(
+                "SELECT hash, size, mtime_ns, seen, base FROM xmp_state WHERE file_id = ?1",
+            )?.query_row([old_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            ).optional()?;
+            if let Some((hash, size, mtime, seen, base)) = state {
+                c.execute("INSERT INTO xmp_state (file_id, sidecar, hash, size, mtime_ns, seen, base) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![id, crate::xmp::sidecar_rel(rel), hash, size, mtime, seen, base])?;
+            }
+        }
+        if a.xmp_conflict {
+            let mut s = a.conn.prepare_cached("SELECT field, ours, theirs FROM xmp_conflict WHERE file_id = ?1")?;
+            let rows = s.query_map([old_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+            for row in rows {
+                let (field, ours, theirs) = row?;
+                c.execute("INSERT INTO xmp_conflict (file_id, field, ours, theirs) VALUES (?1, ?2, ?3, ?4)", params![id, field, ours, theirs])?;
+            }
+        }
+        break;
+    }
+    Ok(())
+}
+
+/// Efter en krasch: ta bort temporärfiler för rader som stod i `copying`.
+fn recover(c: &Connection, job: &Path, buf: &mut Buf) -> Result<(), String> {
     let rows: Vec<(i64, String, String, String)> = c
         .prepare("SELECT f.id, f.dest_rel, s.path, f.rel_path FROM file f JOIN source s ON s.id = f.source_id WHERE f.state = 'copying'")
         .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect())
         .map_err(|e| e.to_string())?;
     for (id, dest, src_root, rel) in rows {
         let (fin, src) = (job.join(&dest), Path::new(&src_root).join(&rel));
+        if let Err(e) = std::fs::remove_file(copy::part_path(&fin)) {
+            if e.kind() != io::ErrorKind::NotFound {
+                return Err(e.to_string());
+            }
+        }
         if !fin.exists() {
             c.execute("UPDATE file SET state = 'queued', dest_rel = NULL WHERE id = ?1", [id]).map_err(|e| e.to_string())?;
         } else if src.exists() {
@@ -299,6 +426,9 @@ fn reserve(c: &Connection, job: &Path, id: i64, name: &str, src: &Path, size: i6
                     return Ok(Reserve::Handled);
                 }
             }
+            continue;
+        }
+        if copy::part_path(&fin).symlink_metadata().is_ok() {
             continue;
         }
         match c.execute("UPDATE file SET state = 'copying', dest_rel = ?1 WHERE id = ?2", params![cand, id]) {
@@ -454,8 +584,8 @@ pub struct Mirror {
 }
 
 /// Andra kopian: varje importerad fil i jobbet kopieras till samma plats under `backup`, verifierad mot
-/// katalogens kontrollsumma. Filer som redan finns där med samma storlek hoppas över, så att den kan köras om
-/// efter ett avbrott. Ingenting skrivs över.
+/// katalogens kontrollsumma. Filer som redan finns verifieras så att den kan köras om efter ett avbrott.
+/// Ingenting skrivs över.
 pub fn mirror(job: &Path, backup: &Path) -> Result<Mirror, String> {
     let c = db::open(job).map_err(|e| e.to_string())?;
     let rows: Vec<(String, i64, Option<String>)> = c
@@ -467,10 +597,19 @@ pub fn mirror(job: &Path, backup: &Path) -> Result<Mirror, String> {
     for (rel, size, hash) in rows {
         let dst = backup.join(&rel);
         if let Ok(md) = std::fs::metadata(&dst) {
-            if md.len() as i64 == size {
+            let verified = if md.len() as i64 != size {
+                false
+            } else if let Some(expected) = hash.as_deref() {
+                copy::hash_file(&dst, &mut buf, true).is_ok_and(|(actual, _)| actual == expected)
+            } else {
+                let source_hash = copy::hash_file(&job.join(&rel), &mut buf, false);
+                let backup_hash = copy::hash_file(&dst, &mut buf, true);
+                matches!((source_hash, backup_hash), (Ok((source, _)), Ok((copy, _))) if source == copy)
+            };
+            if verified {
                 m.present += 1;
             } else {
-                m.errors.push(format!("{rel}: finns redan i säkerhetskopian med en annan storlek; den rörs inte"));
+                m.errors.push(format!("{rel}: finns redan i säkerhetskopian men innehållet stämmer inte; den rörs inte"));
             }
             continue;
         }
@@ -478,11 +617,7 @@ pub fn mirror(job: &Path, backup: &Path) -> Result<Mirror, String> {
             if let Some(d) = dst.parent() {
                 std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
             }
-            let (h, _) = copy::copy_verified(&job.join(&rel), &dst, &mut buf, &mut |_| Ok(())).map_err(|e| e.to_string())?;
-            if hash.as_deref().is_some_and(|k| k != h) {
-                return Err("kopian stämmer inte med kontrollsumman från importen".into());
-            }
-            Ok(())
+            copy::copy_backup(&job.join(&rel), &dst, &mut buf, hash.as_deref()).map_err(|e| e.to_string())
         })();
         match r {
             Ok(()) => m.copied += 1,

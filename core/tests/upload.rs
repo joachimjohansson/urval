@@ -123,10 +123,19 @@ fn ftp_sends_with_temp_name_verifies_and_never_sends_twice() {
     let d = destination("FTP-test", "ftp", port, "/in/{jobb}");
     let e = send(&job, &d, false);
     assert_eq!(e.queued, 3);
+    let c = db::open(&job).unwrap();
+    let (local, remote): (String, String) = c
+        .query_row("SELECT local, remote FROM send ORDER BY id LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap();
+    let expected = std::fs::read(local).unwrap();
+    let stale_part = root.join(format!("in/jobb/{}.part", remote.rsplit('/').next().unwrap()));
+    std::fs::create_dir_all(stale_part.parent().unwrap()).unwrap();
+    std::fs::write(&stale_part, vec![0x5a; expected.len()]).unwrap();
     let r = queue::run(&job, &secret).unwrap();
     assert_eq!((r.sent, r.failed), (3, 0), "{:?}", r.errors);
     let dir = root.join("in").join("jobb");
     assert_eq!(files(&dir), ["IMG_0000.jpg", "IMG_0001.jpg", "IMG_0002.jpg"], "inga .part-filer får finnas kvar");
+    assert_eq!(std::fs::read(dir.join(remote.rsplit('/').next().unwrap())).unwrap(), expected, "en .part-fil med rätt storlek men fel innehåll ska skickas om från början");
     assert!(states(&job, "FTP-test").iter().all(|e| e.state == "sent" && e.sent_at.is_some()));
     let c = db::open(&job).unwrap();
     let locals: Vec<String> = c.prepare("SELECT local FROM send").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
@@ -157,6 +166,38 @@ fn existing_file_is_not_overwritten_without_resend() {
     assert_eq!(std::fs::read(root.join("IMG_0000.jpg")).unwrap(), b"kundens egen fil");
     let failed: Vec<_> = states(&job, "FTP-finns").into_iter().filter(|e| e.state == "failed").collect();
     assert!(failed[0].error.as_deref().unwrap().contains("finns redan"), "{:?}", failed[0].error);
+}
+
+#[test]
+fn same_size_file_is_not_assumed_to_be_the_uploaded_file() {
+    let Some(job) = job("ftp-same-size") else { return };
+    let root = base().join("ftp-same-size-root");
+    let port = ftp_server(&root, None);
+    let mut d = destination("FTP-samma-storlek", "ftp", port, "");
+    d.parallel = 1;
+    dest::save(&d).unwrap();
+    send(&job, &d, false);
+
+    let c = db::open(&job).unwrap();
+    let (local, remote, size): (String, String, u64) = c
+        .query_row("SELECT local, remote, size FROM send ORDER BY id DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap();
+    let remote_file = root.join(remote.trim_start_matches('/'));
+    std::fs::create_dir_all(remote_file.parent().unwrap()).unwrap();
+    let local_bytes = std::fs::read(&local).unwrap();
+    assert_eq!(local_bytes.len() as u64, size);
+    let unrelated = vec![0x5a; local_bytes.len()];
+    assert_ne!(local_bytes, unrelated);
+    std::fs::write(&remote_file, &unrelated).unwrap();
+
+    let r = queue::run(&job, &secret).unwrap();
+
+    assert_eq!((r.sent, r.failed), (2, 1), "{:?}", r.errors);
+    assert_eq!(std::fs::read(&remote_file).unwrap(), unrelated);
+    assert!(Path::new(&local).is_file(), "en overhoppad fil ska finnas kvar i utkorgen");
+    let failed: Vec<_> = states(&job, "FTP-samma-storlek").into_iter().filter(|e| e.remote == remote).collect();
+    assert_eq!(failed.len(), 1);
+    assert!(failed[0].error.as_deref().unwrap().contains("innehållet kan inte verifieras"));
 }
 
 #[test]

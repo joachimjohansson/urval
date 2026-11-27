@@ -76,6 +76,17 @@ pub struct Enqueued {
     pub export: export::Report,
 }
 
+/// Målkatalogen efter att mottagarens mall har fyllts i för bilden.
+pub fn remote_directory(c: &Connection, job: &Path, dest: &Destination, id: i64) -> Result<String, String> {
+    let job_name = job.file_name().map(|s| s.to_string_lossy()).unwrap_or_default();
+    let ctx = fields::context(c, id, &job_name).map_err(|e| e.to_string())?;
+    Ok(fields::render(&dest.remote_dir, &ctx)?.trim().trim_end_matches('/').to_string())
+}
+
+pub fn remote_path(directory: &str, name: &str) -> String {
+    if directory.is_empty() { name.to_string() } else { format!("{directory}/{name}") }
+}
+
 /// Förbereder filerna i utkorgen och lägger dem i kön. Skickar inget; det gör `run`.
 pub fn enqueue(c: &mut Connection, job: &Path, r: &Request, progress: &(dyn Fn(usize, usize) + Sync)) -> Result<Enqueued, String> {
     let (plan, skipped) = plan(c, job, r)?;
@@ -87,16 +98,14 @@ pub fn enqueue(c: &mut Connection, job: &Path, r: &Request, progress: &(dyn Fn(u
     let batch = outbox().join(format!("{}-{}-{}", now_ms(), std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
     let threads = crate::sched::Scheduler::default_threads();
     out.export = export::run(job, &batch, &plan, r.mode, threads, progress)?;
-    let job_name = job.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let tx = c.transaction().map_err(|e| e.to_string())?;
     for it in &plan.items {
-        let ctx = fields::context(&tx, it.id, &job_name).map_err(|e| e.to_string())?;
-        let dir = fields::render(&r.dest.remote_dir, &ctx)?.trim().trim_end_matches('/').to_string();
+        let dir = remote_directory(&tx, job, r.dest, it.id)?;
         tx.execute("DELETE FROM send WHERE dest = ?1 AND file_id = ?2 AND state = 'failed'", params![r.dest.name, it.id]).map_err(|e| e.to_string())?;
         for name in std::iter::once(&it.out).chain(it.sidecar.as_ref()) {
             let local = batch.join(name);
             let Ok(m) = std::fs::metadata(&local) else { continue }; // exporten misslyckades för filen; felet står i rapporten
-            let remote = if dir.is_empty() { name.clone() } else { format!("{dir}/{name}") };
+            let remote = remote_path(&dir, name);
             tx.execute(
                 "INSERT INTO send (dest, file_id, local, remote, size, state, resend, created) VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7)",
                 params![r.dest.name, it.id, local.to_string_lossy(), remote, m.len() as i64, r.resend, now_ms()],
@@ -155,16 +164,31 @@ fn send_one(r: &mut dyn Remote, d: &Destination, row: &Row) -> Result<(), Fail> 
     match r.size(&row.remote)? {
         // Avbruten direktsändning: fortsätt i samma fil nedan.
         Some(s) if !temp && row.attempts > 0 && s < row.size && r.can_resume() => {}
-        // Redan där, t.ex. för att sändningen lyckades men markeringen inte hann sparas.
-        Some(s) if s == row.size && !row.resend => return Ok(()),
+        // Samma storlek visar inte att innehållet är identiskt. Behåll utkorgen och låt användaren välja omsändning.
+        Some(s) if s == row.size && !row.resend => {
+            return Err(Fail::stop(format!("{} finns redan på servern med rätt storlek, men innehållet kan inte verifieras; välj omsändning för att ersätta den", row.remote)));
+        }
         Some(_) if row.resend => r.remove(&row.remote)?,
         Some(s) => return Err(Fail { msg: format!("{} finns redan på servern ({s} byte); välj omsändning för att ersätta den", row.remote), retry: false, host_key: None }),
         None => {}
     }
-    let offset = if r.can_resume() { r.size(&target)?.filter(|&s| s <= row.size).unwrap_or(0) } else { 0 };
-    if offset == 0 || offset < row.size {
-        r.put(local, &target, offset)?;
-    }
+    let offset = if r.can_resume() {
+        match r.size(&target)? {
+            Some(s) if s < row.size => s,
+            Some(s) if s == row.size && temp => {
+                // En ofullständig fil med rätt längd går inte att lita på utan innehållskontroll.
+                r.remove(&target)?;
+                0
+            }
+            Some(s) if s == row.size => {
+                return Err(Fail::stop(format!("{} finns redan på servern med rätt storlek, men innehållet kan inte verifieras; välj omsändning för att ersätta den", row.remote)));
+            }
+            _ => 0,
+        }
+    } else {
+        0
+    };
+    r.put(local, &target, offset)?;
     match r.size(&target)? {
         Some(s) if s != row.size => {
             if s > row.size {

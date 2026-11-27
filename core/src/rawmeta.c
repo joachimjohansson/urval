@@ -2,6 +2,7 @@
    (RAF, CR3) och serienummer som bara finns i tillverkarens MakerNotes (Canon CR2, Fuji). */
 #define LIBRAW_NODLL
 #include <libraw/libraw.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -48,6 +49,29 @@ int fu_raw_meta_read(const wchar_t *path, fu_raw_meta *out) {
 
 int fu_jpeg_encode_rgb(const unsigned char *rgb, int w, int h, int quality, unsigned char **out, unsigned long *out_len);
 
+/* LibRaw can report an 8-bit DNG thumbnail as RGB even when the strip has one byte per pixel. */
+static int bitmap_channels(const libraw_processed_image_t *img, int mono_hint) {
+    size_t pixels = (size_t)img->width * img->height;
+    if (img->type != LIBRAW_IMAGE_BITMAP || img->bits != 8 || !pixels || pixels > INT_MAX / 3) return 0;
+    if (img->colors == 3 && img->data_size == pixels * 3) return 3;
+    if ((img->colors == 1 || mono_hint) && img->data_size == pixels) return 1;
+    return 0;
+}
+
+static unsigned char *copy_rgb(const libraw_processed_image_t *img, int channels) {
+    size_t pixels = (size_t)img->width * img->height;
+    unsigned char *rgb = malloc(pixels * 3);
+    if (!rgb) return NULL;
+    if (channels == 3) {
+        memcpy(rgb, img->data, pixels * 3);
+    } else {
+        for (size_t i = 0; i < pixels; i++) {
+            rgb[3 * i] = rgb[3 * i + 1] = rgb[3 * i + 2] = img->data[i];
+        }
+    }
+    return rgb;
+}
+
 /* Full RAW-avkodning till 8-bitars sRGB med kamerans vitbalans, rättvänd enligt flip (LibRaws minnesbild
    är redan roterad). För export och 100 % när kamerans inbäddade bild är för liten. Frigörs med fu_free. 0 = ok.
    flags: 1 = halv storlek, 2 = snabb (X-Trans med ett pass i stället för tre: cirka 3× snabbare). */
@@ -66,12 +90,12 @@ int fu_raw_decode_rgb(const wchar_t *path, int flags, unsigned char **rgb, int *
     if (r == 0) {
         int e = 0;
         libraw_processed_image_t *img = libraw_dcraw_make_mem_image(d, &e);
+        int channels = img ? bitmap_channels(img, 0) : 0;
         if (!img) {
             r = e ? e : -1;
-        } else if (img->type == LIBRAW_IMAGE_BITMAP && img->colors == 3 && img->bits == 8) {
-            *rgb = malloc(img->data_size);
+        } else if (channels) {
+            *rgb = copy_rgb(img, channels);
             if (*rgb) {
-                memcpy(*rgb, img->data, img->data_size);
                 *w = img->width;
                 *h = img->height;
             } else {
@@ -89,21 +113,26 @@ int fu_raw_decode_rgb(const wchar_t *path, int flags, unsigned char **rgb, int *
 /* Kamerans inbäddade förhandsvisning som JPEG (bitmap-miniatyrer kodas om). *orientation får EXIF-värde
    ur LibRaws flip (0 → 1, 3 → 3, 5 → 8, 6 → 6). Bufferten frigörs med fu_free. 0 = ok. */
 /* *sensor_long: bildens långsida i pixlar enligt LibRaw (efter beskärning av maskade kanter), 0 om okänd. */
-int fu_raw_thumb(const wchar_t *path, unsigned char **out, unsigned long *out_len, int *orientation, int *sensor_long) {
+int fu_raw_thumb(const wchar_t *path, unsigned char **out, unsigned long *out_len, int *orientation, int *sensor_long, int *mono_dng) {
     *out = NULL;
     *out_len = 0;
     *orientation = 1;
     *sensor_long = 0;
+    *mono_dng = 0;
     libraw_data_t *d = libraw_init(0);
     if (!d) return -1;
     int r = libraw_open_wfile(d, path);
-    if (r == 0) *sensor_long = d->sizes.width > d->sizes.height ? d->sizes.width : d->sizes.height;
+    if (r == 0) {
+        *sensor_long = d->sizes.width > d->sizes.height ? d->sizes.width : d->sizes.height;
+        *mono_dng = d->idata.dng_version && d->idata.colors == 1 && d->idata.filters == 0;
+    }
     if (r == 0) r = libraw_unpack_thumb(d);
     if (r == 0) {
         int f = d->sizes.flip;
         *orientation = f == 3 ? 3 : f == 5 ? 8 : f == 6 ? 6 : 1;
         int e = 0;
         libraw_processed_image_t *t = libraw_dcraw_make_mem_thumb(d, &e);
+        int channels = t ? bitmap_channels(t, *mono_dng) : 0;
         if (!t) {
             r = e ? e : -1;
         } else if (t->type == LIBRAW_IMAGE_JPEG) {
@@ -114,8 +143,12 @@ int fu_raw_thumb(const wchar_t *path, unsigned char **out, unsigned long *out_le
             } else {
                 r = -2;
             }
-        } else if (t->type == LIBRAW_IMAGE_BITMAP && t->colors == 3 && t->bits == 8) {
+        } else if (channels == 3) {
             r = fu_jpeg_encode_rgb(t->data, t->width, t->height, 90, out, out_len);
+        } else if (channels == 1) {
+            unsigned char *rgb = copy_rgb(t, channels);
+            r = rgb ? fu_jpeg_encode_rgb(rgb, t->width, t->height, 90, out, out_len) : -2;
+            free(rgb);
         } else {
             r = -4;
         }

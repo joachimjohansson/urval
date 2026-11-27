@@ -1,0 +1,9 @@
+{
+  "identifier": "splash",
+  "windows": [
+    "splash"
+  ],
+  "permissions": [
+    "core:app:allow-version"
+  ]
+}

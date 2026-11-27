@@ -79,6 +79,15 @@ pub fn hash_file(p: &Path, buf: &mut Buf, uncached: bool) -> io::Result<(String,
 /// ett fel (injicerad full disk) eller avsluta processen (injicerad krasch).
 /// Vid varje fel tas `.part` bort; `fin` skapas bara om allt stämmer och skrivs aldrig över.
 pub fn copy_verified(src: &Path, fin: &Path, buf: &mut Buf, hook: &mut dyn FnMut(Step) -> io::Result<()>) -> io::Result<(String, u64)> {
+    copy_verified_inner(src, fin, buf, None, hook)
+}
+
+/// Kontrollerar även katalogens hash innan kopian får sitt slutnamn.
+pub(crate) fn copy_backup(src: &Path, fin: &Path, buf: &mut Buf, expected_hash: Option<&str>) -> io::Result<()> {
+    copy_verified_inner(src, fin, buf, expected_hash, &mut |_| Ok(())).map(|_| ())
+}
+
+fn copy_verified_inner(src: &Path, fin: &Path, buf: &mut Buf, expected_hash: Option<&str>, hook: &mut dyn FnMut(Step) -> io::Result<()>) -> io::Result<(String, u64)> {
     let part = part_path(fin);
     let mut out = OpenOptions::new().write(true).create_new(true).open(&part)?;
     let res = (|| {
@@ -94,6 +103,9 @@ pub fn copy_verified(src: &Path, fin: &Path, buf: &mut Buf, hook: &mut dyn FnMut
             n += k as u64;
         }
         let want = format!("{:032x}", h.digest128());
+        if expected_hash.is_some_and(|expected| expected != want) {
+            return Err(io::Error::other("kopian stämmer inte med kontrollsumman från importen"));
+        }
         hook(Step::Copied)?;
         out.sync_all()?;
         hook(Step::Synced)?;

@@ -457,7 +457,7 @@ pub struct Conflict {
 }
 
 pub fn conflicts(c: &Connection) -> rusqlite::Result<Vec<Conflict>> {
-    let mut s = c.prepare("SELECT x.file_id, f.dest_rel, x.field, x.ours, x.theirs FROM xmp_conflict x JOIN file f ON f.id = x.file_id ORDER BY f.dest_rel, x.field")?;
+    let mut s = c.prepare("SELECT x.file_id, f.dest_rel, x.field, x.ours, x.theirs FROM xmp_conflict x JOIN file f ON f.id = x.file_id WHERE f.state = 'committed' ORDER BY f.dest_rel, x.field")?;
     let rows = s.query_map([], |r| Ok(Conflict { file_id: r.get(0)?, name: r.get(1)?, field: r.get(2)?, ours: r.get(3)?, theirs: r.get(4)? }))?;
     rows.collect()
 }
@@ -484,7 +484,8 @@ pub fn resolve(c: &Connection, file_id: i64, field: &str, keep_theirs: bool) -> 
 
 /// (filer med ändringar som inte skrivits, olösta konflikter)
 pub fn pending(c: &Connection) -> rusqlite::Result<(i64, i64)> {
-    c.query_row("SELECT (SELECT COUNT(*) FROM file WHERE xmp_dirty = 1), (SELECT COUNT(*) FROM xmp_conflict)", [], |r| Ok((r.get(0)?, r.get(1)?)))
+    c.query_row("SELECT (SELECT COUNT(*) FROM file WHERE state = 'committed' AND xmp_dirty = 1),
+        (SELECT COUNT(*) FROM xmp_conflict x JOIN file f ON f.id = x.file_id WHERE f.state = 'committed')", [], |r| Ok((r.get(0)?, r.get(1)?)))
 }
 
 /// All metadata i en fil (EXIF, IPTC, XMP, MakerNotes) som (grupp:tagg, värde), för metadatapanelen.

@@ -11,7 +11,7 @@ pub const THUMB_EDGE: u32 = 320;
 pub const SCREEN_EDGE: u32 = 2560;
 const QUALITY: i32 = 85;
 /// Höjs när utseendet på förhandsvisningarna ändras, så att gamla cachefiler inte används.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// RAW-filändelser (en lista för hela kärnan). ORI är Olympus högupplösta råfil i ORF-format.
 pub const RAW_EXT: &[&str] = &["cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl", "ori"];
@@ -56,7 +56,7 @@ extern "C" {
     fn fu_jpeg_preview(input: *const u8, len: std::os::raw::c_ulong, max_edge: i32, orientation: i32, quality: i32, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong, w: *mut i32, h: *mut i32) -> i32;
     fn fu_jpeg_encode_rgb(rgb: *const u8, w: i32, h: i32, quality: i32, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong) -> i32;
     #[cfg(windows)]
-    fn fu_raw_thumb(path: *const u16, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong, orientation: *mut i32, sensor_long: *mut i32) -> i32;
+    fn fu_raw_thumb(path: *const u16, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong, orientation: *mut i32, sensor_long: *mut i32, mono_dng: *mut i32) -> i32;
     fn fu_free(p: *mut std::os::raw::c_void);
     fn fu_jpeg_decode_rgb(input: *const u8, len: std::os::raw::c_ulong, w: *mut i32, h: *mut i32) -> *mut u8;
 }
@@ -146,23 +146,23 @@ pub(crate) fn is_ffmpeg_still(path: &Path) -> bool {
 }
 
 pub(crate) fn raw_thumb(path: &Path) -> Result<(Vec<u8>, u8), String> {
-    raw_thumb_sized(path).map(|(j, o, _)| (j, o))
+    raw_thumb_sized(path).map(|(j, o, _, _)| (j, o))
 }
 
-/// Kamerans inbäddade bild, dess orientering och sensorns långsida i pixlar (0 om okänd).
+/// Den inbäddade bilden, dess orientering, sensorns långsida och om filen är en monokrom DNG.
 #[cfg(windows)]
-pub(crate) fn raw_thumb_sized(path: &Path) -> Result<(Vec<u8>, u8, u32), String> {
+pub(crate) fn raw_thumb_sized(path: &Path) -> Result<(Vec<u8>, u8, u32, bool), String> {
     use std::os::windows::ffi::OsStrExt;
     let w: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    let (mut out, mut n, mut o, mut long) = (std::ptr::null_mut(), 0, 1, 0);
-    match unsafe { fu_raw_thumb(w.as_ptr(), &mut out, &mut n, &mut o, &mut long) } {
-        0 => Ok((take(out, n), o as u8, long.max(0) as u32)),
+    let (mut out, mut n, mut o, mut long, mut mono) = (std::ptr::null_mut(), 0, 1, 0, 0);
+    match unsafe { fu_raw_thumb(w.as_ptr(), &mut out, &mut n, &mut o, &mut long, &mut mono) } {
+        0 => Ok((take(out, n), o as u8, long.max(0) as u32, mono != 0)),
         e => Err(format!("{}: LibRaw kunde inte läsa förhandsvisningen ({e})", path.display())),
     }
 }
 
 #[cfg(not(windows))]
-pub(crate) fn raw_thumb_sized(path: &Path) -> Result<(Vec<u8>, u8, u32), String> {
+pub(crate) fn raw_thumb_sized(path: &Path) -> Result<(Vec<u8>, u8, u32, bool), String> {
     Err(format!("{}: RAW-förhandsvisning är bara byggd för Windows än", path.display()))
 }
 
@@ -220,14 +220,14 @@ pub fn decoded_long_edge(path: &Path) -> Option<u32> {
     if !is_raw(path) {
         return None;
     }
-    let (jpeg, _, sensor) = raw_thumb_sized(path).ok()?;
+    let (jpeg, _, sensor, _) = raw_thumb_sized(path).ok()?;
     let long = crate::export::jpeg_long_edge(&jpeg);
     (sensor > 0 && (long < crate::export::FULL_EMBEDDED_MIN || (long as u64) * 10 < (sensor as u64) * 9)).then_some(sensor)
 }
 
 fn render_with(path: &Path, level: Level, screen_edge: u32, io: &Io, true_100: bool, look: bool) -> Result<Vec<u8>, String> {
     if level == Level::Full && is_raw(path) {
-        let (jpeg, orientation, sensor) = io.read(|| raw_thumb_sized(path))?;
+        let (jpeg, orientation, sensor, mono) = io.read(|| raw_thumb_sized(path))?;
         let long = crate::export::jpeg_long_edge(&jpeg);
         let small = long < crate::export::FULL_EMBEDDED_MIN || (true_100 && (long as u64) * 10 < (sensor as u64) * 9);
         if small {
@@ -236,7 +236,7 @@ fn render_with(path: &Path, level: Level, screen_edge: u32, io: &Io, true_100: b
             // Klarar inte LibRaw filen (t.ex. en kamera som är nyare än biblioteket) visas den inbäddade bilden i stället.
             // 100 % får kamerans färger (den inbäddade bildens look) direkt på LibRaws bildpunkter, så att bilden bara
             // kodas till JPEG en gång; skärpebedömningen behåller den neutrala.
-            if true_100 && look {
+            if true_100 && look && !mono {
                 if let Ok((mut rgb, w, h)) = crate::export::decode_raw_rgb(path, false, true) {
                     let _ = with_camera_look(&mut rgb, w, h, &jpeg, orientation);
                     if let Ok(j) = encode_rgb(&rgb, w, h, 92) {
@@ -248,6 +248,15 @@ fn render_with(path: &Path, level: Level, screen_edge: u32, io: &Io, true_100: b
             }
         }
         return if orientation == 1 { Ok(jpeg) } else { scale_jpeg(&jpeg, 0, orientation).map(|r| r.0) };
+    }
+    if level == Level::Screen && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dng")) {
+        let (jpeg, orientation, _, mono) = io.read(|| raw_thumb_sized(path))?;
+        if mono && crate::export::jpeg_long_edge(&jpeg) < screen_edge {
+            if let Ok(decoded) = crate::export::decode_raw_jpeg(path, screen_edge, QUALITY, true) {
+                return Ok(decoded);
+            }
+        }
+        return scale_jpeg(&jpeg, screen_edge, orientation).map(|r| r.0);
     }
     let (jpeg, orientation) = source_jpeg(path, io)?;
     match level {
