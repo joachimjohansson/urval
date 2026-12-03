@@ -119,13 +119,32 @@ function layout() {
   renderGrid();
 }
 
+// Information på miniatyrerna, som i Lightroom: 0 ingen, 1 filnamn, 2 filnamn och detaljer. I i rutnätet växlar.
+let gridInfo = 1;
+try { gridInfo = Math.min(2, Math.max(0, +(localStorage.getItem('grid-info') ?? 1))); } catch { /* standard */ }
+grid.dataset.info = gridInfo;
+function cycleGridInfo() {
+  gridInfo = (gridInfo + 1) % 3;
+  grid.dataset.info = gridInfo;
+  try { localStorage.setItem('grid-info', gridInfo); } catch { /* bara den här gången */ }
+  toast(['Ingen information på miniatyrerna', 'Filnamn på miniatyrerna', 'Filnamn och detaljer på miniatyrerna'][gridInfo]);
+}
+const ext = (name) => name.slice(name.lastIndexOf('.') + 1).toUpperCase();
+const megabytes = (bytes) => `${(bytes / 1e6).toLocaleString('sv-SE', { maximumFractionDigits: bytes < 1e7 ? 1 : 0 })} MB`;
+
 function paint(el, p, i) {
   el.classList.toggle('cur', i === cur);
   el.classList.toggle('sel', sel.has(p.id));
   el.classList.toggle('reject', p.flag === 'reject');
-  const label = el.children[1];
+  const label = el.children[2];
   label.textContent = filename(p.name);
   label.title = p.name;
+  // Datum och tid, kamera, filtyper och storlek: det som skiljer dubbletter åt (nyast, störst).
+  const lines = [
+    [`${p.time.slice(0, 16)}${p.estimated ? ' ~' : ''}`, p.camera].filter(Boolean).join(' · '),
+    [[ext(p.name), ...(p.pair ?? []).map(ext)].join(' + '), megabytes(p.size)].join(' · '),
+  ];
+  el.children[1].replaceChildren(...lines.map((text) => Object.assign(document.createElement('span'), { textContent: text })));
   const b = el.lastChild;
   b.className = `badge ${p.color}`;
   b.textContent = [isVideo(p) && `▶ ${fmtDur(p.duration_ms)}`, '★'.repeat(p.rating), p.flag === 'pick' && '⚑', p.conflicts?.length && '⚠ konflikt', p.sharp?.flagged && 'oskarp?'].filter(Boolean).join(' ');
@@ -148,7 +167,7 @@ function renderGrid() {
       img.src = url('t', p.id, 2);
       img.alt = p.name;
       img.draggable = false;
-      el.append(img, Object.assign(document.createElement('div'), { className: 'filename' }), document.createElement('div'));
+      el.append(img, Object.assign(document.createElement('div'), { className: 'info' }), Object.assign(document.createElement('div'), { className: 'filename' }), document.createElement('div'));
       spacer.append(el);
       cells.set(p.id, el);
     }
@@ -469,13 +488,15 @@ const ACTIONS = [
   { id: 'sel-rated', group: 'Markera', label: 'Markera alla med betyg', keys: ['Alt+Shift+6'], when: 'grid', run: () => selectWhere((p) => p.rating > 0) },
   { id: 'sel-unrated', group: 'Markera', label: 'Markera alla utan betyg', keys: ['Alt+Shift+0'], when: 'grid', run: () => selectWhere((p) => !p.rating) },
 
+  // Före Metadata i listan: I i rutnätet växlar informationen, I i storbilden öppnar metadatapanelen.
+  { id: 'grid-info', group: 'Visa', label: 'Information på miniatyrerna: filnamn, mer, ingen', keys: ['I'], when: 'grid', run: () => cycleGridInfo() },
   { id: 'view-all', group: 'Visa', label: 'Visa alla (filter av)', keys: ['F1'], run: () => resetFilters() },
   { id: 'view-sel', group: 'Visa', label: 'Visa bara de markerade', keys: ['Shift+F2'], run: () => sel.size && changeFilter(() => { filt.ids = new Set(sel); }) },
   { id: 'view-tagged', group: 'Visa', label: 'Visa valda', keys: ['F3'], run: () => changeFilter(() => { filt.flag = new Set(['pick']); }) },
   { id: 'view-untagged', group: 'Visa', label: 'Visa ej valda', keys: ['F4'], run: () => changeFilter(() => { filt.flag = new Set(['none', 'reject']); }) },
   { id: 'refresh', group: 'Visa', label: 'Läs om mappen', keys: ['F5'], run: () => $('dir').value && openJob($('dir').value) },
 
-  { id: 'meta', group: 'Verktyg', label: 'Metadata', keys: ['I'], run: () => togglePanel() },
+  { id: 'meta', group: 'Verktyg', label: 'Metadata', keys: ['I', 'Shift+I'], run: () => togglePanel() },
   { id: 'rename', group: 'Verktyg', label: 'Byt namn', keys: ['F2', 'M', 'Ctrl+M', 'Enter'], when: 'grid', run: () => $('ren-open').click() },
   { id: 'export', group: 'Verktyg', label: 'Exportera och skicka', keys: ['Ctrl+E', 'Ctrl+Shift+E', 'U', 'Ctrl+U', 'Ctrl+Alt+X'], run: () => $('exp-open').click() },
   { id: 'open', group: 'Verktyg', label: 'Öppna mapp', keys: ['Ctrl+O'], run: () => $('browse').click() },

@@ -310,3 +310,9 @@ table.keys button.link:hover { text-decoration: underline; background: none; }
 #ctx hr { margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 #ctx button { display: block; width: 100%; padding: 6px 8px; border: 0; background: none; text-align: left; }
 #ctx button:hover, #ctx button:focus-visible { background: var(--hover); }
+
+/* Information på miniatyrerna (I i rutnätet): 0 ingen, 1 filnamn, 2 filnamn och detaljer över bildens nederkant. */
+.cell .info { display: none; position: absolute; left: 8px; right: 8px; bottom: 44px; padding: 3px 6px; background: #000b; color: #fff; font-size: 11px; line-height: 14px; border-radius: 0 0 3px 3px; pointer-events: none; }
+.cell .info span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#grid[data-info="2"] .cell .info { display: block; }
+#grid[data-info="0"] .cell .filename { visibility: hidden; }

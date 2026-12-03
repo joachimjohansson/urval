@@ -43,7 +43,8 @@ Standardinställningar. Hjälp visar de kortkommandon som gäller just nu.
 | Ctrl+1–5 | röd, gul, grön, blå, lila (samma färg igen tar bort den) |
 | T / X | växla flaggan vald eller avvisad (även knapparna **Välj** och **Avvisa**) |
 | Ctrl+A, Ctrl-klick, Shift-klick | flerval i rutnätet; märkning gäller alla markerade |
-| I | metadatapanelen: bildtext, nyckelord, kreatör, upphovsrätt och de fällbara nyhetsfälten (gäller alla markerade; ett värde med `{ }` är en mall per bild), konflikter och all EXIF/IPTC/XMP med filter |
+| I i rutnätet | information på miniatyrerna, som i Lightroom: filnamn → filnamn och detaljer (datum och tid, kamera, filtyper och filstorlek) → ingen; valet sparas |
+| I i storbild, Skift+I | metadatapanelen: bildtext, nyckelord, kreatör, upphovsrätt och de fällbara nyhetsfälten (gäller alla markerade; ett värde med `{ }` är en mall per bild), konflikter och all EXIF/IPTC/XMP med filter |
 | Ctrl+F | sök i namn, kamera, bildtext, nyckelord och kreatör |
 | Skift+F2 | visa bara de markerade bilderna |
 | F2 | byt namn: mall, förhandsgranskning av alla nya namn och problem, Ctrl+Enter kör, *Ångra senaste namnbyte* |

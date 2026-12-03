@@ -161,6 +161,7 @@ struct PhotoDto {
     codec: String,
     sharp: Option<query::Sharp>,
     pair: Vec<String>,
+    size: i64,
     #[serde(flatten)]
     news: std::collections::BTreeMap<String, String>,
 }
@@ -185,6 +186,7 @@ fn dtos(view: &mut FolderView) -> Result<Vec<PhotoDto>, String> {
             codec: p.codec,
             sharp: p.sharp,
             pair: p.pair,
+            size: p.size,
             news: p.news,
         })
         .collect())
