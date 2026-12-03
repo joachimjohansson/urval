@@ -45,6 +45,7 @@
       <details>
         <summary>Verktyg</summary>
         <div class="menu-items">
+          <button id="duplicates-open" disabled>Hitta dubbletter…</button>
           <button id="cams-open">Kameror…</button>
           <button id="live-open" aria-pressed="false" data-shortcut="live">Live…</button>
           <button id="settings-open" data-shortcut="settings">Inställningar…</button>
@@ -183,6 +184,31 @@
         <button type="button" id="import-cancel">Stäng</button>
         <button type="button" id="import-open-destination" hidden>Öppna målmappen</button>
         <button type="submit" id="import-run" class="primary" disabled>Importera</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="duplicates-dialog" aria-labelledby="duplicates-title" aria-describedby="duplicates-scope">
+    <form id="duplicates-form">
+      <h2 id="duplicates-title">Hitta dubbletter</h2>
+      <p id="duplicates-scope" class="muted">Söker bland bilder i den öppna mappen och dess undermappar.</p>
+      <fieldset id="duplicates-kind">
+        <legend>Sökmetod</legend>
+        <label><input type="radio" name="kind" value="exact" checked> <span>Exakt lika</span></label>
+        <label><input type="radio" name="kind" value="exif"> <span>Samma EXIF, olika filstorlek</span></label>
+        <label><input type="radio" name="kind" value="visual"> <span>Visuellt lika</span></label>
+      </fieldset>
+      <p id="duplicates-hint" class="muted"></p>
+      <div id="duplicates-status" role="status"></div>
+      <progress id="duplicates-progress" aria-label="Jämförda filer" hidden></progress>
+      <div class="duplicates-results" tabindex="0" role="region" aria-label="Träffgrupper" hidden>
+        <ul id="duplicates-groups"></ul>
+        <button id="duplicates-more" type="button" hidden>Visa fler grupper</button>
+      </div>
+      <div class="row duplicates-actions">
+        <button id="duplicates-close" type="button">Stäng</button>
+        <button id="duplicates-show-all" type="button" hidden>Visa alla träffar i rutnätet</button>
+        <button id="duplicates-run" type="submit" class="primary" autofocus>Sök</button>
       </div>
     </form>
   </dialog>

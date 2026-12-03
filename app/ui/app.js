@@ -8,7 +8,7 @@ const url = (lvl, id, p) => `${BASE}/${lvl}/${id}?p=${p}`;
 const filename = (path) => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
 
 let all = [];             // alla bilder i jobbet, i tidslinjens ordning
-let jobVersion = 0, jobOpening = false, trashBusy = false;
+let jobVersion = 0, jobOpening = false, trashBusy = false, duplicateBusy = false;
 let view = [];            // de som passerar filtret
 let cur = 0;              // index i view
 let anchor = 0;           // start för Shift-markering
@@ -18,7 +18,7 @@ let zoomed = false;
 let dir = 1;              // senaste bläddringsriktning
 let cols = 1;
 // Mängderna i filtret: tom = alla. Flera val i samma grupp = något av dem.
-// `ids`: bara de här bilderna (Visa bara de markerade, F2), annars null.
+// `ids`: bara de här bilderna, annars null.
 const filt = { flag: new Set(), rating: 0, ratingOp: 'ge', color: new Set(), kind: new Set(), sharp: new Set(), text: '', sort: 'time', ids: null };
 const pre = new Map();    // id -> { ready, p: Promise<img> } för storbild
 const cells = new Map();  // id -> rutnätscell
@@ -51,6 +51,7 @@ function status() {
   }
   $('select-all').disabled = jobOpening || mode !== 'grid' || !view.length;
   $('trash-open').disabled = jobOpening || trashBusy || !all.some((photo) => photo.flag === 'reject');
+  $('duplicates-open').disabled = jobOpening || duplicateBusy || !all.length;
   $('menu-preview').disabled = jobOpening || !view.length || mode === 'loupe';
   $('menu-grid').disabled = mode === 'grid';
   $('empty').hidden = view.length > 0 || !jobVersion;
@@ -710,6 +711,10 @@ async function openJob(d, { resetView = false } = {}) {
   }
   all = photos;
   jobVersion++;
+  if (duplicateDialog.open) {
+    if (duplicateBusy) stopDuplicateScan();
+    duplicateDialog.close();
+  }
   edit = null;
   invoke('cloud_only').then((n) => n && toast(`${n} fil${n > 1 ? 'er' : ''} i mappen finns bara i molnet och visas inte. Välj "Behåll alltid på den här enheten" i OneDrive och öppna mappen igen.`)).catch(() => {});
   $('dir').value = d;
@@ -730,7 +735,11 @@ async function openJob(d, { resetView = false } = {}) {
     resetFilters();
     grid.scrollTop = 0;
     if (mode !== 'grid') setMode('grid');
-  } else applyFilter();
+  } else {
+    filt.ids = null;
+    paintFilterbar();
+    applyFilter();
+  }
   grid.focus();
   sharpRefresh();
   return true;
@@ -818,13 +827,12 @@ for (const b of document.querySelectorAll('#filterbar .star')) {
   b.onclick = () => { b.blur(); changeFilter(() => { filt.rating = filt.rating === +b.dataset.star ? 0 : +b.dataset.star; }); };
 }
 $('f-rating-op').onchange = (e) => { e.target.blur(); changeFilter(() => { filt.ratingOp = e.target.value; }); };
-// Filter av tar bort alla filter och sökningen men behåller sorteringen.
-function resetFilters() {
-  changeFilter(() => {
-    for (const k of ['flag', 'color', 'kind', 'sharp']) filt[k].clear();
-    filt.rating = 0; filt.ratingOp = 'ge'; filt.text = ''; filt.ids = null; $('search').value = '';
-  });
+function clearFilters() {
+  for (const k of ['flag', 'color', 'kind', 'sharp']) filt[k].clear();
+  filt.rating = 0; filt.ratingOp = 'ge'; filt.text = ''; filt.ids = null; $('search').value = '';
 }
+// Filter av tar bort alla filter och sökningen men behåller sorteringen.
+function resetFilters() { changeFilter(clearFilters); }
 $('filter-off').onclick = (e) => { e.currentTarget.blur(); resetFilters(); };
 $('empty-reset').onclick = resetFilters;
 // Kom igång visas när ingen mapp är öppen.
@@ -1062,6 +1070,139 @@ async function pollImportCards() {
 $('mark-pick').onclick = () => toggleFlag('pick');
 $('mark-reject').onclick = () => toggleFlag('reject');
 $('select-all').onclick = () => selectWhere(() => true);
+
+// ---------- dubbletter ----------
+const duplicateDialog = $('duplicates-dialog'), duplicateForm = $('duplicates-form');
+const duplicateStatus = $('duplicates-status'), duplicateProgress = $('duplicates-progress');
+const duplicateHints = {
+  exact: 'Jämför filernas innehåll byte för byte.',
+  exif: 'Jämför EXIF-uppgifter från fotograferingen när filerna har olika storlek.',
+  visual: 'Jämför hur bilderna ser ut. Granska träffarna sida vid sida i rutnätet.',
+};
+let duplicateGroups = [], duplicateCancel = false;
+const duplicateKind = () => duplicateForm.elements.kind.value;
+
+function resetDuplicateResults() {
+  duplicateGroups = [];
+  $('duplicates-groups').replaceChildren();
+  $('duplicates-more').hidden = true;
+  $('duplicates-show-all').hidden = true;
+  duplicateDialog.querySelector('.duplicates-results').hidden = true;
+  duplicateStatus.textContent = '';
+  $('duplicates-hint').textContent = duplicateHints[duplicateKind()];
+}
+
+function showDuplicateMembers(members) {
+  const ids = new Set(members.map(({ id }) => id));
+  duplicateDialog.close();
+  changeFilter(() => {
+    clearFilters();
+    filt.ids = ids;
+  });
+  if (mode !== 'grid') setMode('grid');
+  ensureVisible();
+  grid.focus();
+}
+
+function renderDuplicateGroups() {
+  const list = $('duplicates-groups');
+  const first = list.children.length;
+  const batch = duplicateGroups.slice(first, first + 30);
+  for (const [index, { members }] of batch.entries()) {
+    const i = first + index + 1;
+    const row = el('li', 'duplicate-group');
+    const button = el('button', '', 'Visa i rutnätet');
+    button.type = 'button';
+    button.setAttribute('aria-label', `Visa grupp ${i} i rutnätet`);
+    button.onclick = () => showDuplicateMembers(members);
+    const heading = el('div', 'row duplicate-group-head');
+    const images = new Set(members.map(({ id }) => id)).size;
+    heading.append(el('strong', 'grow', `Grupp ${i} · ${images} bilder`), button);
+    const files = el('ul', 'duplicate-files');
+    files.append(...members.slice(0, 6).map(({ name }) => el('li', '', name)));
+    if (members.length > 6) files.append(el('li', 'muted', `+ ${members.length - 6} filer`));
+    row.append(heading, files);
+    list.append(row);
+  }
+  $('duplicates-more').hidden = list.children.length >= duplicateGroups.length;
+  return list.children[first];
+}
+
+$('duplicates-open').onclick = () => {
+  if (jobOpening || duplicateBusy || !all.length) return;
+  resetDuplicateResults();
+  duplicateDialog.showModal();
+};
+$('duplicates-kind').onchange = resetDuplicateResults;
+$('duplicates-more').onclick = () => renderDuplicateGroups()?.querySelector('button').focus();
+$('duplicates-show-all').onclick = () => showDuplicateMembers(duplicateGroups.flatMap(({ members }) => members));
+
+async function stopDuplicateScan() {
+  if (!duplicateBusy || duplicateCancel) return;
+  duplicateCancel = true;
+  duplicateStatus.textContent = 'Avbryter sökningen…';
+  $('duplicates-close').disabled = true;
+  try { await invoke('cancel_duplicates'); }
+  catch (error) {
+    if (!duplicateBusy || !duplicateDialog.open) return;
+    duplicateCancel = false;
+    $('duplicates-close').disabled = false;
+    duplicateStatus.textContent = `Kunde inte avbryta: ${error}`;
+  }
+}
+$('duplicates-close').onclick = () => duplicateBusy ? stopDuplicateScan() : duplicateDialog.close();
+duplicateDialog.addEventListener('cancel', (event) => {
+  if (!duplicateBusy) return;
+  event.preventDefault();
+  stopDuplicateScan();
+});
+
+duplicateForm.onsubmit = async (event) => {
+  event.preventDefault();
+  if (duplicateBusy || jobOpening || !all.length) return;
+  const version = jobVersion, kind = duplicateKind();
+  const current = () => duplicateDialog.open && version === jobVersion;
+  duplicateBusy = true;
+  duplicateCancel = false;
+  resetDuplicateResults();
+  $('duplicates-kind').disabled = true;
+  $('duplicates-run').disabled = true;
+  $('duplicates-close').textContent = 'Avbryt';
+  $('duplicates-close').focus();
+  duplicateStatus.textContent = 'Söker efter dubbletter…';
+  duplicateProgress.removeAttribute('value');
+  duplicateProgress.hidden = false;
+  try {
+    const { groups, skipped } = await invoke('find_duplicates', { kind });
+    if (!current() || duplicateCancel) return;
+    const count = groups.length;
+    const summary = count ? `${count} ${count === 1 ? 'träffgrupp' : 'träffgrupper'}` : 'Inga träffar';
+    const omitted = skipped ? ` · ${skipped} ${skipped === 1 ? 'fil kunde' : 'filer kunde'} inte jämföras` : '';
+    duplicateStatus.textContent = summary + omitted;
+    if (!count) return;
+    duplicateGroups = groups;
+    duplicateDialog.querySelector('.duplicates-results').hidden = false;
+    $('duplicates-show-all').hidden = count === 1;
+    renderDuplicateGroups();
+  } catch (error) {
+    if (current() && !duplicateCancel) duplicateStatus.textContent = `Sökningen misslyckades: ${error}`;
+  } finally {
+    if (current() && duplicateCancel) duplicateStatus.textContent = 'Sökningen avbröts.';
+    duplicateBusy = false;
+    $('duplicates-kind').disabled = false;
+    $('duplicates-run').disabled = false;
+    $('duplicates-close').disabled = false;
+    $('duplicates-close').textContent = 'Stäng';
+    duplicateProgress.hidden = true;
+    status();
+  }
+};
+
+window.__TAURI__.event.listen('duplicate-progress', ({ payload: { done, total } }) => {
+  if (!duplicateBusy || duplicateCancel || !duplicateDialog.open || !total) return;
+  duplicateProgress.max = total;
+  duplicateProgress.value = done;
+});
 
 $('trash-open').onclick = () => {
   if (jobOpening || trashBusy || pendingMetadata()) return;

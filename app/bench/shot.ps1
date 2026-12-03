@@ -21,6 +21,18 @@ public static class Win {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  // Processens största synliga fönster: huvudfönstret, inte startbilden.
+  public static IntPtr Largest(int pid) {
+    IntPtr best = IntPtr.Zero; long area = 0;
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); RECT r;
+      if (p == pid && IsWindowVisible(h) && GetWindowRect(h, out r)) { long a = (long)(r.R - r.L) * (r.B - r.T); if (a > area) { area = a; best = h; } }
+      return true; }, IntPtr.Zero);
+    return best;
+  }
 }
 '@
 [Win]::SetProcessDPIAware() | Out-Null
@@ -31,8 +43,7 @@ $p = Start-Process $exe -ArgumentList $argv -PassThru
 for ($i = 0; $i -lt 50 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 200; $p.Refresh() }
 Start-Sleep -Seconds 3
 # Först visas startbilden; huvudfönstret blir processens huvudfönster när startbilden stängts.
-$p.Refresh()
-$h = $p.MainWindowHandle
+$h = [Win]::Largest($p.Id)
 foreach ($s in $Steps) {
     $name, $keys = $s -split '=', 2
     [Win]::SetForegroundWindow($h) | Out-Null
@@ -45,6 +56,8 @@ foreach ($s in $Steps) {
         [System.Windows.Forms.SendKeys]::SendWait($keys)
     }
     Start-Sleep -Milliseconds 1500
+    # Startbilden kan finnas kvar längre än väntan ovan; ta huvudfönstret som det är nu.
+    $w = [Win]::Largest($p.Id); if ($w -ne [IntPtr]::Zero) { $h = $w }
     $r = New-Object Win+RECT
     [Win]::GetWindowRect($h, [ref]$r) | Out-Null
     $bmp = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)

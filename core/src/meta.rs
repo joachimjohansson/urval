@@ -127,7 +127,7 @@ mod raw {
     }
 }
 
-fn exif_of(path: &Path) -> Option<exif::Exif> {
+pub(crate) fn exif_of(path: &Path) -> Option<exif::Exif> {
     let head = File::open(path).and_then(|f| {
         let mut b = Vec::new();
         f.take(HEAD).read_to_end(&mut b)?;

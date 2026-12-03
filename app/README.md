@@ -12,6 +12,8 @@ En vanlig mapp öppnas där den ligger. Bilderna i hela mappträdet visas i samm
 
 Urval startar i rutnätet för den senaste mappen. Välj **Arkiv → Importera…** eller sätt i ett minneskort med en DCIM-mapp. I dialogen väljer du en eller flera källor, jobbnamn, filnamnsmall och målmapp. Standardmallen `{jobb}-{datum:YYMMDD}-{löpnr:3}` ger till exempel `Konsert-261203-001.NEF` och behåller den ursprungliga filändelsen. När kopieringen är verifierad öppnas målmappen med alla bilder synliga.
 
+**Verktyg → Hitta dubbletter…** söker bland bilder i hela det öppna mappträdet. Välj exakt filinnehåll, samma EXIF för tagningen med olika filstorlek eller visuell likhet. Träffarna kan visas i rutnätet för granskning. Dubblettsökningen ändrar inga original.
+
 ## Namn, ikon och startbild
 Appen heter Urval. Programikonerna (U som bildtratt) ligger färdiga i `branding/programikoner/`: `Windows/Urval.ico` (16–256 px, förenklad i 16 och 24 px), `macOS/Urval.icns`, PNG och SVG-original. De är kopierade till `src-tauri/icons/`; övriga storlekar där kommer från `npx tauri icon branding/programikoner/PNG/urval-1024.png`. Ordmärket ligger i `branding/`.
 

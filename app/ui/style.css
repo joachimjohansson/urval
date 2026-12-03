@@ -50,6 +50,27 @@ dialog td input { width: 90px; }
 dialog .row { justify-content: flex-end; }
 dialog.wide { max-width: 860px; }
 dialog form { display: flex; flex-direction: column; gap: 8px; }
+#duplicates-dialog form { max-height: calc(100dvh - 66px); }
+#duplicates-dialog p { margin: 0; }
+#duplicates-kind { display: grid; gap: 3px; margin: 4px 0 0; }
+#duplicates-kind label { display: flex; align-items: center; gap: 7px; padding: 3px 4px; border-radius: 4px; }
+#duplicates-kind label:has(input:checked) { background: var(--pressed); }
+#duplicates-kind input { margin: 0; }
+#duplicates-status { font-variant-numeric: tabular-nums; }
+#duplicates-status:empty { display: none; }
+#duplicates-progress { margin: 0; }
+.duplicates-results { min-height: 0; overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--line); }
+#duplicates-groups, .duplicate-files { list-style: none; margin: 0; padding: 0; }
+.duplicate-group { padding: 9px 5px; }
+.duplicate-group + .duplicate-group { border-top: 1px solid var(--line); }
+.duplicate-group-head { margin-bottom: 5px; }
+.duplicate-group-head button { flex: none; }
+.duplicate-files li { overflow-wrap: anywhere; }
+.duplicates-actions { flex-wrap: wrap; }
+#duplicates-more { margin: 4px 5px 9px; }
+@media (prefers-reduced-motion: no-preference) {
+  #duplicates-run:active:not(:disabled) { transform: scale(.98); }
+}
 .grow { flex: 1; }
 .ren-inputs { justify-content: stretch; align-items: flex-end; }
 .ren-inputs label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }

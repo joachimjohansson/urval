@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{http::Response, Emitter, Manager, State};
 
+mod duplicate_search;
 mod folder_view;
 mod import_cards;
 mod import_commands;
@@ -1128,8 +1129,9 @@ fn set_camera_look(on: bool) {
 }
 
 /// Huvudfönstret är dolt medan startbilden visas; gränssnittet anropar detta när det har laddat (och öppnat mappen).
+/// Asynkront: ett synkront kommando körs på huvudtråden, och där stängdes startbilden inte förrän reserven efter 15 s.
 #[tauri::command]
-fn app_ready(app: tauri::AppHandle) {
+async fn app_ready(app: tauri::AppHandle) {
     show_main(&app);
 }
 
@@ -1308,7 +1310,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
-            startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run
+            startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run,
+            duplicate_search::find_duplicates, duplicate_search::cancel_duplicates
         ])
         .run(tauri::generate_context!())
         .expect("kunde inte starta Urval");
