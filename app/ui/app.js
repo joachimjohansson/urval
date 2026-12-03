@@ -51,6 +51,8 @@ function status() {
   }
   $('select-all').disabled = jobOpening || mode !== 'grid' || !view.length;
   $('trash-open').disabled = jobOpening || trashBusy || !all.some((photo) => photo.flag === 'reject');
+  $('menu-preview').disabled = jobOpening || !view.length || mode === 'loupe';
+  $('menu-grid').disabled = mode === 'grid';
   $('empty').hidden = view.length > 0 || !jobVersion;
   $('empty-message').textContent = all.length ? 'Inga bilder matchar filtret.' : 'Den öppnade mappen innehåller inga bilder som kan visas.';
   $('empty-reset').hidden = !all.length;
@@ -414,7 +416,7 @@ async function mark(change) {
 }
 
 // ---------- kortkommandon ----------
-// Standard som i Photo Mechanic (Windows). Egna val sparas i localStorage 'keys' som { åtgärd: ['Ctrl+1', …] }.
+// Egna val sparas i localStorage 'keys' som { åtgärd: ['Ctrl+1', …] }.
 // `when` begränsar en åtgärd till rutnätet eller storbilden, så att samma tangent kan betyda olika saker där.
 const COLOR_ORDER = ['red', 'yellow', 'green', 'blue', 'purple'];
 const COLOR_NAME = { red: 'röd', yellow: 'gul', green: 'grön', blue: 'blå', purple: 'lila' };
@@ -455,21 +457,23 @@ const ACTIONS = [
   { id: 'sel-tagged', group: 'Markera', label: 'Markera valda', keys: ['Ctrl+T'], when: 'grid', run: () => selectWhere((p) => p.flag === 'pick') },
   { id: 'sel-add', group: 'Markera', label: 'Lägg till bilden i markeringen', keys: ['W'], run: () => { if (view[cur]) { sel.add(view[cur].id); renderGrid(); status(); } } },
   { id: 'sel-remove', group: 'Markera', label: 'Ta bort bilden ur markeringen', keys: ['D'], run: () => { if (view[cur]) { sel.delete(view[cur].id); renderGrid(); status(); } } },
+  { id: 'trash', group: 'Markera', label: 'Flytta avvisade bilder till Papperskorgen', keys: ['Delete'], run: () => $('trash-open').click() },
   ...COLOR_ORDER.map((c, k) => ({ id: `sel-color${k + 1}`, group: 'Markera', label: `Markera färg ${COLOR_NAME[c]}`, keys: [`Ctrl+Shift+${k + 1}`], when: 'grid', run: () => selectWhere((p) => p.color === c) })),
   ...[1, 2, 3, 4, 5].map((n) => ({ id: `sel-rate${n}`, group: 'Markera', label: `Markera ${n} ${n > 1 ? 'stjärnor' : 'stjärna'}`, keys: [`Alt+Shift+${n}`], when: 'grid', run: () => selectWhere((p) => p.rating === n) })),
   { id: 'sel-rated', group: 'Markera', label: 'Markera alla med betyg', keys: ['Alt+Shift+6'], when: 'grid', run: () => selectWhere((p) => p.rating > 0) },
   { id: 'sel-unrated', group: 'Markera', label: 'Markera alla utan betyg', keys: ['Alt+Shift+0'], when: 'grid', run: () => selectWhere((p) => !p.rating) },
 
   { id: 'view-all', group: 'Visa', label: 'Visa alla (filter av)', keys: ['F1'], run: () => resetFilters() },
-  { id: 'view-sel', group: 'Visa', label: 'Visa bara de markerade', keys: ['F2'], run: () => sel.size && changeFilter(() => { filt.ids = new Set(sel); }) },
+  { id: 'view-sel', group: 'Visa', label: 'Visa bara de markerade', keys: ['Shift+F2'], run: () => sel.size && changeFilter(() => { filt.ids = new Set(sel); }) },
   { id: 'view-tagged', group: 'Visa', label: 'Visa valda', keys: ['F3'], run: () => changeFilter(() => { filt.flag = new Set(['pick']); }) },
   { id: 'view-untagged', group: 'Visa', label: 'Visa ej valda', keys: ['F4'], run: () => changeFilter(() => { filt.flag = new Set(['none', 'reject']); }) },
   { id: 'refresh', group: 'Visa', label: 'Läs om mappen', keys: ['F5'], run: () => $('dir').value && openJob($('dir').value) },
 
   { id: 'meta', group: 'Verktyg', label: 'Metadata', keys: ['I'], run: () => togglePanel() },
-  { id: 'rename', group: 'Verktyg', label: 'Byt namn', keys: ['M', 'Ctrl+M', 'Enter'], when: 'grid', run: () => $('ren-open').click() },
-  { id: 'export', group: 'Verktyg', label: 'Exportera och skicka', keys: ['U', 'Ctrl+U', 'Ctrl+Alt+X'], run: () => $('exp-open').click() },
+  { id: 'rename', group: 'Verktyg', label: 'Byt namn', keys: ['F2', 'M', 'Ctrl+M', 'Enter'], when: 'grid', run: () => $('ren-open').click() },
+  { id: 'export', group: 'Verktyg', label: 'Exportera och skicka', keys: ['Ctrl+E', 'Ctrl+Shift+E', 'U', 'Ctrl+U', 'Ctrl+Alt+X'], run: () => $('exp-open').click() },
   { id: 'open', group: 'Verktyg', label: 'Öppna mapp', keys: ['Ctrl+O'], run: () => $('browse').click() },
+  { id: 'import', group: 'Verktyg', label: 'Importera bilder', keys: ['Ctrl+I', 'Ctrl+Shift+I', 'Ctrl+Alt+I'], run: () => $('import-open').click() },
   { id: 'search', group: 'Verktyg', label: 'Sök', keys: ['Ctrl+F'], run: () => $('search').focus() },
   { id: 'replace', group: 'Verktyg', label: 'Sök och ersätt i texterna', keys: ['Ctrl+Shift+F'], run: () => openReplace() },
   { id: 'live', group: 'Verktyg', label: 'Live från kameran', keys: ['Ctrl+Alt+G'], run: () => liveOpen() },
@@ -491,6 +495,7 @@ function updateShortcutLabels() {
     const key = shortcut(b.dataset.shortcut);
     const label = b.dataset.label ?? b.textContent;
     b.title = key ? `${label} (${key})` : label;
+    if (b.closest('.menu-items')) b.dataset.key = key;
   }
 }
 updateShortcutLabels();
@@ -576,7 +581,7 @@ function recordKey(a, cell) {
   };
   window.addEventListener('keydown', onKey, true);
 }
-$('keys-reset').onclick = () => { localStorage.removeItem('keys'); KEYS = keymap(); updateShortcutLabels(); renderKeys(); toast('Kortkommandona är som i Photo Mechanic igen.'); };
+$('keys-reset').onclick = () => { localStorage.removeItem('keys'); KEYS = keymap(); updateShortcutLabels(); renderKeys(); toast('Standardkommandona är återställda.'); };
 
 async function toggleFullscreen() {
   const w = window.__TAURI__.window?.getCurrentWindow?.();
@@ -628,9 +633,66 @@ async function showTwo(p) {
     .map(([id, label]) => shortcut(id) && `${shortcut(id)} ${label}`).filter(Boolean)].join(' · ');
 }
 
-// ---------- jobb ----------
-async function openJob(d) {
-  if (jobOpening || trashBusy || pendingMetadata()) return;
+// ---------- menyer och mappar ----------
+const appMenu = $('app-menu');
+function closeMenus(keep) {
+  for (const menu of appMenu.querySelectorAll('details[open]')) {
+    if (menu !== keep) menu.open = false;
+  }
+}
+appMenu.addEventListener('click', (e) => {
+  const menu = e.target.closest('details');
+  if (e.target.closest('summary')) closeMenus(menu);
+  const button = e.target.closest('button');
+  if (button && menu) {
+    if (menu.contains(document.activeElement)) menu.querySelector('summary').focus();
+    menu.open = false;
+  }
+});
+appMenu.addEventListener('keydown', (e) => {
+  const menu = e.target.closest('details');
+  if (!menu || e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
+  if (e.key === 'Escape' && menu.open) {
+    menu.querySelector('summary').focus();
+    menu.open = false;
+  } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+    if (!menu.open && ['Home', 'End'].includes(e.key)) return;
+    closeMenus(menu);
+    menu.open = true;
+    const buttons = [...menu.querySelectorAll('button:not(:disabled)')];
+    const current = buttons.indexOf(document.activeElement);
+    const last = buttons.length - 1;
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? last
+      : e.key === 'ArrowDown' ? (current + 1) % buttons.length : current <= 0 ? last : current - 1;
+    buttons[next]?.focus();
+  } else return;
+  e.preventDefault();
+  e.stopPropagation();
+});
+document.addEventListener('pointerdown', (e) => { if (!appMenu.contains(e.target)) closeMenus(); });
+document.addEventListener('focusin', (e) => closeMenus(e.target.closest('#app-menu details')));
+
+function readRecentFolders() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('recent-folders') || '[]');
+    return Array.isArray(saved) ? saved.filter((path) => typeof path === 'string' && path.trim()).slice(0, 8) : [];
+  } catch { return []; }
+}
+let recentFolders = readRecentFolders();
+function renderRecentFolders() {
+  $('recent-folders').replaceChildren(...(recentFolders.length ? recentFolders.map((path) => {
+    const button = el('button', 'recent-folder');
+    button.append(el('span', '', filename(path.replace(/[\\/]+$/, '')) || path), el('small', '', path));
+    button.title = path;
+    button.onclick = () => openJob(path);
+    return button;
+  }) : [el('p', 'menu-empty', 'Inga senaste mappar')]));
+}
+renderRecentFolders();
+
+async function openJob(d, { resetView = false } = {}) {
+  d = d.trim();
+  if (!d || jobOpening || trashBusy || pendingMetadata()) return false;
   jobOpening = true;
   $('folder-loading-path').textContent = d;
   $('folder-loading-path').title = d;
@@ -639,7 +701,7 @@ async function openJob(d) {
   status();
   let photos;
   try { photos = await invoke('open_job', { dir: d }); }
-  catch (e) { toast(e); return; }
+  catch (e) { toast(e); return false; }
   finally {
     jobOpening = false;
     $('folder-loading').hidden = true;
@@ -651,6 +713,12 @@ async function openJob(d) {
   edit = null;
   invoke('cloud_only').then((n) => n && toast(`${n} fil${n > 1 ? 'er' : ''} i mappen finns bara i molnet och visas inte. Välj "Behåll alltid på den här enheten" i OneDrive och öppna mappen igen.`)).catch(() => {});
   $('dir').value = d;
+  $('dir').title = d;
+  if (recentFolders[0] !== d) {
+    recentFolders = [d, ...recentFolders.filter((path) => path !== d)].slice(0, 8);
+    localStorage.setItem('recent-folders', JSON.stringify(recentFolders));
+    renderRecentFolders();
+  }
   pre.clear();
   metaCache.clear();
   lastPulled = 0;
@@ -658,12 +726,19 @@ async function openJob(d) {
   sel = new Set();
   cur = 0; anchor = 0;
   view = [];
-  applyFilter();
+  if (resetView) {
+    resetFilters();
+    grid.scrollTop = 0;
+    if (mode !== 'grid') setMode('grid');
+  } else applyFilter();
   grid.focus();
   sharpRefresh();
+  return true;
 }
 
 $('to-grid').onclick = () => setMode('grid');
+$('menu-grid').onclick = () => setMode('grid');
+$('menu-preview').onclick = openPreview;
 $('loupe').addEventListener('dblclick', () => setMode('grid'));
 // Inzoomat: klicka och dra för att flytta bilden (som att skrolla, men med handen).
 $('stage').addEventListener('pointerdown', (e) => {
@@ -754,13 +829,236 @@ $('filter-off').onclick = (e) => { e.currentTarget.blur(); resetFilters(); };
 $('empty-reset').onclick = resetFilters;
 // Kom igång visas när ingen mapp är öppen.
 const openHelp = () => { renderKeys(); $('help-dlg').showModal(); };
-$('help').onclick = $('welcome-help').onclick = openHelp;
+$('help').onclick = openHelp;
 $('welcome-open').onclick = () => $('browse').click();
+$('welcome-import').onclick = () => $('import-open').click();
 $('browse').onclick = async (e) => {
   e.currentTarget.blur();
-  const d = await window.__TAURI__.dialog.open({ directory: true, title: 'Välj mapp med bilder', defaultPath: $('dir').value.trim() || undefined });
+  const d = await chooseFolder('Välj mapp med bilder', $('dir').value);
   if (d) openJob(d);
 };
+
+// ---------- import ----------
+const importDialog = $('import-dialog');
+let choosingFolder = false;
+let importBusy = false, importDestination = '', importPreviewVersion = 0, importPreviewTimer = 0, importPreviewRunning = false, importReturnFocus;
+let importCards = [], cardPollBusy = false;
+const importSources = new Map(), pendingCards = new Set();
+const defaultImportTemplate = $('import-template').value;
+const importArgs = () => ({
+  sources: [...importSources.keys()],
+  destination: $('import-destination').value.trim(),
+  jobName: $('import-job').value.trim(),
+  template: $('import-template').value.trim(),
+});
+
+async function chooseFolder(title, path = '') {
+  if (choosingFolder) return null;
+  choosingFolder = true;
+  try { return await window.__TAURI__.dialog.open({ directory: true, title, defaultPath: path.trim() || undefined }); }
+  finally { choosingFolder = false; }
+}
+
+function renderImportSources() {
+  const rows = [...importSources].map(([path, label]) => {
+    const row = el('li', 'import-source');
+    const caption = el('span', '');
+    caption.append(el('strong', '', label), el('small', '', path));
+    const remove = el('button', '', 'Ta bort');
+    remove.type = 'button';
+    remove.setAttribute('aria-label', `Ta bort ${label}`);
+    remove.onclick = () => {
+      importSources.delete(path);
+      renderImportSources();
+      $('import-add-source').focus();
+      queueImportPreview();
+    };
+    row.append(caption, remove);
+    return row;
+  });
+  $('import-sources').replaceChildren(...rows);
+  $('import-sources').hidden = !rows.length;
+  $('import-source-empty').hidden = !!rows.length || importCards.length > 0;
+  const cards = importCards.filter(({ path }) => !importSources.has(path)).map(({ path, label }) => {
+    const button = el('button', '', label);
+    button.type = 'button'; button.title = path;
+    button.onclick = () => addImportSource(path, label);
+    return button;
+  });
+  $('import-cards').replaceChildren(...cards);
+  $('import-cards').hidden = cards.length === 0;
+}
+
+function addImportSource(path, label) {
+  if (importSources.has(path)) return;
+  importSources.set(path, label || filename(path.replace(/[\\/]+$/, '')) || path);
+  renderImportSources();
+  queueImportPreview();
+}
+
+function setImportProblems(problems = []) {
+  $('import-problems').replaceChildren(...problems.map((problem) => el('li', '', problem)));
+  $('import-problems').hidden = problems.length === 0;
+}
+
+function queueImportPreview() {
+  importPreviewVersion++;
+  clearTimeout(importPreviewTimer);
+  $('import-run').disabled = true;
+  $('import-examples').hidden = true;
+  $('import-progress').hidden = true;
+  $('import-open-destination').hidden = true;
+  setImportProblems();
+  const args = importArgs();
+  const missing = !args.sources.length ? 'Välj en källa.' : !args.destination ? 'Ange en målmapp.'
+    : !args.template ? 'Ange en namngivningsmall.' : '';
+  $('import-preview').textContent = missing || 'Kontrollerar filer och filnamn…';
+  if (!missing && !importPreviewRunning) {
+    importPreviewTimer = setTimeout(() => previewImport(args, importPreviewVersion), 250);
+  }
+}
+
+async function previewImport(args, version) {
+  importPreviewRunning = true;
+  try {
+    const plan = await invoke('import_preview', args);
+    if (version !== importPreviewVersion || !importDialog.open) return;
+    $('import-preview').textContent = plan.files
+      ? `${plan.files.toLocaleString('sv-SE')} ${plan.files === 1 ? 'fil' : 'filer'} · ${mb(plan.bytes)}`
+      : 'Källan innehåller inga filer att importera.';
+    $('import-examples').replaceChildren(...plan.examples.map((name) => el('li', '', name)));
+    $('import-examples').hidden = plan.examples.length === 0;
+    $('import-run').disabled = !plan.files;
+  } catch (error) {
+    if (version === importPreviewVersion && importDialog.open) {
+      $('import-preview').textContent = 'Importen kan inte starta.';
+      setImportProblems([String(error)]);
+    }
+  } finally {
+    importPreviewRunning = false;
+    if (version !== importPreviewVersion && importDialog.open && !importBusy) queueImportPreview();
+  }
+}
+
+function openImport() {
+  if (importDialog.open || jobOpening || trashBusy || expBusy || dngRunning || choosingFolder
+      || document.querySelector('dialog[open]') || pendingMetadata()) return false;
+  importSources.clear();
+  $('import-job').value = '';
+  $('import-destination').value = '';
+  $('import-template').value = localStorage.getItem('import-template') || defaultImportTemplate;
+  renderImportSources();
+  queueImportPreview();
+  const active = document.activeElement;
+  importReturnFocus = active?.closest('#app-menu details')?.querySelector('summary') || active;
+  importDialog.showModal();
+  return true;
+}
+$('import-open').onclick = () => {
+  if (!openImport()) return;
+  for (const { path, label } of importCards) {
+    if (importCards.length === 1 || pendingCards.has(path)) addImportSource(path, label);
+  }
+  pendingCards.clear();
+};
+$('import-add-source').onclick = async () => {
+  const path = await chooseFolder('Välj källa att importera från');
+  if (path && importDialog.open) addImportSource(path);
+};
+$('import-browse-destination').onclick = async () => {
+  const path = await chooseFolder('Välj målmapp för importen', $('import-destination').value);
+  if (!path || !importDialog.open) return;
+  $('import-destination').value = path;
+  queueImportPreview();
+};
+for (const id of ['import-job', 'import-template', 'import-destination']) $(id).oninput = queueImportPreview;
+$('import-cancel').onclick = () => importDialog.close();
+importDialog.addEventListener('cancel', (e) => { if (importBusy) e.preventDefault(); });
+importDialog.addEventListener('close', () => {
+  importPreviewVersion++;
+  clearTimeout(importPreviewTimer);
+  if (document.activeElement === document.body) importReturnFocus?.focus();
+});
+async function openImportDestination() {
+  if (await openJob(importDestination, { resetView: true })) {
+    importDialog.close();
+    grid.focus();
+    return true;
+  }
+  return false;
+}
+$('import-open-destination').onclick = openImportDestination;
+
+$('import-form').onsubmit = async (e) => {
+  e.preventDefault();
+  if (importBusy || $('import-run').disabled) return;
+  const args = importArgs();
+  importDestination = args.destination;
+  importBusy = $('import-options').disabled = $('import-run').disabled = $('import-cancel').disabled = true;
+  $('import-open-destination').hidden = true;
+  $('import-examples').hidden = true;
+  $('import-progress').removeAttribute('value');
+  $('import-progress').hidden = false;
+  $('import-preview').textContent = 'Kopierar och verifierar…';
+  setImportProblems();
+  try {
+    const result = await invoke('import_run', args);
+    localStorage.setItem('import-template', args.template);
+    const parts = [`${result.imported} importerade`, result.duplicates && `${result.duplicates} redan kopierade eller dubbletter`,
+      result.failed && `${result.failed} med fel`, result.pending && `${result.pending} kvar`].filter(Boolean);
+    if (!result.failed && !result.pending && !result.problems.length) {
+      if (await openImportDestination()) {
+        toast(`Import klar. ${parts.join(', ')}.`);
+        return;
+      }
+      result.problems.push('Importen är klar, men målmappen kunde inte öppnas.');
+    }
+    $('import-preview').textContent = parts.join(' · ');
+    setImportProblems(result.problems);
+    $('import-open-destination').hidden = !result.imported && !result.duplicates;
+  } catch (error) {
+    $('import-preview').textContent = 'Importen kunde inte slutföras.';
+    setImportProblems([String(error)]);
+  } finally {
+    importBusy = $('import-options').disabled = $('import-run').disabled = $('import-cancel').disabled = false;
+    $('import-progress').hidden = true;
+  }
+};
+
+window.__TAURI__.event.listen('import-progress', ({ payload }) => {
+  if (!importBusy || !payload.total) return;
+  const progress = $('import-progress');
+  progress.max = payload.total; progress.value = payload.done;
+  const perSource = Array.isArray(payload.sources) ? payload.sources.map((s) => `${s.label}: ${s.done}/${s.total}`).join(' · ') : '';
+  $('import-preview').textContent = `Kopierar och verifierar ${payload.done} av ${payload.total} filer…${perSource ? ` ${perSource}` : ''}`;
+});
+
+async function pollImportCards() {
+  if (cardPollBusy) return;
+  cardPollBusy = true;
+  try {
+    const found = await invoke('import_cards');
+    if (!Array.isArray(found)) return;
+    const oldPaths = new Set(importCards.map((card) => card.path));
+    const newPaths = new Set(found.map((card) => card.path));
+    for (const { path } of found) if (!oldPaths.has(path)) pendingCards.add(path);
+    for (const path of pendingCards) if (!newPaths.has(path)) pendingCards.delete(path);
+    const changed = oldPaths.size !== newPaths.size || [...oldPaths].some((path) => !newPaths.has(path));
+    importCards = found;
+    if (importBusy || choosingFolder) return;
+    if (changed && importDialog.open) {
+      renderImportSources();
+      if ([...importSources.keys()].some((path) => oldPaths.has(path) && !newPaths.has(path))) queueImportPreview();
+    }
+    if (!pendingCards.size || jobOpening || editSaving || editChanges().length || appMenu.querySelector('details[open]')) return;
+    if (importDialog.open || openImport()) {
+      for (const { path, label } of found) if (pendingCards.has(path)) addImportSource(path, label);
+      pendingCards.clear();
+    }
+  } catch { /* Ett tillfälligt övervakningsfel påverkar inte manuell import. */ }
+  finally { cardPollBusy = false; }
+}
+
 $('mark-pick').onclick = () => toggleFlag('pick');
 $('mark-reject').onclick = () => toggleFlag('reject');
 $('select-all').onclick = () => selectWhere(() => true);
@@ -773,7 +1071,7 @@ $('trash-open').onclick = () => {
   const dialog = $('trash-dialog');
   const confirm = $('trash-confirm');
   const close = $('trash-close');
-  $('trash-message').textContent = `Flytta ${ids.length} avvisad${ids.length === 1 ? ' bild' : 'e bilder'} till Urvals papperskorg? Det gäller hela den öppna mappen, inklusive undermappar och bilder som döljs av filtret.`;
+  $('trash-message').textContent = `Flytta ${ids.length} avvisad${ids.length === 1 ? ' bild' : 'e bilder'} till Papperskorgen i Windows? Det gäller hela den öppna mappen, inklusive undermappar och bilder som döljs av filtret.`;
   $('trash-errors').replaceChildren();
   confirm.hidden = false;
   confirm.disabled = false;
@@ -784,7 +1082,7 @@ $('trash-open').onclick = () => {
     trashBusy = true;
     confirm.disabled = true;
     close.disabled = true;
-    $('trash-message').textContent = 'Flyttar avvisade bilder till Urvals papperskorg…';
+    $('trash-message').textContent = 'Flyttar avvisade bilder till Papperskorgen i Windows…';
     try {
       const result = await invoke('trash_rejected', { ids });
       const remaining = new Set(result.photos.map((photo) => photo.id));
@@ -795,7 +1093,7 @@ $('trash-open').onclick = () => {
       }
       all = result.photos;
       applyFilter();
-      const message = `Flyttade till Urvals papperskorg: ${result.moved}.`;
+      const message = `Flyttade till Papperskorgen i Windows: ${result.moved}.`;
       if (!result.errors.length) { dialog.close(); toast(message); }
       else {
         $('trash-message').textContent = message;
@@ -1147,17 +1445,19 @@ $('ren-rollback').onclick = () => renApply('rollback');
 let expTimer = 0, expCheck = 0, expOk = false, expBusy = false;
 let expSelectedIds = [], expVisibleIds = [];
 const expIds = () => $('exp-sel').checked ? expSelectedIds : expVisibleIds;
+const expSocialPreset = () => expTarget() || $('exp-profile').value ? '' : $('exp-social').value;
 const expArgs = () => ({
   ids: expIds(),
   dest: $('exp-dest').value,
   original: $('exp-mode').value === 'original',
+  socialPreset: expSocialPreset(),
   size: +$('exp-size').value,
   quality: Math.min(100, Math.max(1, parseInt($('exp-quality').value || '90', 10) || 90)),
   watermark: $('exp-watermark').checked,
   profile: $('exp-profile').value,
   correction: $('exp-correct').value,
 });
-let expProfiles = [], expDests = [];
+let expProfiles = [], expDests = [], expSocialPresets = [];
 // Tom = export till en mapp; annars namnet på en mottagare (uppladdning via kön).
 const expTarget = () => $('exp-target').value;
 const sendArgs = () => ({ ...expArgs(), destination: expTarget(), resend: $('exp-resend').checked });
@@ -1173,6 +1473,7 @@ function expTargetChanged() {
   $('exp-dest-row').hidden = !!t;
   $('exp-resend-row').hidden = !t;
   $('exp-title').textContent = t ? `Skicka till ${t}` : 'Exportera';
+  expSocialChanged();
   updateExportButton();
   if (d?.profile && expProfiles.some((p) => p.name === d.profile)) {
     $('exp-profile').value = d.profile;
@@ -1180,6 +1481,24 @@ function expTargetChanged() {
   }
 }
 $('exp-target').addEventListener('change', expTargetChanged);
+
+function expSocialChanged() {
+  const preset = expSocialPresets.find((item) => item.id === expSocialPreset());
+  const restricted = !!expTarget() || !!$('exp-profile').value;
+  $('exp-social-row').hidden = !!expTarget();
+  $('exp-social').disabled = restricted;
+  $('exp-social-note').hidden = !preset;
+  $('exp-manual-help').hidden = !!preset;
+  for (const id of ['exp-mode', 'exp-size', 'exp-quality']) $(id).closest('label').hidden = !!preset;
+  if (!preset) return;
+  const dimensions = preset.width
+    ? `${preset.width} × ${preset.height} px, centrerad beskärning`
+    : preset.max_edge ? `Långsida högst ${preset.max_edge} px, hela bilden` : 'Full storlek, hela bilden';
+  const limit = preset.max_bytes ? `, högst ${preset.max_bytes / 1_000_000} MB per bild` : '';
+  $('exp-social-note').textContent = `JPEG i sRGB. ${dimensions}${limit}. Metadata tas bort. ${preset.note}`;
+  $('exp-social-note').title = preset.source;
+}
+$('exp-social').addEventListener('change', expSocialChanged);
 
 async function expPreview() {
   const checkId = ++expCheck;
@@ -1207,6 +1526,7 @@ async function expPreview() {
 
 // En profil sätter format, storlek och kvalitet; de kan ändras efteråt.
 $('exp-profile').addEventListener('change', () => {
+  expSocialChanged();
   const pr = expProfiles.find((x) => x.name === $('exp-profile').value);
   $('exp-profile-note').hidden = !pr;
   if (!pr) return;
@@ -1218,7 +1538,7 @@ $('exp-profile').addEventListener('change', () => {
   if (pr.quality) $('exp-quality').value = pr.quality;
 });
 
-for (const id of ['exp-dest', 'exp-mode', 'exp-size', 'exp-quality', 'exp-sel', 'exp-view', 'exp-profile', 'exp-correct', 'exp-target', 'exp-resend']) {
+for (const id of ['exp-dest', 'exp-mode', 'exp-size', 'exp-quality', 'exp-sel', 'exp-view', 'exp-profile', 'exp-social', 'exp-correct', 'exp-target', 'exp-resend']) {
   $(id).addEventListener(['exp-dest', 'exp-quality', 'exp-correct'].includes(id) ? 'input' : 'change', () => {
     expCheck++;
     expOk = false;
@@ -1294,9 +1614,24 @@ $('exp-open').onclick = () => {
   clearTimeout(expTimer);
   $('exp-progress').hidden = true;
   $('exp').showModal();
-  Promise.all([invoke('profiles'), invoke('destinations')]).then(([ps, ds]) => {
+  const socialPresets = invoke('social_presets').catch((e) => { toast(`Snabbinställningarna kunde inte läsas: ${e}`); return []; });
+  Promise.all([invoke('profiles'), invoke('destinations'), socialPresets]).then(([ps, ds, presets]) => {
     expProfiles = ps;
     expDests = ds;
+    expSocialPresets = presets;
+    const social = $('exp-social'), keepSocial = social.value;
+    const groups = new Map();
+    for (const item of expSocialPresets) {
+      if (!groups.has(item.platform)) groups.set(item.platform, []);
+      groups.get(item.platform).push(new Option(`${item.platform} – ${item.placement}`, item.id));
+    }
+    social.replaceChildren(new Option('Egen export', ''), ...[...groups].map(([platform, options]) => {
+      const group = document.createElement('optgroup');
+      group.label = platform;
+      group.append(...options);
+      return group;
+    }));
+    social.value = expSocialPresets.some((item) => item.id === keepSocial) ? keepSocial : '';
     const s = $('exp-profile'), keep = s.value;
     s.replaceChildren(new Option('Ingen profil', ''), ...ps.map((p) => new Option(p.name, p.name)));
     s.value = ps.some((p) => p.name === keep) ? keep : '';
@@ -1709,10 +2044,12 @@ async function saveReport() {
   const ready = () => invoke('app_ready').catch(() => {});
   const m = args.indexOf('--video-matrix');
   if (m >= 0 && args[m + 1]) { ready(); return runMatrix(args[m + 1]); }
-  const d = args.find((a) => !a.startsWith('--'));
-  if (!d) return ready();
+  const requested = args.find((a) => !a.startsWith('--'));
   await ready();
-  await openJob(d);
+  const d = requested || recentFolders[0];
+  if (d && !await openJob(d)) $('welcome-message').textContent = `Mappen kunde inte öppnas. Välj en annan mapp eller försök igen under Arkiv › Senaste mappar.`;
+  pollImportCards();
+  setInterval(pollImportCards, 2000);
   if (args.includes('--loupe') && view.length) setMode('loupe');
   if (args.includes('--zoom') && view.length) { setMode('loupe'); toggleZoom(); } // för tester utan tangentbord
   // För skärmbildstester (bench/shot.ps1 -Click): `--click id,wait:2000,id` trycker på knappar i appen själv,

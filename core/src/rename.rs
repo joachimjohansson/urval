@@ -41,12 +41,12 @@ pub struct Plan {
 
 // ---------- mall ----------
 
-enum Part {
+pub(crate) enum Part {
     Lit(String),
     Tok(String, Option<String>),
 }
 
-fn parse(template: &str) -> Result<Vec<Part>, String> {
+pub(crate) fn parse(template: &str) -> Result<Vec<Part>, String> {
     let mut parts = vec![];
     let mut rest = template;
     while let Some(i) = rest.find('{') {
@@ -65,7 +65,7 @@ fn parse(template: &str) -> Result<Vec<Part>, String> {
             "jobb" | "job" => "jobb",
             "kamera" | "camera" => "kamera",
             "original" => "original",
-            "löpnr" | "lopnr" | "seq" => "löpnr",
+            "löpnr" | "lopnr" | "seq" | "nr" => "löpnr",
             other => return Err(format!("okänt fält {{{other}}} (använd datum, tid, jobb, kamera, original, löpnr)")),
         };
         if name == "löpnr" {
@@ -90,15 +90,15 @@ fn clean(s: &str) -> String {
     s.chars().map(|c| if FORBIDDEN.contains(&c) || c.is_control() { '-' } else { c }).collect::<String>().trim().replace(' ', "-")
 }
 
-struct Ctx<'a> {
-    t_ns: i64,
-    job: &'a str,
-    camera: &'a str,
-    original: &'a str,
-    seq: u64,
+pub(crate) struct Ctx<'a> {
+    pub(crate) t_ns: i64,
+    pub(crate) job: &'a str,
+    pub(crate) camera: &'a str,
+    pub(crate) original: &'a str,
+    pub(crate) seq: u64,
 }
 
-fn render(parts: &[Part], c: &Ctx) -> String {
+pub(crate) fn render(parts: &[Part], c: &Ctx) -> String {
     let (y, mo, d, h, mi, s, _) = meta::civil(c.t_ns);
     let date = |fmt: &str| {
         fmt.replace("YYYY", &format!("{y:04}")).replace("YY", &format!("{:02}", y % 100)).replace("MM", &format!("{mo:02}")).replace("DD", &format!("{d:02}"))
@@ -133,7 +133,7 @@ fn names_on_disk(job: &Path) -> io::Result<HashSet<String>> {
     Ok(std::fs::read_dir(job)?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
 }
 
-fn name_problem(name: &str, job: &Path) -> Option<String> {
+pub(crate) fn name_problem(name: &str, job: &Path) -> Option<String> {
     let s = stem(name);
     if s.trim().is_empty() {
         return Some(format!("\"{name}\": tomt namn"));

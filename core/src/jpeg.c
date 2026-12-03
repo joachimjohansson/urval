@@ -6,6 +6,7 @@
 #include <string.h>
 #include <setjmp.h>
 #include <jpeglib.h>
+#include <lcms2.h>
 
 struct fu_err {
     struct jpeg_error_mgr pub;
@@ -15,7 +16,25 @@ static void on_error(j_common_ptr c) { longjmp(((struct fu_err *)c->err)->jb, 1)
 
 void fu_free(void *p) { free(p); }
 
-static unsigned char *decode_scaled(const unsigned char *in, unsigned long len, int max_edge, int *w, int *h) {
+static void convert_to_srgb(struct jpeg_decompress_struct *d, unsigned char *pixels, int w, int h) {
+    unsigned char *icc = NULL;
+    unsigned int len = 0;
+    if (!jpeg_read_icc_profile(d, &icc, &len)) return;
+    cmsHPROFILE input = cmsOpenProfileFromMem(icc, len);
+    cmsHPROFILE output = cmsCreate_sRGBProfile();
+    if (input && output && cmsGetColorSpace(input) == cmsSigRgbData) {
+        cmsHTRANSFORM transform = cmsCreateTransform(input, TYPE_RGB_8, output, TYPE_RGB_8, INTENT_PERCEPTUAL, 0);
+        if (transform) {
+            cmsDoTransform(transform, pixels, pixels, (cmsUInt32Number)w * h);
+            cmsDeleteTransform(transform);
+        }
+    }
+    if (input) cmsCloseProfile(input);
+    if (output) cmsCloseProfile(output);
+    free(icc);
+}
+
+static unsigned char *decode_scaled(const unsigned char *in, unsigned long len, int max_edge, int srgb, int *w, int *h) {
     struct jpeg_decompress_struct d;
     struct fu_err e;
     unsigned char *volatile buf = NULL;
@@ -28,7 +47,9 @@ static unsigned char *decode_scaled(const unsigned char *in, unsigned long len, 
     }
     jpeg_create_decompress(&d);
     jpeg_mem_src(&d, in, len);
+    if (srgb) jpeg_save_markers(&d, JPEG_APP0 + 2, 0xffff);
     jpeg_read_header(&d, TRUE);
+    if (srgb && (size_t)d.image_width * d.image_height > 100000000) longjmp(e.jb, 1);
     unsigned long long_edge = d.image_width > d.image_height ? d.image_width : d.image_height;
     unsigned denom = 1;
     while (max_edge > 0 && denom < 8 && long_edge / (denom * 2) >= (unsigned long)max_edge) denom *= 2;
@@ -44,6 +65,7 @@ static unsigned char *decode_scaled(const unsigned char *in, unsigned long len, 
         unsigned char *row = buf + (size_t)d.output_scanline * (size_t)*w * 3;
         jpeg_read_scanlines(&d, &row, 1);
     }
+    if (srgb) convert_to_srgb(&d, buf, *w, *h);
     jpeg_finish_decompress(&d);
     jpeg_destroy_decompress(&d);
     return buf;
@@ -51,7 +73,7 @@ static unsigned char *decode_scaled(const unsigned char *in, unsigned long len, 
 
 /* Full avkodning till RGB8 (för tester och senare skärpeanalys). Frigörs med fu_free. */
 unsigned char *fu_jpeg_decode_rgb(const unsigned char *in, unsigned long len, int *w, int *h) {
-    return decode_scaled(in, len, 0, w, h);
+    return decode_scaled(in, len, 0, 0, w, h);
 }
 
 /* Bilinjär nedskalning; används bara för faktorer under 2 efter DCT-skalningen. */
@@ -93,26 +115,44 @@ static unsigned char *halve(const unsigned char *src, int w, int h, int *nw, int
     return dst;
 }
 
-/* EXIF-orientering 3 (180°), 6 (90° medurs), 8 (90° moturs). Speglade varianter (2, 4, 5, 7) behandlas som 1. */
+/* EXIF-orientering, inklusive speglade varianter. */
 static unsigned char *rotate(const unsigned char *src, int w, int h, int orientation, int *nw, int *nh) {
-    if (orientation != 3 && orientation != 6 && orientation != 8) {
+    if (orientation < 2 || orientation > 8) {
         *nw = w;
         *nh = h;
         return NULL;
     }
-    *nw = orientation == 3 ? w : h;
-    *nh = orientation == 3 ? h : w;
+    *nw = orientation < 5 ? w : h;
+    *nh = orientation < 5 ? h : w;
     unsigned char *dst = malloc((size_t)w * h * 3);
     if (!dst) return NULL;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
             int dx, dy;
-            if (orientation == 3) { dx = w - 1 - x; dy = h - 1 - y; }
-            else if (orientation == 6) { dx = h - 1 - y; dy = x; }
-            else { dx = y; dy = w - 1 - x; }
+            switch (orientation) {
+                case 2: dx = w - 1 - x; dy = y; break;
+                case 3: dx = w - 1 - x; dy = h - 1 - y; break;
+                case 4: dx = x; dy = h - 1 - y; break;
+                case 5: dx = y; dy = x; break;
+                case 6: dx = h - 1 - y; dy = x; break;
+                case 7: dx = h - 1 - y; dy = w - 1 - x; break;
+                default: dx = y; dy = w - 1 - x; break;
+            }
             memcpy(dst + ((size_t)dy * *nw + dx) * 3, src + ((size_t)y * w + x) * 3, 3);
         }
     return dst;
+}
+
+unsigned char *fu_jpeg_decode_social_rgb(const unsigned char *in, unsigned long len, int orientation, int *w, int *h) {
+    unsigned char *img = decode_scaled(in, len, 0, 1, w, h);
+    if (!img || orientation < 2 || orientation > 8) return img;
+    unsigned char *rotated = rotate(img, *w, *h, orientation, w, h);
+    free(img);
+    return rotated;
+}
+
+unsigned char *fu_resize_social_rgb(const unsigned char *src, int w, int h, int nw, int nh) {
+    return resize(src, w, h, nw, nh);
 }
 
 int fu_jpeg_encode_rgb(const unsigned char *rgb, int w, int h, int quality, unsigned char **out, unsigned long *out_len) {
@@ -150,7 +190,7 @@ int fu_jpeg_encode_rgb(const unsigned char *rgb, int w, int h, int quality, unsi
 int fu_jpeg_preview(const unsigned char *in, unsigned long len, int max_edge, int orientation, int quality,
                     unsigned char **out, unsigned long *out_len, int *out_w, int *out_h) {
     int w, h;
-    unsigned char *img = decode_scaled(in, len, max_edge, &w, &h);
+    unsigned char *img = decode_scaled(in, len, max_edge, 0, &w, &h);
     if (!img) return -1;
     int long_edge = w > h ? w : h;
     if (max_edge > 0 && long_edge > max_edge) {
@@ -164,8 +204,9 @@ int fu_jpeg_preview(const unsigned char *in, unsigned long len, int max_edge, in
     }
     int rw, rh;
     unsigned char *rot = rotate(img, w, h, orientation, &rw, &rh);
-    if (rot) {
+    if (orientation >= 2 && orientation <= 8) {
         free(img);
+        if (!rot) return -2;
         img = rot;
     }
     *out_w = rw;

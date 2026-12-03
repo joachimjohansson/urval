@@ -11,6 +11,7 @@ use crate::exiftool::ExifTool;
 use crate::preview::{self, jpeg_orientation, take};
 use crate::fields::{self, TEXT_FIELDS};
 use crate::profile::{ascii_name, Issue, Profile};
+use crate::social;
 use crate::xmp;
 use rusqlite::{params, Connection};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -28,6 +29,7 @@ pub enum Mode {
     Original,
     /// `max_edge` 0 = full storlek. `watermark`: lägg på vattenmärket (crate::watermark).
     Jpeg { max_edge: u32, quality: i32, watermark: bool },
+    Social { preset: &'static social::Preset, watermark: bool },
 }
 
 /// Vilka bilder som exporteras; alla villkor måste gälla.
@@ -180,7 +182,7 @@ pub fn plan_for(c: &Connection, job: &Path, dest: &Path, sel: &Selection, mode: 
                     p.items.push(Planned { id: r.0, src: r.1.clone(), out: r.1.clone(), raw, sidecar: raw.then(|| xmp::sidecar_rel(&r.1)), text: r.5.clone() });
                 }
             }
-            Mode::Jpeg { .. } => {
+            Mode::Jpeg { .. } | Mode::Social { .. } => {
                 // Kamerans JPEG om paret har en, annars RAW-filen, annars en annan stillbild (HEIC, TIFF, PNG …).
                 let pick = m.iter().find(|r| is_jpeg(&r.1)).or_else(|| m.iter().find(|r| is_raw(&r.1))).or_else(|| m.iter().find(|r| preview::is_ffmpeg_still(Path::new(&r.1))));
                 match pick {
@@ -344,6 +346,22 @@ fn render(path: &Path, raw: bool, max_edge: u32, quality: i32) -> Result<(Vec<u8
     preview::scale_jpeg_q(&bytes, max_edge, o, quality).map(|r| (r.0, false, warn))
 }
 
+fn render_social(
+    path: &Path, raw: bool, preset: &social::Preset, wm: Option<&(crate::watermark::Watermark, crate::watermark::Logo)>,
+) -> Result<(Vec<u8>, bool, Option<String>), String> {
+    let (jpeg, orientation, decoded_raw) = if raw {
+        let (jpeg, decoded_raw, _) = render(path, true, 0, 98)?;
+        (jpeg, 1, decoded_raw)
+    } else {
+        let (jpeg, orientation) = preview::source_jpeg(path, &crate::sched::Io::none())?;
+        (jpeg, orientation, false)
+    };
+    let (out, enlarged) = preset.encode(&jpeg, orientation, wm)
+        .map_err(|err| format!("{}: {err}", path.display()))?;
+    let warning = enlarged.then(|| format!("{}: bilden har förstorats till {} × {} px", path.display(), preset.width, preset.height));
+    Ok((out, decoded_raw, warning))
+}
+
 /// Skriver en ny fil via `.part` och en flytt som vägrar skriva över.
 fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let part = copy::part_path(path);
@@ -412,7 +430,7 @@ pub fn run(job: &Path, dest: &Path, plan: &Plan, mode: Mode, threads: usize, pro
     std::fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     // Vattenmärket läses en gång; saknas bilden stoppas exporten innan något skrivs.
     let wm = match mode {
-        Mode::Jpeg { watermark: true, .. } => {
+        Mode::Jpeg { watermark: true, .. } | Mode::Social { watermark: true, .. } => {
             let w = crate::watermark::load();
             if w.image.is_empty() {
                 return Err("välj en bild för vattenmärket under Inställningar".into());
@@ -422,12 +440,17 @@ pub fn run(job: &Path, dest: &Path, plan: &Plan, mode: Mode, threads: usize, pro
         }
         _ => None,
     };
-    let mut et = ExifTool::start().map_err(|e| format!("metadata kan inte skrivas: {e}"))?;
+    let mut et = if matches!(mode, Mode::Social { .. }) {
+        None
+    } else {
+        Some(ExifTool::start().map_err(|e| format!("metadata kan inte skrivas: {e}"))?)
+    };
     let rep = Mutex::new(Report::default());
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let ok: Vec<Mutex<bool>> = plan.items.iter().map(|_| Mutex::new(false)).collect();
     std::thread::scope(|s| {
-        for _ in 0..threads.max(1) {
+        let workers = if matches!(mode, Mode::Social { .. }) { threads.clamp(1, 2) } else { threads.max(1) };
+        for _ in 0..workers {
             s.spawn(|| {
                 let mut buf = Buf::new();
                 loop {
@@ -436,6 +459,8 @@ pub fn run(job: &Path, dest: &Path, plan: &Plan, mode: Mode, threads: usize, pro
                     let (src, out) = (job.join(&it.src), dest.join(&it.out));
                     let r = match mode {
                         Mode::Original => copy::copy_verified(&src, &out, &mut buf, &mut |_| Ok(())).map(|_| (false, None)).map_err(|e| format!("{}: {e}", it.src)),
+                        Mode::Social { preset, .. } => render_social(&src, it.raw, preset, wm.as_ref())
+                            .and_then(|(bytes, decoded_raw, warning)| write_new(&out, &bytes).map(|_| (decoded_raw, warning))),
                         Mode::Jpeg { max_edge, quality, .. } => render(&src, it.raw, max_edge, quality).and_then(|(b, dec, w)| {
                             let b = match &wm {
                                 Some((wm, logo)) => crate::watermark::apply(&b, wm, logo, quality).map_err(|e| format!("{}: {e}", it.src))?,
@@ -468,6 +493,10 @@ pub fn run(job: &Path, dest: &Path, plan: &Plan, mode: Mode, threads: usize, pro
         if !*ok.lock().unwrap() {
             continue;
         }
+        let Some(et) = et.as_mut() else {
+            rep.exported += 1;
+            continue;
+        };
         let out = dest.join(&it.out);
         let mut args: Vec<String> = ["-overwrite_original", "-sep", ", "].iter().map(|s| s.to_string()).collect();
         let target = match (mode, &it.sidecar) {
@@ -498,6 +527,7 @@ pub fn run(job: &Path, dest: &Path, plan: &Plan, mode: Mode, threads: usize, pro
                 args.extend(text_args(&it.text, true, false));
                 out.clone()
             }
+            (Mode::Social { .. }, _) => unreachable!(),
         };
         if args.len() > 3 || matches!(mode, Mode::Jpeg { .. }) {
             args.push(target.to_string_lossy().into_owned());

@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex};
 use tauri::{http::Response, Emitter, Manager, State};
 
 mod folder_view;
+mod import_cards;
+mod import_commands;
 mod trash;
 use folder_view::{Folder, FolderView};
 
@@ -866,6 +868,11 @@ fn profiles() -> Result<Vec<profile::Profile>, String> {
     profile::list()
 }
 
+#[tauri::command]
+fn social_presets() -> &'static [urval_core::social::Preset] {
+    urval_core::social::PRESETS
+}
+
 struct FolderExport {
     dir: PathBuf,
     destination: PathBuf,
@@ -965,16 +972,28 @@ fn export_mode(original: bool, size: u32, quality: i32, watermark: bool) -> expo
     }
 }
 
+fn local_export_mode(original: bool, size: u32, quality: i32, watermark: bool, social_preset: Option<&str>, profile: &str) -> Result<export::Mode, String> {
+    let Some(id) = social_preset.filter(|id| !id.is_empty()) else {
+        return Ok(export_mode(original, size, quality, watermark));
+    };
+    if !profile.is_empty() {
+        return Err("Välj antingen ett socialt snabbval eller en mottagarprofil".into());
+    }
+    let preset = urval_core::social::PRESETS.iter().find(|p| p.id == id).ok_or("okänt socialt snabbval")?;
+    Ok(export::Mode::Social { preset, watermark })
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-fn export_preview(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, watermark: bool, profile: String, correction: String, st: State<AppState>) -> Result<ExportPreview, String> {
+fn export_preview(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, watermark: bool, profile: String, correction: String, social_preset: Option<String>, st: State<AppState>) -> Result<ExportPreview, String> {
     let g = st.job.lock().unwrap();
     let job = g.as_ref().ok_or("inget jobb öppet")?;
     let dest = PathBuf::from(dest.trim());
     if dest.as_os_str().is_empty() {
         return Ok(ExportPreview { photos: 0, files: 0, problems: vec!["ange en leveransmapp".into()], issues: vec![] });
     }
-    let (preview, _) = plan_export(job, &dest, &ids, export_mode(original, size, quality, watermark), &profile, &correction)?;
+    let mode = local_export_mode(original, size, quality, watermark, social_preset.as_deref(), &profile)?;
+    let (preview, _) = plan_export(job, &dest, &ids, mode, &profile, &correction)?;
     Ok(preview)
 }
 
@@ -1070,15 +1089,17 @@ async fn send_run(ids: Vec<i64>, destination: String, original: bool, size: u32,
 /// Exporterar utanför huvudtråden och skickar händelsen "export-progress" med (klara, totalt).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-async fn export_run(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, watermark: bool, profile: String, correction: String, app: tauri::AppHandle) -> Result<ExportResult, String> {
+async fn export_run(ids: Vec<i64>, dest: String, original: bool, size: u32, quality: i32, watermark: bool, profile: String, correction: String, social_preset: Option<String>, app: tauri::AppHandle) -> Result<ExportResult, String> {
     use tauri::Emitter;
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
-        let mode = export_mode(original, size, quality, watermark);
+        let mode = local_export_mode(original, size, quality, watermark, social_preset.as_deref(), &profile)?;
+        let dest = PathBuf::from(dest.trim());
+        if dest.as_os_str().is_empty() { return Err("ange en leveransmapp".into()); }
         let (preview, plans) = {
             let g = st.job.lock().unwrap();
             let job = g.as_ref().ok_or("inget jobb öppet")?;
-            plan_export(job, &PathBuf::from(dest.trim()), &ids, mode, &profile, &correction)?
+            plan_export(job, &dest, &ids, mode, &profile, &correction)?
         };
         preview.check()?;
         let threads = sched::Scheduler::default_threads();
@@ -1285,9 +1306,9 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, text_fields, profiles, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
-            startup_args, save_report, quit
+            startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run
         ])
         .run(tauri::generate_context!())
         .expect("kunde inte starta Urval");

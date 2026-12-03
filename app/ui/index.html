@@ -14,25 +14,48 @@
     <symbol id="i-star" viewBox="0 0 16 16"><path d="M8 1.8l1.85 3.9 4.25.55-3.1 2.95.8 4.2L8 11.35 4.2 13.4l.8-4.2-3.1-2.95 4.25-.55z" fill="currentColor"/></symbol>
   </svg>
   <header id="bar">
-    <div class="group grow">
-      <input id="dir" placeholder="Mapp med bilder (Enter öppnar)" spellcheck="false" aria-label="Mapp med bilder">
-      <button id="browse" title="Välj en mapp i Utforskaren och öppna den">Välj mapp…</button>
-    </div>
-    <div class="group">
+    <nav id="app-menu" aria-label="Programmenyer">
+      <details>
+        <summary>Arkiv</summary>
+        <div class="menu-items">
+          <button id="browse" data-shortcut="open">Öppna mapp…</button>
+          <button id="import-open" data-shortcut="import">Importera…</button>
+          <button id="exp-open" data-shortcut="export" data-label="Exportera och leverera">Exportera…</button>
+          <div class="menu-heading">Senaste mappar</div>
+          <div id="recent-folders"></div>
+        </div>
+      </details>
+      <details>
+        <summary>Bild</summary>
+        <div class="menu-items">
+          <button id="select-all" disabled data-shortcut="sel-all">Markera alla</button>
+          <button id="ren-open" data-shortcut="rename">Byt namn…</button>
+          <button id="dng-open">Konvertera till DNG…</button>
+          <button id="trash-open" disabled data-shortcut="trash">Flytta avvisade till Papperskorgen…</button>
+        </div>
+      </details>
+      <details>
+        <summary>Visa</summary>
+        <div class="menu-items">
+          <button id="menu-grid">Rutnät</button>
+          <button id="menu-preview" data-shortcut="preview">Storbild</button>
+          <button id="panel-toggle" aria-pressed="false" data-shortcut="meta">Metadata</button>
+        </div>
+      </details>
+      <details>
+        <summary>Verktyg</summary>
+        <div class="menu-items">
+          <button id="cams-open">Kameror…</button>
+          <button id="live-open" aria-pressed="false" data-shortcut="live">Live…</button>
+          <button id="settings-open" data-shortcut="settings">Inställningar…</button>
+        </div>
+      </details>
+    </nav>
+    <input id="dir" placeholder="Sökväg till bildmapp" spellcheck="false" aria-label="Mapp med bilder">
+    <div id="quick-marks" class="group">
       <button id="to-grid" hidden data-shortcut="close" data-label="Tillbaka till rutnätet">◀ Rutnät</button>
       <button id="mark-pick" aria-pressed="false" disabled data-shortcut="tag" data-label="Växla vald flagga">Välj</button>
       <button id="mark-reject" aria-pressed="false" disabled data-shortcut="reject" data-label="Växla avvisad flagga">Avvisa</button>
-      <button id="select-all" disabled data-shortcut="sel-all" data-label="Markera alla visade bilder">Markera alla</button>
-      <button id="trash-open" disabled title="Flytta alla avvisade bilder i den öppna mappen till Urvals papperskorg">Radera avvisade…</button>
-    </div>
-    <div class="group tools">
-      <button id="cams-open" title="Kamerahus och klockkorrigering">Kameror</button>
-      <button id="ren-open" data-shortcut="rename">Byt namn</button>
-      <button id="exp-open" data-shortcut="export" data-label="Exportera och leverera">Exportera</button>
-      <button id="dng-open" title="Konvertera RAW-filerna för markerade bilder (eller alla som visas) till DNG; originalen flyttas till RAW-original">Till DNG</button>
-      <button id="live-open" aria-pressed="false" title="Ta emot bilder från kameran med FTP">Live</button>
-      <button id="panel-toggle" aria-pressed="false" data-shortcut="meta">Metadata</button>
-      <button id="settings-open" title="Utseende, färger för RAW och DNG">Inställningar</button>
     </div>
   </header>
   <nav id="filterbar" aria-label="Filter" title="Filtren visar bara bilder som matchar; de ändrar inga bilder. Inget valt i en grupp = alla.">
@@ -74,13 +97,9 @@
     <main>
       <div id="grid" tabindex="-1"><div id="spacer"></div></div>
       <div id="welcome">
-        <h2>Kom igång</h2>
-        <ol class="steps">
-        <li><b>Öppna en mapp.</b> Skriv sökvägen och tryck Enter, eller klicka på Välj mapp. Bilderna visas där de ligger; inget kopieras.</li>
-        <li><b>Gallra.</b> Öppna en bild i storbild, flagga den eller sätt betyg och färg. Under Kortkommandon ser du vilka tangenter som gäller.</li>
-        <li><b>Lämna vidare.</b> Filtrera fram de valda och använd Exportera, Byt namn eller Till DNG. Märkningen skrivs också till XMP, så Lightroom ser den.</li>
-      </ol>
-        <div class="row"><button id="welcome-open" class="primary">Välj mapp…</button><button id="welcome-help" data-shortcut="help">Alla kortkommandon</button></div>
+        <h2>Ingen bildmapp öppen</h2>
+        <p id="welcome-message">Öppna en bildmapp eller importera bilder från ett minneskort.</p>
+        <div class="row"><button id="welcome-open" class="primary">Öppna mapp…</button><button id="welcome-import">Importera…</button></div>
       </div>
       <div id="empty" hidden><p id="empty-message">Inga bilder matchar filtret.</p><button id="empty-reset">Visa alla bilder</button></div>
       <div id="loupe" hidden>
@@ -124,6 +143,50 @@
     <button id="help" data-shortcut="help" data-label="Hjälp och alla kortkommandon">Hjälp</button>
   </footer>
 
+  <dialog id="import-dialog" aria-labelledby="import-title">
+    <form id="import-form">
+      <h2 id="import-title">Importera bilder</h2>
+      <div class="import-body">
+        <fieldset id="import-options">
+          <div class="import-group">
+            <div class="import-source-head">
+              <span id="import-sources-label">Källa</span>
+              <button type="button" id="import-add-source" autofocus>Lägg till mapp…</button>
+            </div>
+            <ul id="import-sources" aria-labelledby="import-sources-label" hidden></ul>
+            <p id="import-source-empty" class="muted">Välj ett minneskort eller lägg till en mapp.</p>
+            <div id="import-cards" class="row" aria-label="Tillgängliga minneskort" hidden></div>
+          </div>
+          <div class="import-group import-naming">
+            <label>Jobbnamn
+              <input id="import-job" placeholder="Målmappens namn" spellcheck="false">
+            </label>
+            <label>Namngivningsmall
+              <input id="import-template" value="{jobb}-{datum:YYMMDD}-{löpnr:3}" spellcheck="false">
+            </label>
+          </div>
+          <div class="import-group">
+            <label for="import-destination">Målmapp</label>
+            <div class="row">
+              <input id="import-destination" class="grow" placeholder="D:\\Bilder\\Jobb" spellcheck="false">
+              <button type="button" id="import-browse-destination">Välj mapp…</button>
+            </div>
+            <p class="muted">Ange hela sökvägen för att skapa en ny mapp.</p>
+          </div>
+        </fieldset>
+        <div id="import-preview" role="status" aria-atomic="true"></div>
+        <ul id="import-examples" aria-label="Förhandsvisning av filnamn" hidden></ul>
+        <progress id="import-progress" aria-label="Kopierade och verifierade filer" hidden></progress>
+        <ul id="import-problems" class="problems" aria-label="Importproblem" hidden></ul>
+      </div>
+      <div class="row">
+        <button type="button" id="import-cancel">Stäng</button>
+        <button type="button" id="import-open-destination" hidden>Öppna målmappen</button>
+        <button type="submit" id="import-run" class="primary" disabled>Importera</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="trash-dialog" aria-labelledby="trash-title" aria-describedby="trash-message">
     <form method="dialog">
       <h2 id="trash-title">Radera avvisade bilder</h2>
@@ -131,7 +194,7 @@
       <ul id="trash-errors" class="problems"></ul>
       <div class="row">
         <button id="trash-close" autofocus>Avbryt</button>
-        <button id="trash-confirm" type="button">Flytta till Urvals papperskorg</button>
+        <button id="trash-confirm" type="button">Flytta till Papperskorgen i Windows</button>
       </div>
     </form>
   </dialog>
@@ -263,6 +326,12 @@
         <label class="grow">Rättelse vid omsändning <input id="exp-correct" placeholder="tomt = ingen rättelse, t.ex. spelling of name" spellcheck="false"></label>
       </div>
       <p id="exp-profile-note" class="muted" hidden></p>
+      <div id="exp-social-row" class="row ren-inputs">
+        <label>Snabbinställning för sociala medier
+          <select id="exp-social" aria-describedby="exp-social-note"><option value="">Egen export</option></select>
+        </label>
+        <p id="exp-social-note" class="muted" hidden></p>
+      </div>
       <fieldset class="row">
         <legend>Vilka bilder</legend>
         <label><input type="radio" name="exp-scope" value="sel" id="exp-sel"> <span id="exp-sel-label">Markerade</span></label>
@@ -274,7 +343,7 @@
         <label>Kvalitet <input id="exp-quality" type="number" min="1" max="100" value="90"></label>
         <label class="check" title="Bilden och placeringen väljs under Inställningar"><input type="checkbox" id="exp-watermark"> Vattenmärke</label>
       </div>
-      <p class="muted">JPEG: en fil per bild i sRGB, med EXIF och med bildtext, nyckelord, kreatör och upphovsrätt som IPTC och XMP. För RAW används kamerans inbäddade bild om den är stor nog, annars avkodas RAW-filen (neutral tolkning, inte kamerans bildstil). Originalfiler: kopior med texten inbäddad, RAW med XMP-fil. Originalen i jobbet ändras aldrig och inget skrivs över.</p>
+      <p id="exp-manual-help" class="muted">JPEG: en fil per bild i sRGB, med EXIF och med bildtext, nyckelord, kreatör och upphovsrätt som IPTC och XMP. För RAW används kamerans inbäddade bild om den är stor nog, annars avkodas RAW-filen (neutral tolkning, inte kamerans bildstil). Originalfiler: kopior med texten inbäddad, RAW med XMP-fil. Originalen i jobbet ändras aldrig och inget skrivs över.</p>
       <p id="exp-summary"></p>
       <ul id="exp-problems" class="problems"></ul>
       <progress id="exp-progress" max="1" value="0" hidden></progress>
@@ -314,10 +383,10 @@
         <li><b>Lämna vidare.</b> Filtrera fram de valda och använd Exportera, Byt namn eller Till DNG. Märkningen skrivs också till XMP, så Lightroom ser den.</li>
       </ol>
       <h3>Kortkommandon</h3>
-      <p class="muted">Som i Photo Mechanic. Klicka på Ändra och tryck den nya tangenten.</p>
+      <p class="muted">Klicka på Ändra och tryck den nya tangenten.</p>
       <table class="keys" id="keys-table"></table>
       <p class="muted">Märkningen gäller de markerade bilderna, eller bilden som visas. RAW och JPEG från samma bild märks tillsammans.</p>
-      <div class="row"><button type="button" id="keys-reset">Som Photo Mechanic</button><span class="grow"></span><button value="close">Stäng</button></div>
+      <div class="row"><button type="button" id="keys-reset">Återställ standard</button><span class="grow"></span><button value="close">Stäng</button></div>
     </form>
   </dialog>
   <dialog id="settings">

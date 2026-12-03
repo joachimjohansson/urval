@@ -77,7 +77,7 @@ pub fn apply(jpeg: &[u8], wm: &Watermark, logo: &Logo, quality: i32) -> Result<V
 }
 
 /// Blandar in loggan i `rgb` (bildpunkterna läses med bilinjär interpolation, så att den kan skalas åt båda hållen).
-fn stamp(rgb: &mut [u8], w: u32, h: u32, wm: &Watermark, logo: &Logo) {
+pub(crate) fn stamp(rgb: &mut [u8], w: u32, h: u32, wm: &Watermark, logo: &Logo) {
     let tw = (w as u64 * wm.size.clamp(1, 100) as u64 / 100).max(1) as u32;
     let th = ((logo.h as u64 * tw as u64 / logo.w.max(1) as u64) as u32).clamp(1, h);
     let margin = (w.min(h) / 40) as i64;

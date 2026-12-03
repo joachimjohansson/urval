@@ -10,6 +10,8 @@ cd src-tauri; cargo build --release
 ```
 En vanlig mapp öppnas där den ligger. Bilderna i hela mappträdet visas i samma vy, och varje mapp som innehåller bilder har sin egen `.urval` med märkning och metadata. Öppna en undermapp separat för att avgränsa vyn till den delen av trädet. Vid export från flera bildmappar behålls deras relativa mappstruktur i leveransen. Öppna en enskild bildmapp för namnbyte och Live. Jobb som importerats med `fu import` (se `core`) öppnas med sin befintliga katalog. Bygget kräver samma vcpkg-LibRaw som kärnan.
 
+Urval startar i rutnätet för den senaste mappen. Välj **Arkiv → Importera…** eller sätt i ett minneskort med en DCIM-mapp. I dialogen väljer du en eller flera källor, jobbnamn, filnamnsmall och målmapp. Standardmallen `{jobb}-{datum:YYMMDD}-{löpnr:3}` ger till exempel `Konsert-261203-001.NEF` och behåller den ursprungliga filändelsen. När kopieringen är verifierad öppnas målmappen med alla bilder synliga.
+
 ## Namn, ikon och startbild
 Appen heter Urval. Programikonerna (U som bildtratt) ligger färdiga i `branding/programikoner/`: `Windows/Urval.ico` (16–256 px, förenklad i 16 och 24 px), `macOS/Urval.icns`, PNG och SVG-original. De är kopierade till `src-tauri/icons/`; övriga storlekar där kommer från `npx tauri icon branding/programikoner/PNG/urval-1024.png`. Ordmärket ligger i `branding/`.
 
@@ -17,7 +19,7 @@ Installationsguiden (på svenska) har ikonen och URVAL på marinblått i sidofä
 
 Vid start visas en startbild (`ui/splash.html`, U-ikonen och URVAL på marinblått) i ett eget fönster utan ram. Huvudfönstret visas när gränssnittet är redo (`app_ready`), och en laddningsindikator visas när en mapp öppnas.
 
-Filnamnet visas under varje miniatyr och i zoomläget. **Markera alla** väljer bilderna som visas efter filtrering. **Radera avvisade…** ber om bekräftelse och flyttar avvisade bilder från hela den öppna vyn till `.urval/Papperskorg` i respektive bildmapp, med tillhörande RAW/JPEG och sidofiler.
+Filnamnet visas under varje miniatyr och i zoomläget. **Markera alla** väljer bilderna som visas efter filtrering. **Delete** och **Radera avvisade…** ber om bekräftelse och flyttar avvisade bilder från den öppna mappen och dess undermappar till Papperskorgen i Windows, med tillhörande RAW/JPEG och sidofiler.
 
 ## Installationsprogram (Windows)
 ```powershell
@@ -41,9 +43,10 @@ Standardinställningar. Hjälp visar de kortkommandon som gäller just nu.
 | Ctrl+A, Ctrl-klick, Shift-klick | flerval i rutnätet; märkning gäller alla markerade |
 | I | metadatapanelen: bildtext, nyckelord, kreatör, upphovsrätt och de fällbara nyhetsfälten (gäller alla markerade; ett värde med `{ }` är en mall per bild), konflikter och all EXIF/IPTC/XMP med filter |
 | Ctrl+F | sök i namn, kamera, bildtext, nyckelord och kreatör |
-| F2 | visa bara de markerade bilderna |
-| M eller Ctrl+M | byt namn: mall, förhandsgranskning av alla nya namn och problem, Ctrl+Enter kör, *Ångra senaste namnbyte* |
-| U eller Ctrl+U | exportera markerade, den aktiva bilden i storbild eller alla som visas. Välj JPEG i vald storlek eller originalfiler. *Mottagare* väljer en profil (t.ex. Getty) som sätter format och storlek och kontrollerar varje bild före leverans |
+| Skift+F2 | visa bara de markerade bilderna |
+| F2 | byt namn: mall, förhandsgranskning av alla nya namn och problem, Ctrl+Enter kör, *Ångra senaste namnbyte* |
+| Ctrl+I eller Ctrl+Skift+I | öppna importdialogen |
+| Ctrl+E eller Ctrl+Skift+E | exportera markerade, den aktiva bilden i storbild eller alla som visas. Välj JPEG i vald storlek eller originalfiler. *Mottagare* väljer en profil (t.ex. Getty) som sätter format och storlek och kontrollerar varje bild före leverans |
 | F9 | spara mätrapport (Event Timing) i `reports/` |
 
 **Filterraden** under verktygsraden visar bara bilder som matchar och ändrar inga bilder: flagga (vald, utan flagga, avvisad), betyg (≥, = eller ≤ ett antal stjärnor; samma stjärna igen tar bort filtret), färg (fem färger och *ingen färg*), typ (bilder, video) och skärpa (oskarp?, skarp). Flera val i samma grupp betyder något av dem; inget valt betyder alla. *Filter av* tar bort alla filter och sökningen. *Sortera* ordnar efter tid, namn, betyg eller kamera. **Välj mapp…** öppnar Utforskarens mappdialog; fältet går också att klistra in en sökväg i. Filer som bara finns i molnet (OneDrive) laddas inte ner; appen säger hur många som inte visas. RAW+JPEG visas som en bild (kamerans JPEG), och märkning och text gäller båda filerna. Filtret tillämpas när det ändras, inte när en bild märks, så en bild man just avvisat försvinner inte under markören. Visar filtret inga bilder står det så, med knappen *Visa alla bilder*.
@@ -61,17 +64,19 @@ Video spelas i storbilden via Tauris asset-protokoll, som stöder `Range` och d�
 ## Mottagarprofiler
 Profilerna ligger som JSON-filer i `%APPDATA%\se.urval.app\profiles`. Getty och Nyhetsbyrå (AP-stil) skrivs dit första gången exportdialogen öppnas. En kopia av en fil med nytt `name` blir en ny profil. Fälten beskrivs i `core/src/profile.rs`. Fasta värden, bildtextformeln och en rättelse gäller bara de levererade kopiorna, aldrig katalogen. Fel i kontrollen (röda) stoppar exporten och varningar (gula) visas bara.
 
+Vid export till **Mapp på datorn** kan **Snabbinställning för sociala medier** välja exempelvis Facebook, Instagram eller X. Dialogen visar vilka kopior som beskärs centrerat och vilken filgräns som gäller. Urval sänker JPEG-kvaliteten vid behov för att hålla varje bild under gränsen. Kopiorna exporteras utan bildmetadata och kan få vattenmärke. För placeringar med fasta mått förstoras mindre bilder vid behov. Mått, gränser och källor finns i `core/src/social.rs`.
+
 ## Sändning till server
 - **Mottagare** (knappen i exportdialogen eller i *Sändning*): FTP, FTPS, SFTP, SCP, S3 (AWS, R2, B2, Wasabi) eller WebDAV (Nextcloud, ownCloud) med server, katalog (får vara en mall, t.ex. `/inkommande/{jobb}`) och standardprofil. Fälten följer protokollet; för S3 anges adress, bucket, region och åtkomstnyckel. Lösenordet eller den hemliga nyckeln sparas i Windows Autentiseringshanteraren.
 - **Google Drive:** välj protokollet Google Drive, ange klientfilen som du laddat ner från Google Cloud Console (OAuth-klient av typen Desktop app, behörigheten `drive.file`) och tryck *Logga in hos Google…*. Inloggningen sker i webbläsaren och sparas i nyckelringen. I *Sändning* ger *Delningslänk…* en länk till mappen som alla med länken kan se.
 - **Dropbox och Box:** välj protokollet, ange appnyckeln (Dropbox) eller klient-id och klienthemlighet (Box) och tryck *Logga in hos …*. Omdirigeringen `http://localhost:53682/callback` ska vara registrerad i appen hos tjänsten. Delningslänken fungerar som för Drive.
 - **OneDrive:** registrera en app i Microsoft Entra (Appregistreringar → Ny registrering, kontotyp *personliga konton och organisationskonton*, plattformen *Mobil- och skrivbordsprogram* med omdirigeringen `http://localhost:53682/callback`, API-behörigheten Microsoft Graph *Files.ReadWrite*). Välj protokollet OneDrive, ange appens program-id (Application ID) och tryck *Logga in hos Microsoft…*. Ingen klienthemlighet behövs.
-- **Skicka:** välj mottagaren under *Leverera till* i exportdialogen (Ctrl+U som standard). Filerna förbereds med profilen och läggs i kön, och appen skickar dem i bakgrunden så länge jobbet är öppet. Bilder som redan skickats dit hoppas över, utom med *Skicka igen*.
+- **Skicka:** välj mottagaren under *Leverera till* i exportdialogen (Ctrl+E som standard). Filerna förbereds med profilen och läggs i kön, och appen skickar dem i bakgrunden så länge jobbet är öppet. Bilder som redan skickats dit hoppas över, utom med *Skicka igen*.
 - **Sändning** i statusraden visar kön och historiken: status per bild, fel och nästa försök. *Försök igen nu* prövar direkt. En ny SSH-server visar sitt fingeravtryck, och inget skickas förrän du har valt *Lita på servern*.
 - **Prova lokalt:** `cargo run --example ftpserver -- 2121 C:\temp\ftp` i `core/` startar en FTP-server som tar emot alla användare.
 
 ## Live från kameran
-- **Live** i verktygsraden: ange port, användare och lösenord (lösenordet sparas i nyckelringen) och tryck *Starta*. Dialogen visar datorns adress att skriva in i kamerans FTP-inställning, med passivt läge.
+- **Verktyg → Live**. Ange port, användare och lösenord (lösenordet sparas i nyckelringen) och tryck *Starta*. Dialogen visar datorns adress att skriva in i kamerans FTP-inställning, med passivt läge.
 - Bilderna kommer in i jobbet med samma verifiering som från ett kort och syns i rutnätet inom några sekunder. En avbruten överföring tas inte in; kameran skickar om den.
 - **Stämpel:** fotograf, upphovsrätt, credit, stad, land och bildtext fylls i på varje mottagen bild om fälten är tomma.
 - **Vidaresänd:** valda bilder (och/eller ett minsta betyg) med bildtext köas automatiskt till en mottagare. Om mottagarprofilen saknar uppgifter väntar bilden, och statusraden visar hur många som väntar.

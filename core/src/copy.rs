@@ -8,6 +8,33 @@ use std::path::{Path, PathBuf};
 use xxhash_rust::xxh3::Xxh3;
 
 pub const PART_SUFFIX: &str = ".urval-part";
+
+/// Lämnar filerna till operativsystemets papperskorg.
+#[cfg(windows)]
+pub fn recycle_files(paths: &[PathBuf]) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    extern "C" {
+        fn fu_recycle(paths: *const *const u16, count: usize) -> i32;
+    }
+
+    let wide: Vec<Vec<u16>> = paths.iter().map(|path| {
+        path.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+    }).collect();
+    let pointers: Vec<_> = wide.iter().map(|path| path.as_ptr()).collect();
+    // The UTF-16 strings and pointer array remain live until the synchronous shell operation returns.
+    let result = unsafe { fu_recycle(pointers.as_ptr(), pointers.len()) };
+    if result >= 0 {
+        Ok(())
+    } else {
+        Err(format!("Windows kunde inte flytta filerna till Papperskorgen (0x{:08X})", result as u32))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn recycle_files(_paths: &[PathBuf]) -> Result<(), String> {
+    Err("Papperskorgen i Windows är inte tillgänglig".into())
+}
+
 const CHUNK: usize = 8 << 20;
 const ALIGN: usize = 4096;
 

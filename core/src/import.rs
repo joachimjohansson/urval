@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::UNIX_EPOCH;
 
+mod named;
+pub use named::{preview_named, run_named, NamedPreview, NamedReport};
+
 const MEDIA_EXT: &[&str] = &[
     "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dng", "3fr", "iiq", "x3f", "rwl", "ori",
     "jpg", "jpeg", "heic", "heif", "hif", "tif", "tiff", "png", "webp", "avif", "jxl", "mp4", "mov", "mts", "m2ts", "avi", "mxf",
@@ -145,6 +148,17 @@ fn register(c: &Connection, path: &Path) -> rusqlite::Result<i64> {
     c.query_row("SELECT id FROM source WHERE volume = ?1 AND root = ?2", params![vol, root], |r| r.get(0))
 }
 
+fn insert_discovered(c: &Connection, source: i64, rel: &str, name: &str, size: i64, mt: i64, m: &meta::Meta) -> rusqlite::Result<i64> {
+    c.execute("INSERT OR IGNORE INTO camera (make, model, serial) VALUES (?1, ?2, ?3)", params![m.make, m.model, m.serial])?;
+    let cam: i64 = c.query_row("SELECT id FROM camera WHERE make = ?1 AND model = ?2 AND serial = ?3", params![m.make, m.model, m.serial], |r| r.get(0))?;
+    c.execute(
+        "INSERT INTO file (source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, duration_ms, codec)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7, ?8, ?9, ?10)",
+        params![source, rel, name, size, mt, cam, m.capture_ns, m.estimated, m.video.as_ref().map_or(0, |v| v.0), m.video.as_ref().map_or("", |v| v.1.as_str())],
+    )?;
+    Ok(c.last_insert_rowid())
+}
+
 /// Lägger till filer som inte redan finns i katalogen. Kända filer (samma relativa sökväg, storlek och mtime) rörs inte.
 /// Filer som bara finns i molnet hoppas över i stället för att laddas ner i tysthet; returnerar hur många.
 fn discover(job: &Path, source: i64, root: &Path) -> Result<usize, String> {
@@ -173,17 +187,7 @@ fn discover(job: &Path, source: i64, root: &Path) -> Result<usize, String> {
     }
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
     for (m, p, rel, size, mt) in new {
-        tx.execute("INSERT OR IGNORE INTO camera (make, model, serial) VALUES (?1, ?2, ?3)", params![m.make, m.model, m.serial]).map_err(|e| e.to_string())?;
-        let cam: i64 = tx
-            .query_row("SELECT id FROM camera WHERE make = ?1 AND model = ?2 AND serial = ?3", params![m.make, m.model, m.serial], |r| r.get(0))
-            .map_err(|e| e.to_string())?;
-        let name = p.file_name().unwrap().to_string_lossy().into_owned();
-        tx.execute(
-            "INSERT INTO file (source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, duration_ms, codec)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7, ?8, ?9, ?10)",
-            params![source, rel, name, size, mt, cam, m.capture_ns, m.estimated, m.video.as_ref().map_or(0, |v| v.0), m.video.as_ref().map_or("", |v| v.1.as_str())],
-        )
-        .map_err(|e| e.to_string())?;
+        insert_discovered(&tx, source, &rel, &p.file_name().unwrap().to_string_lossy(), size, mt, &m).map_err(|e| e.to_string())?;
     }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(cloud)
@@ -208,6 +212,22 @@ fn adopt_scope(dir: &Path, recursive: bool) -> Result<Option<usize>, String> {
     let (vol, root) = volume::identity(dir);
     let sources: Vec<(String, String)> = c.prepare("SELECT volume, root FROM source").and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()).map_err(|e| e.to_string())?;
     if sources.iter().any(|s| *s != (vol.clone(), root.clone())) {
+        // Imported catalogues are preserved as-is, except for originals restored from the Recycle Bin.
+        let recycled: Vec<(i64, String)> = c.prepare("SELECT id, dest_rel FROM file WHERE state = 'recycled'")
+            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(|e| e.to_string())?;
+        if !recycled.is_empty() {
+            let tx = c.transaction().map_err(|e| e.to_string())?;
+            for (id, name) in recycled {
+                let relative = Path::new(&name);
+                if relative.components().all(|part| matches!(part, std::path::Component::Normal(_)))
+                    && std::fs::symlink_metadata(dir.join(relative)).is_ok_and(|m| m.is_file() && !volume::cloud_only(&m))
+                {
+                    tx.execute("UPDATE file SET state = 'committed' WHERE id = ?1 AND state = 'recycled'", [id]).map_err(|e| e.to_string())?;
+                }
+            }
+            tx.commit().map_err(|e| e.to_string())?;
+        }
         return Ok(None);
     }
     let source = register(&c, dir).map_err(|e| e.to_string())?;
@@ -440,11 +460,24 @@ fn reserve(c: &Connection, job: &Path, id: i64, name: &str, src: &Path, size: i6
     unreachable!()
 }
 
-fn worker(job: &Path, source: i64, root: &Path, faults: &Faults, counters: &Counters, stop: &AtomicBool) -> Result<(), String> {
+struct Selected<'a> {
+    ids: &'a [i64],
+    progress: &'a (dyn Fn() + Sync),
+}
+
+fn worker(job: &Path, source: i64, root: &Path, faults: &Faults, counters: &Counters, stop: &AtomicBool, selected: Option<Selected<'_>>) -> Result<(), String> {
     let c = db::open(job).map_err(|e| e.to_string())?;
     let mut buf = Buf::new();
     let label = root.to_string_lossy().into_owned();
-    let mut done = 0usize;
+    let (mut done, mut index) = (0usize, 0usize);
+    let mut advance = || {
+        index += 1;
+        if let Some(selected) = &selected {
+            (selected.progress)();
+        }
+        selected.as_ref().and_then(|s| s.ids.get(index).copied())
+    };
+    let mut selected_id = selected.as_ref().and_then(|s| s.ids.first().copied());
     set_status(&c, source, "importing", None).map_err(|e| e.to_string())?;
     loop {
         if stop.load(Ordering::SeqCst) {
@@ -456,34 +489,62 @@ fn worker(job: &Path, source: i64, root: &Path, faults: &Faults, counters: &Coun
             set_status(&c, source, "disconnected", Some("källan är inte tillgänglig")).map_err(|e| e.to_string())?;
             return Ok(());
         }
-        let next: Option<(i64, String, String, i64, i64)> = c
+        let next: Option<(i64, String, String, i64, i64, i64, Option<String>)> = c
             .query_row(
-                "SELECT id, rel_path, name, size, attempts FROM file WHERE source_id = ?1 AND state = 'queued' ORDER BY id LIMIT 1",
-                [source],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                "SELECT id, rel_path, name, size, attempts, mtime_ns, import_name FROM file
+                 WHERE source_id = ?1 AND state = 'queued' AND (?2 = 0 OR id = ?3) ORDER BY id LIMIT 1",
+                params![source, selected.is_some(), selected_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
             )
             .optional()
             .map_err(|e| e.to_string())?;
-        let Some((id, rel, name, size, attempts)) = next else {
+        let Some((id, rel, name, size, attempts, mt, planned)) = next else {
             set_status(&c, source, "done", None).map_err(|e| e.to_string())?;
             return Ok(());
         };
         let src = root.join(&rel);
-        let dest = match reserve(&c, job, id, &name, &src, size, &mut buf) {
+        let unchanged = || {
+            std::fs::symlink_metadata(&src).is_ok_and(|m| m.is_file() && m.len() as i64 == size && mtime_ns(&m) == mt)
+        };
+        let reservation = if let Some(dest) = planned.as_ref() {
+            if !unchanged() {
+                Err("källfilen ändrades eller försvann efter skanningen".into())
+            } else if job.join(dest).symlink_metadata().is_ok() {
+                Err(format!("{dest} finns redan i målmappen"))
+            } else {
+                c.execute("UPDATE file SET state = 'copying', dest_rel = ?1 WHERE id = ?2", params![dest, id])
+                    .map(|_| Reserve::Name(dest.clone()))
+                    .map_err(|e| e.to_string())
+            }
+        } else {
+            reserve(&c, job, id, &name, &src, size, &mut buf)
+        };
+        let dest = match reservation {
             Ok(Reserve::Name(d)) => d,
             Ok(Reserve::Handled) => {
                 done += 1;
+                selected_id = advance();
                 continue;
             }
             Err(e) => {
                 c.execute("UPDATE file SET attempts = attempts + 1, error = ?1, state = CASE WHEN attempts + 1 >= ?2 THEN 'failed' ELSE 'queued' END WHERE id = ?3", params![e, MAX_ATTEMPTS, id])
                     .map_err(|e| e.to_string())?;
+                if attempts + 1 >= MAX_ATTEMPTS {
+                    if !root.exists() {
+                        set_status(&c, source, "disconnected", Some(&e)).map_err(|e| e.to_string())?;
+                        return Ok(());
+                    }
+                    selected_id = advance();
+                }
                 continue;
             }
         };
         let mut hook = |s: Step| -> io::Result<()> {
             let i = s as usize;
             if s == Step::Copied {
+                if planned.is_some() && !unchanged() {
+                    return Err(io::Error::other("källfilen ändrades under kopieringen"));
+                }
                 if let Some(n) = faults.disk_full_after {
                     if counters.events[0].load(Ordering::SeqCst) >= n {
                         return Err(io::Error::from(io::ErrorKind::StorageFull));
@@ -498,6 +559,7 @@ fn worker(job: &Path, source: i64, root: &Path, faults: &Faults, counters: &Coun
                 c.execute("UPDATE file SET state = 'committed', hash = ?1, error = NULL WHERE id = ?2", params![hash, id]).map_err(|e| e.to_string())?;
                 counters.event(faults, 4);
                 done += 1;
+                selected_id = advance();
             }
             Err(e) => {
                 let msg = e.to_string();
@@ -513,6 +575,7 @@ fn worker(job: &Path, source: i64, root: &Path, faults: &Faults, counters: &Coun
                 }
                 if attempts + 1 >= MAX_ATTEMPTS {
                     c.execute("UPDATE file SET state = 'failed', attempts = attempts + 1 WHERE id = ?1", [id]).map_err(|e| e.to_string())?;
+                    selected_id = advance();
                 } else {
                     c.execute("UPDATE file SET attempts = attempts + 1 WHERE id = ?1", [id]).map_err(|e| e.to_string())?;
                 }
@@ -522,9 +585,18 @@ fn worker(job: &Path, source: i64, root: &Path, faults: &Faults, counters: &Coun
 }
 
 /// Importerar alla `sources` till jobbmappen `job`, parallellt med en tråd per källa.
+fn import_lock(job: &Path) -> Result<std::fs::File, String> {
+    let path = job.join(db::CATALOG_DIR).join("import.lock");
+    let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
+        .open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    file.try_lock().map_err(|e| format!("En annan import kan pågå till målmappen: {e}"))?;
+    Ok(file)
+}
+
 pub fn run(job: &Path, sources: &[PathBuf], force: bool, faults: &Faults) -> Result<Vec<SourceReport>, String> {
     std::fs::create_dir_all(job).map_err(|e| e.to_string())?;
     let c = db::open(job).map_err(|e| e.to_string())?;
+    let _lock = import_lock(job)?;
     let mut ids = vec![];
     for s in sources {
         let id = register(&c, s).map_err(|e| e.to_string())?;
@@ -562,7 +634,7 @@ pub fn run(job: &Path, sources: &[PathBuf], force: bool, faults: &Faults) -> Res
 
     let (counters, stop) = (Counters::default(), AtomicBool::new(false));
     let errs: Vec<String> = std::thread::scope(|sc| {
-        let hs: Vec<_> = active.iter().map(|(id, root)| { let (c, s) = (&counters, &stop); sc.spawn(move || worker(job, *id, root, faults, c, s)) }).collect();
+        let hs: Vec<_> = active.iter().map(|(id, root)| { let (c, s) = (&counters, &stop); sc.spawn(move || worker(job, *id, root, faults, c, s, None)) }).collect();
         hs.into_iter().filter_map(|h| h.join().unwrap().err()).collect()
     });
     if let Some(e) = errs.first() {

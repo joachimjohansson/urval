@@ -59,6 +59,26 @@ extern "C" {
     fn fu_raw_thumb(path: *const u16, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong, orientation: *mut i32, sensor_long: *mut i32, mono_dng: *mut i32) -> i32;
     fn fu_free(p: *mut std::os::raw::c_void);
     fn fu_jpeg_decode_rgb(input: *const u8, len: std::os::raw::c_ulong, w: *mut i32, h: *mut i32) -> *mut u8;
+    fn fu_jpeg_decode_social_rgb(input: *const u8, len: std::os::raw::c_ulong, orientation: i32, w: *mut i32, h: *mut i32) -> *mut u8;
+    fn fu_resize_social_rgb(input: *const u8, w: i32, h: i32, nw: i32, nh: i32) -> *mut u8;
+}
+
+pub(crate) fn decode_social_rgb(jpeg: &[u8], orientation: u8) -> Result<(Vec<u8>, u32, u32), String> {
+    let (mut w, mut h) = (0, 0);
+    let p = unsafe { fu_jpeg_decode_social_rgb(jpeg.as_ptr(), jpeg.len() as _, orientation.into(), &mut w, &mut h) };
+    if p.is_null() {
+        return Err("kunde inte avkoda bilden för social export (högst 100 megapixlar)".into());
+    }
+    Ok((take(p, (w * h * 3) as _), w as u32, h as u32))
+}
+
+pub(crate) fn resize_social_rgb(rgb: &[u8], w: u32, h: u32, nw: u32, nh: u32) -> Result<Vec<u8>, String> {
+    assert_eq!(rgb.len(), (w * h * 3) as usize);
+    let p = unsafe { fu_resize_social_rgb(rgb.as_ptr(), w as i32, h as i32, nw as i32, nh as i32) };
+    if p.is_null() {
+        return Err("kunde inte skala bilden".into());
+    }
+    Ok(take(p, (nw * nh * 3) as _))
 }
 
 /// Avkodar en JPEG till RGB8. Returnerar (pixlar, bredd, höjd).
