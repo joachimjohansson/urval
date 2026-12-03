@@ -133,7 +133,7 @@ pub(crate) fn exif_of(path: &Path) -> Option<exif::Exif> {
         f.take(HEAD).read_to_end(&mut b)?;
         Ok(b)
     });
-    head.ok().and_then(|b| parse(&b)).or_else(|| {
+    head.ok().and_then(|b| parse(&b).or_else(|| with_tail(path, &b).and_then(|t| parse(&t)))).or_else(|| {
         let mut f = std::io::BufReader::new(File::open(path).ok()?);
         exif::Reader::new().read_from_container(&mut f).ok()
     })
@@ -222,10 +222,44 @@ fn read_exif(path: &Path, mtime_ns: i64) -> Meta {
     Meta { make: ascii(exif::Tag::Make), model: ascii(exif::Tag::Model), serial: ascii(exif::Tag::BodySerialNumber), capture_ns, estimated, video: None }
 }
 
+/// TIFF-baserad fil (CR2 m.fl.) vars första IFD ligger efter början: program som skrivit om metadata lägger den sist i
+/// filen. Ger filens början och slut (från IFD:n, minst 64 kB) på rätt platser, nollor emellan; None när IFD:n inte ligger där.
+fn with_tail(path: &Path, head: &[u8]) -> Option<Vec<u8>> {
+    use std::io::{Seek, SeekFrom};
+    const TAIL: u64 = 64 << 10;
+    let ofs = match head.get(..8)? {
+        [b'I', b'I', 42, 0, o @ ..] => u32::from_le_bytes(o.try_into().ok()?),
+        [b'M', b'M', 0, 42, o @ ..] => u32::from_be_bytes(o.try_into().ok()?),
+        _ => return None,
+    } as u64;
+    let mut f = File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let start = ofs.min(len.saturating_sub(TAIL)).max(head.len() as u64);
+    if ofs < head.len() as u64 || ofs >= len || len - start > 8 << 20 {
+        return None;
+    }
+    let mut b = Vec::with_capacity(len as usize);
+    b.extend_from_slice(head);
+    b.resize(start as usize, 0);
+    f.seek(SeekFrom::Start(start)).ok()?;
+    f.read_to_end(&mut b).ok()?;
+    Some(b)
+}
+
 fn parse(b: &[u8]) -> Option<exif::Exif> {
-    let r = exif::Reader::new();
+    let mut r = exif::Reader::new();
     if b.starts_with(b"II*\0") || b.starts_with(b"MM\0*") {
-        r.read_raw(b.to_vec()).ok()
+        // I CR2 m.fl. pekar en del IFD-värden förbi början, så läsningen blir ofullständig och hela filen lästes
+        // (25 MB, 0,3 s från en USB-disk). Tid, kamera och serienummer ligger i början: delresultatet duger när tiden finns.
+        r.continue_on_error(true);
+        r.read_raw(b.to_vec())
+            .or_else(|e| {
+                e.distill_partial_result(|_| ())
+                    .ok()
+                    .filter(|ex| ex.get_field(exif::Tag::DateTimeOriginal, exif::In::PRIMARY).is_some())
+                    .ok_or(())
+            })
+            .ok()
     } else {
         r.read_from_container(&mut Cursor::new(b)).ok()
     }
@@ -279,6 +313,59 @@ pub fn format_ns(ns: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Början av filen ska ge samma EXIF-fält som hela filen (utom de som pekar förbi början, t.ex. MakerNote).
+    /// `URVAL_RAW_DIRS="C:\a;D:\b" cargo test --release --lib exif_head -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn exif_head_matches_the_whole_file() {
+        let dirs = std::env::var("URVAL_RAW_DIRS").expect("URVAL_RAW_DIRS");
+        let (mut n, mut partial, mut tails, mut diffs) = (0, 0, 0, std::collections::BTreeMap::<String, usize>::new());
+        for d in dirs.split(';') {
+            for p in std::fs::read_dir(d).unwrap().flatten().map(|e| e.path()).filter(|p| p.is_file()).take(1000) {
+                let Ok(full) = exif::Reader::new().read_from_container(&mut std::io::BufReader::new(File::open(&p).unwrap())) else { continue };
+                let mut head = vec![];
+                File::open(&p).unwrap().take(HEAD).read_to_end(&mut head).unwrap();
+                let tail = parse(&head).is_none();
+                let Some(h) = parse(&head).or_else(|| with_tail(&p, &head).and_then(|t| parse(&t))) else { continue };
+                if tail { tails += 1; }
+                n += 1;
+                if exif::Reader::new().read_raw(head.clone()).is_err() && (head.starts_with(b"II*\0") || head.starts_with(b"MM\0*")) {
+                    partial += 1;
+                }
+                for f in full.fields().filter(|f| f.ifd_num == exif::In::PRIMARY) {
+                    let same = h.get_field(f.tag, f.ifd_num).is_some_and(|g| format!("{:?}", g.value) == format!("{:?}", f.value));
+                    if !same {
+                        *diffs.entry(format!("{} ({})", f.tag, p.extension().unwrap().to_string_lossy())).or_default() += 1;
+                    }
+                }
+            }
+        }
+        println!("{n} filer, {partial} delresultat, {tails} med slutet; fält som skiljer: {diffs:#?}");
+        assert!(diffs.is_empty());
+    }
+
+    /// Metadata som ett program flyttat till slutet av en stor TIFF-fil läses utan att hela filen läses.
+    #[test]
+    fn exif_at_the_end_of_a_tiff_is_found() {
+        let a = 600_000u32; // IFD0 efter HEAD
+        let (b, c) = (a + 18, a + 36); // Exif-IFD, tidssträngen
+        let mut f = vec![0u8; a as usize];
+        f[..4].copy_from_slice(b"II*\0");
+        f[4..8].copy_from_slice(&a.to_le_bytes());
+        let ifd = |tag: u16, typ: u16, count: u32, value: u32| {
+            [&1u16.to_le_bytes()[..], &tag.to_le_bytes(), &typ.to_le_bytes(), &count.to_le_bytes(), &value.to_le_bytes(), &0u32.to_le_bytes()].concat()
+        };
+        f.extend(ifd(0x8769, 4, 1, b));
+        f.extend(ifd(0x9003, 2, 20, c));
+        f.extend(b"2018:10:03 12:34:56\0");
+        let path = std::env::temp_dir().join(format!("urval-exif-tail-{}.tif", std::process::id()));
+        std::fs::write(&path, &f).unwrap();
+        let m = read_exif(&path, 0);
+        std::fs::remove_file(&path).unwrap();
+        assert!(!m.estimated);
+        assert_eq!(m.capture_ns, civil_ns(2018, 10, 3, 12, 34, 56));
+    }
+
     #[test]
     fn civil_roundtrip_and_subsec() {
         assert_eq!(days_from_civil(1970, 1, 1), 0);

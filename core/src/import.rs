@@ -211,7 +211,20 @@ pub fn adopt_local(dir: &Path) -> Result<Option<usize>, String> {
 fn adopt_scope(dir: &Path, recursive: bool) -> Result<Option<usize>, String> {
     let mut c = db::open(dir).map_err(|e| e.to_string())?;
     let (vol, root) = volume::identity(dir);
-    let sources: Vec<(String, String)> = c.prepare("SELECT volume, root FROM source").and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()).map_err(|e| e.to_string())?;
+    let mut sources: Vec<(String, String)> = c.prepare("SELECT volume, root FROM source").and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()).map_err(|e| e.to_string())?;
+    // En mappkatalog som flyttats eller kopierats med mappen (t.ex. från E: till D:) har kvar sin gamla källa. Den
+    // känns igen på att den har en enda källa och att varje fil har samma relativa sökväg i källan som i mappen (eller
+    // inga filer alls); källan följer då med mappen. En importkatalog (kopierad från ett kort) har andra sökvägar i
+    // källan och lämnas orörd nedan.
+    if sources.len() == 1 && sources[0] != (vol.clone(), root.clone()) {
+        let moved: bool = c
+            .query_row("SELECT NOT EXISTS (SELECT 1 FROM file WHERE dest_rel IS NULL OR rel_path != dest_rel)", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if moved {
+            c.execute("UPDATE source SET volume = ?1, root = ?2, path = ?3", params![vol, root, dir.to_string_lossy()]).map_err(|e| e.to_string())?;
+            sources = vec![(vol.clone(), root.clone())];
+        }
+    }
     if sources.iter().any(|s| *s != (vol.clone(), root.clone())) {
         // Imported catalogues are preserved as-is, except for originals restored from the Recycle Bin.
         let recycled: Vec<(i64, String)> = c.prepare("SELECT id, dest_rel FROM file WHERE state = 'recycled'")

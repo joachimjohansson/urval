@@ -25,6 +25,38 @@ fn fixture(root: &Path, rel: &str) {
     fs::write(path, [0xff, 0xd8, 0xff, 0xd9]).unwrap();
 }
 
+/// En mapp med katalog som flyttats (t.ex. från en extern disk till D:) ska läsas på sin nya plats: märkningen följer
+/// med och nya filer kommer med. Även en tom katalog från den gamla platsen ska fungera.
+#[test]
+fn a_moved_folder_keeps_its_marks_and_finds_new_files() {
+    let tmp = Tmp::new();
+    let (old, new) = (tmp.0.join("E-disk").join("2018-10-03"), tmp.0.join("D-disk").join("2018-10-03"));
+    fixture(&old, "a.jpg");
+    fixture(&old, "b.jpg");
+    assert_eq!(import::adopt_local(&old).unwrap(), Some(2));
+    let mut c = db::open(&old).unwrap();
+    let a = query::photos(&c).unwrap().into_iter().find(|p| p.name == "a.jpg").unwrap().id;
+    query::set_marks(&mut c, &[a], Some(4), None, None).unwrap();
+    drop(c);
+    fs::create_dir_all(new.parent().unwrap()).unwrap();
+    fs::rename(&old, &new).unwrap();
+    fixture(&new, "c.jpg");
+    assert_eq!(import::adopt_local(&new).unwrap(), Some(1), "den nya filen ska komma med");
+    let photos = query::photos(&db::open(&new).unwrap()).unwrap();
+    let names: Vec<_> = photos.iter().map(|p| (p.name.as_str(), p.rating)).collect();
+    assert_eq!(names.len(), 3, "{names:?}");
+    assert!(names.contains(&("a.jpg", 4)), "betyget ska följa med: {names:?}");
+
+    // Tom katalog vars källa är en annan plats (mappen öppnades men lästes aldrig klart där).
+    let empty = tmp.0.join("D-disk").join("2018-10-04");
+    fixture(&empty, "x.jpg");
+    let c = db::open(&empty).unwrap();
+    c.execute("INSERT INTO source (volume, root, path) VALUES ('GAMMAL', '\\2018-10-04', 'E:\\2018-10-04')", []).unwrap();
+    drop(c);
+    assert_eq!(import::adopt_local(&empty).unwrap(), Some(1));
+    assert_eq!(query::photos(&db::open(&empty).unwrap()).unwrap().len(), 1);
+}
+
 #[test]
 fn discovers_and_catalogues_images_in_each_physical_folder() {
     let tmp = Tmp::new();
