@@ -303,3 +303,10 @@ table.keys button.link:hover { text-decoration: underline; background: none; }
   #exp-social-row > label { flex-basis: auto; }
   #exp-social-note { min-width: 0; }
 }
+
+/* Snabbmenyn för markerade bilder: ett popover-element i översta lagret, placerat vid klicket. */
+#ctx { position: fixed; inset: auto; margin: 0; color: inherit; }
+#ctx p { margin: 2px 8px 4px; color: var(--muted); font-size: 12px; }
+#ctx hr { margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
+#ctx button { display: block; width: 100%; padding: 6px 8px; border: 0; background: none; text-align: left; }
+#ctx button:hover, #ctx button:focus-visible { background: var(--hover); }

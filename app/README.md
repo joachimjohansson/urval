@@ -21,7 +21,7 @@ Installationsguiden (på svenska) har ikonen och URVAL på marinblått i sidofä
 
 Vid start visas en startbild (`ui/splash.html`, U-ikonen och URVAL på marinblått) i ett eget fönster utan ram. Huvudfönstret visas när gränssnittet är redo (`app_ready`), och en laddningsindikator visas när en mapp öppnas.
 
-Filnamnet visas under varje miniatyr och i zoomläget. **Markera alla** väljer bilderna som visas efter filtrering. **Delete** och **Radera avvisade…** ber om bekräftelse och flyttar avvisade bilder från den öppna mappen och dess undermappar till Papperskorgen i Windows, med tillhörande RAW/JPEG och sidofiler.
+Filnamnet visas under varje miniatyr och i zoomläget. **Markera alla** (Ctrl+A) väljer bilderna som visas efter filtrering. **Högerklick** på en bild i rutnätet (eller menytangenten / Skift+F10) öppnar en snabbmeny för de markerade bilderna: välj, avvisa, ta bort flagga, exportera, säkerhetskopiera original, sociala medier, skicka till mottagare, konvertera RAW till DNG och flytta till Papperskorgen (de markeras då som avvisade och du får bekräfta först). **Delete** och **Radera avvisade…** ber om bekräftelse och flyttar avvisade bilder från den öppna mappen och dess undermappar till Papperskorgen i Windows, med tillhörande RAW/JPEG och sidofiler.
 
 ## Installationsprogram (Windows)
 ```powershell

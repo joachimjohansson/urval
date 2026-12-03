@@ -54,10 +54,13 @@ function status() {
   $('duplicates-open').disabled = jobOpening || duplicateBusy || !all.length;
   $('menu-preview').disabled = jobOpening || !view.length || mode === 'loupe';
   $('menu-grid').disabled = mode === 'grid';
-  $('empty').hidden = view.length > 0 || !jobVersion;
-  $('empty-message').textContent = all.length ? 'Inga bilder matchar filtret.' : 'Den öppnade mappen innehåller inga bilder som kan visas.';
-  $('empty-reset').hidden = !all.length;
-  $('welcome').hidden = !!jobVersion;
+  // Medan en mapp öppnas finns inga bilder att visa än; säg det i stället för att mappen är tom.
+  const loading = jobOpening && !view.length;
+  $('empty').hidden = !loading && (view.length > 0 || !jobVersion);
+  $('empty-message').textContent = loading ? 'Öppnar mappen… Mappar med många bilder och undermappar kan ta en stund.'
+    : all.length ? 'Inga bilder matchar filtret.' : 'Den öppnade mappen innehåller inga bilder som kan visas.';
+  $('empty-reset').hidden = loading || !all.length;
+  $('welcome').hidden = !!jobVersion || jobOpening;
   schedulePanel();
 }
 
@@ -175,6 +178,8 @@ grid.addEventListener('mousedown', (e) => {
   const el = e.target.closest('.cell');
   if (!el) return;
   const i = +el.dataset.i, id = view[i].id;
+  // Högerklick på en markerad bild behåller markeringen, så att snabbmenyn gäller alla markerade.
+  if (e.button === 2 && sel.has(id)) { cur = i; renderGrid(); status(); return; }
   if (e.ctrlKey || e.metaKey) { sel.has(id) ? sel.delete(id) : sel.add(id); anchor = i; }
   else if (e.shiftKey) selectRange(anchor, i);
   else { sel = new Set([id]); anchor = i; }
@@ -1205,14 +1210,19 @@ window.__TAURI__.event.listen('duplicate-progress', ({ payload: { done, total } 
 });
 
 $('trash-open').onclick = () => {
-  if (jobOpening || trashBusy || pendingMetadata()) return;
   const ids = all.filter((photo) => photo.flag === 'reject').map((photo) => photo.id);
+  openTrash(ids, `Flytta ${ids.length} avvisad${ids.length === 1 ? ' bild' : 'e bilder'} till Papperskorgen i Windows? Det gäller hela den öppna mappen, inklusive undermappar och bilder som döljs av filtret.`);
+};
+
+/// Flyttar de avvisade bilderna bland `ids` till Papperskorgen efter en bekräftelse med `question`.
+function openTrash(ids, question) {
+  if (jobOpening || trashBusy || pendingMetadata()) return;
   if (!ids.length) return;
 
   const dialog = $('trash-dialog');
   const confirm = $('trash-confirm');
   const close = $('trash-close');
-  $('trash-message').textContent = `Flytta ${ids.length} avvisad${ids.length === 1 ? ' bild' : 'e bilder'} till Papperskorgen i Windows? Det gäller hela den öppna mappen, inklusive undermappar och bilder som döljs av filtret.`;
+  $('trash-message').textContent = question;
   $('trash-errors').replaceChildren();
   confirm.hidden = false;
   confirm.disabled = false;
@@ -1252,9 +1262,76 @@ $('trash-open').onclick = () => {
     }
   };
   dialog.showModal();
-};
+}
 
 $('trash-dialog').addEventListener('cancel', (e) => { if (trashBusy) e.preventDefault(); });
+
+// ---------- snabbmeny för markerade bilder ----------
+// Högerklick (eller menytangenten / Skift+F10) i rutnätet: allt som går att göra med de markerade bilderna.
+const ctx = $('ctx');
+function openContextMenu(x, y) {
+  const n = targets().length;
+  if (!n || jobOpening) return;
+  $('ctx-title').textContent = n === 1 ? '1 bild' : `${n} bilder`;
+  ctx.showPopover();
+  const r = ctx.getBoundingClientRect();
+  ctx.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 4))}px`;
+  ctx.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 4))}px`;
+  ctx.querySelector('button')?.focus();
+}
+// Exportdialogen behåller mottagare, snabbval och format som de står när den öppnas.
+function openExportAs(target, social, mode) {
+  Object.assign($('exp-target'), { value: target });
+  Object.assign($('exp-social'), { value: social });
+  if (mode) $('exp-mode').value = mode;
+  $('exp-open').click();
+  if (mode) $('exp-mode').dispatchEvent(new Event('change'));
+}
+const CTX = {
+  pick: () => mark({ flag: 'pick' }),
+  reject: () => mark({ flag: 'reject' }),
+  unflag: () => mark({ flag: '' }),
+  export: () => $('exp-open').click(),
+  backup: () => openExportAs('', '', 'original'),
+  social: () => { openExportAs('', '', 'jpeg'); $('exp-social').focus(); },
+  send: () => { $('exp-open').click(); $('exp-target').focus(); },
+  dng: () => $('dng-open').click(),
+  trash: async () => {
+    const marked = targets();
+    await mark({ flag: 'reject' });
+    const ids = marked.filter((p) => p.flag === 'reject').map((p) => p.id); // utan dem som inte gick att avvisa
+    openTrash(ids, `Flytta ${ids.length === 1 ? 'den markerade bilden' : `de ${ids.length} markerade bilderna`} till Papperskorgen i Windows? De markeras som avvisade och flyttas med tillhörande RAW/JPEG och sidofiler. Du kan återställa dem från Papperskorgen.`);
+  },
+};
+ctx.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  ctx.hidePopover();
+  CTX[b.dataset.act]();
+});
+ctx.addEventListener('keydown', (e) => {
+  const items = [...ctx.querySelectorAll('button')];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+  }
+  e.stopPropagation(); // rutnätets tangenter gäller inte medan menyn är öppen
+});
+ctx.addEventListener('toggle', (e) => { if (e.newState === 'closed' && !document.querySelector('dialog[open]')) grid.focus(); });
+grid.addEventListener('contextmenu', (e) => {
+  if (!e.target.closest('.cell')) return;
+  e.preventDefault();
+  openContextMenu(e.clientX, e.clientY);
+});
+document.addEventListener('keydown', (e) => {
+  if (mode !== 'grid' || document.querySelector('dialog[open]') || !(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) return;
+  const cell = cells.get(view[cur]?.id);
+  if (!cell) return;
+  e.preventDefault();
+  const r = cell.getBoundingClientRect();
+  openContextMenu(r.left + r.width / 2, r.top + r.height / 2);
+});
 
 // ---------- metadata, XMP och kameror (steg 4) ----------
 const FIELD_NAMES = { rating: 'Betyg', label: 'Färgetikett', caption: 'Bildtext', keywords: 'Nyckelord', creator: 'Kreatör', rights: 'Upphovsrätt' };
