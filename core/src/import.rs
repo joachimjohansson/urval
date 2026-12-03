@@ -98,8 +98,9 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
-/// Bildfiler vid vanlig mappöppning. Sidofiler och DNG-konverteringens arkiv är inte egna bilder.
-fn browse(dir: &Path, recursive: bool, out: &mut Vec<PathBuf>) -> io::Result<()> {
+/// Bildfiler vid vanlig mappöppning, med storlek och tid från mapplistningen (i Windows utan att varje fil öppnas;
+/// det tog cirka 70 µs per fil). Sidofiler och DNG-konverteringens arkiv är inte egna bilder.
+fn browse(dir: &Path, recursive: bool, out: &mut Vec<(PathBuf, std::fs::Metadata)>) -> io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -113,7 +114,7 @@ fn browse(dir: &Path, recursive: bool, out: &mut Vec<PathBuf>) -> io::Result<()>
                 browse(&path, true, out)?;
             }
         } else if kind.is_file() && is_media(&path) && !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("xmp")) {
-            out.push(path);
+            out.push((path, entry.metadata()?));
         }
     }
     Ok(())
@@ -123,7 +124,7 @@ fn browse(dir: &Path, recursive: bool, out: &mut Vec<PathBuf>) -> io::Result<()>
 pub fn media_folders(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     browse(dir, true, &mut files).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut folders: Vec<_> = files.iter().filter_map(|path| path.parent().map(Path::to_path_buf)).collect();
+    let mut folders: Vec<_> = files.iter().filter_map(|(path, _)| path.parent().map(Path::to_path_buf)).collect();
     folders.sort();
     folders.dedup();
     Ok(folders)
@@ -233,28 +234,32 @@ fn adopt_scope(dir: &Path, recursive: bool) -> Result<Option<usize>, String> {
     let source = register(&c, dir).map_err(|e| e.to_string())?;
     let mut files = vec![];
     if recursive {
-        walk(dir, &mut files).map_err(|e| format!("{}: {e}", dir.display()))?;
-        files.retain(|p| !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xmp")));
-        files.retain(|p| !p.strip_prefix(dir).is_ok_and(|r| r.starts_with(crate::dng::ORIGINALS)));
+        let mut paths = vec![];
+        walk(dir, &mut paths).map_err(|e| format!("{}: {e}", dir.display()))?;
+        paths.retain(|p| !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xmp")));
+        paths.retain(|p| !p.strip_prefix(dir).is_ok_and(|r| r.starts_with(crate::dng::ORIGINALS)));
+        for p in paths {
+            let md = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+            files.push((p, md));
+        }
     } else {
         browse(dir, false, &mut files).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    files.sort();
-    let known: std::collections::HashMap<String, (i64, i64, i64)> = c
-        .prepare("SELECT dest_rel, id, size, mtime_ns FROM file WHERE source_id = ?1")
-        .and_then(|mut s| s.query_map([source], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?.collect())
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let known: std::collections::HashMap<String, (i64, i64, i64, String)> = c
+        .prepare("SELECT dest_rel, id, size, mtime_ns, state FROM file WHERE source_id = ?1")
+        .and_then(|mut s| s.query_map([source], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))))?.collect())
         .map_err(|e| e.to_string())?;
     let mut seen = std::collections::HashSet::new();
     let (mut changed, mut new) = (vec![], vec![]);
-    for p in files {
-        let md = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+    for (p, md) in files {
         if volume::cloud_only(&md) {
             continue; // laddas inte ner i tysthet; appen varnar med cloud_only()
         }
         let rel = p.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
         let (size, mt) = (md.len() as i64, mtime_ns(&md));
         match known.get(&rel) {
-            Some(&(id, s, m)) => {
+            Some(&(id, s, m, _)) => {
                 seen.insert(id);
                 if (s, m) != (size, mt) {
                     changed.push((id, size, mt));
@@ -268,9 +273,12 @@ fn adopt_scope(dir: &Path, recursive: bool) -> Result<Option<usize>, String> {
     let first_local_scan = !recursive && !known.keys().any(|rel| !rel.contains(['/','\\']));
     let ancestors = if first_local_scan && !new.is_empty() { ancestor_catalogs(dir).map_err(|e| e.to_string())? } else { vec![] };
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
-    for &(id, ..) in known.values() {
-        let state = if seen.contains(&id) { "committed" } else { "missing" };
-        tx.execute("UPDATE file SET state = ?1 WHERE id = ?2", params![state, id]).map_err(|e| e.to_string())?;
+    // Bara rader vars tillstånd ändras skrivs; att skriva om alla tog 1,1 s för 10 000 bilder vid varje öppning.
+    for (id, .., old) in known.values() {
+        let state = if seen.contains(id) { "committed" } else { "missing" };
+        if old != state {
+            tx.execute("UPDATE file SET state = ?1 WHERE id = ?2", params![state, id]).map_err(|e| e.to_string())?;
+        }
     }
     for (id, size, mt) in changed {
         tx.execute("UPDATE file SET size = ?1, mtime_ns = ?2 WHERE id = ?3", params![size, mt, id]).map_err(|e| e.to_string())?;

@@ -2246,6 +2246,66 @@ try {
   }).observe({ type: 'event', durationThreshold: 16, buffered: true });
 } catch { /* äldre WebKit saknar Event Timing */ }
 
+/// Mätningar mot SPEC 7.1 utan riktiga tangenttryck: `--bench [grid] [loupe]` (se bench/perf.ps1). Mäter tiden till
+/// första ritade miniatyren, rullning i rutnätet och bildbyte i storbild (två varv: tom cache, sedan samma bilder
+/// igen), sparar rapporten i reports/ och avslutar. Bildbytet skickas som tangenthändelser i sidan, så OS:ets egen
+/// tangentfördröjning ingår inte (den mäts med bench/keys.ps1).
+async function runBench(args) {
+  const frame = () => new Promise((r) => requestAnimationFrame(r));
+  const pct = (v, p) => { const s = [...v].sort((a, b) => a - b); return Math.round(s[Math.min(s.length - 1, Math.round((s.length - 1) * p))] * 10) / 10; };
+  const report = { kind: 'bench', when: new Date().toISOString(), photos: all.length, timeOrigin: performance.timeOrigin };
+  for (let i = 0; i < 1800 && report.gridDrawnMs == null; i++) {
+    const img = grid.querySelector('.cell img');
+    if (img?.complete && img.naturalWidth) report.gridDrawnMs = Math.round(performance.now()); // från sidans start
+    else await frame();
+  }
+  if (args.includes('grid')) {
+    // Rullning i jämn takt (40 px per bildruta) i fyra sekunder; en bildruta räknas som tappad över 1,5 × 16,7 ms.
+    const gaps = [];
+    let last = await frame();
+    const end = last + 4000;
+    while (last < end && grid.scrollTop + grid.clientHeight < grid.scrollHeight) {
+      grid.scrollTop += 40;
+      const t = await frame();
+      gaps.push(t - last);
+      last = t;
+    }
+    report.scroll = { frames: gaps.length, dropped: gaps.filter((g) => g > 25).length, p95: pct(gaps, 0.95), max: Math.round(Math.max(...gaps)) };
+    report.scroll.droppedPct = Math.round(report.scroll.dropped / gaps.length * 1000) / 10;
+  }
+  if (args.includes('loupe') && view.length > 1) {
+    const shown = async (id) => {
+      for (let i = 0; i < 600; i++) {
+        const img = $('stage').querySelector(':scope > img');
+        if (img?.src.includes(`/s/${id}?`) && img.complete && img.naturalWidth) { await frame(); return true; }
+        await frame();
+      }
+      return false;
+    };
+    report.loupe = [];
+    setMode('loupe');
+    for (const pass of ['tom cache', 'samma bilder igen']) {
+      cur = 0;
+      show();
+      await shown(view[0].id);
+      const times = [];
+      let missed = 0;
+      const n = Math.min(240, view.length - 1);
+      for (let k = 0; k < n; k++) {
+        const id = view[cur + 1].id;
+        const t0 = performance.now();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        if (await shown(id)) times.push(performance.now() - t0); else missed++;
+        await new Promise((r) => setTimeout(r, 150)); // samma takt som bench/keys.ps1
+      }
+      report.loupe.push({ pass, n, missed, p50: pct(times, 0.5), p95: pct(times, 0.95), max: Math.round(Math.max(...times)) });
+    }
+  }
+  console.log(report);
+  await invoke('save_report', { json: JSON.stringify(report, null, 2) });
+  await invoke('quit');
+}
+
 async function saveReport() {
   const d = timings.map((t) => t.duration).sort((a, b) => a - b);
   const n = Math.max(keydowns, d.length);
@@ -2270,6 +2330,7 @@ async function saveReport() {
   setInterval(pollImportCards, 2000);
   if (args.includes('--loupe') && view.length) setMode('loupe');
   if (args.includes('--zoom') && view.length) { setMode('loupe'); toggleZoom(); } // för tester utan tangentbord
+  if (args.includes('--bench')) return runBench(args);
   // För skärmbildstester (bench/shot.ps1 -Click): `--click id,wait:2000,id` trycker på knappar i appen själv,
   // så att inga riktiga mus- eller tangenttryck behövs.
   const c = args.indexOf('--click');
