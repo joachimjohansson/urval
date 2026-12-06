@@ -170,9 +170,25 @@ pub fn convert(job: &Path, ids: &[i64], opt: Options, stop: &std::sync::atomic::
     let report = |done: usize, current: &str, rep: &Report| {
         progress(&Progress { done, total: todo.len(), current: current.to_string(), bytes_before: rep.bytes_before, bytes_after: rep.bytes_after })
     };
-    let work: Vec<_> = todo.iter().filter(|(_, rel, ..)| !skip(job, rel, &mut rep)).collect();
+    let work: Vec<_> = todo.iter().filter(|(id, rel, ..)| !skip(&c, job, *id, rel, &mut rep)).collect();
     let mut done = todo.len() - work.len();
+    // En DNG som redan ligger i mappen (t.ex. efter en avbruten körning) kontrolleras mot originalet och slutförs utan ny konvertering.
+    let (placed, work): (Vec<_>, Vec<_>) = work.into_iter().partition(|w| job.join(dng_rel(&w.1)).is_file());
+    for (id, rel, had_hash, _) in placed {
+        if stop.load(Ordering::SeqCst) {
+            rep.stopped = todo.len() - done;
+            break;
+        }
+        report(done, rel, &rep);
+        if let Err(e) = finish(&exe, opt, &mut et, &c, job, &tmp, *id, rel, *had_hash, &mut rep) {
+            rep.errors.push(format!("{rel}: {e}"));
+        }
+        done += 1;
+    }
     for batch in batches(&work.iter().map(|w| w.1.as_str()).collect::<Vec<_>>()) {
+        if rep.stopped > 0 {
+            break;
+        }
         if stop.load(Ordering::SeqCst) {
             rep.stopped = todo.len() - done;
             break;
@@ -202,10 +218,35 @@ pub fn convert(job: &Path, ids: &[i64], opt: Options, stop: &std::sync::atomic::
     Ok(rep)
 }
 
-/// Finns DNG-filen eller det flyttade originalet redan hoppas filen över.
-fn skip(job: &Path, rel: &str, rep: &mut Report) -> bool {
-    let new_rel = format!("{}.dng", rel.rsplit_once('.').map_or(rel, |(s, _)| s));
-    let what = if job.join(&new_rel).exists() { new_rel.as_str() } else if job.join(ORIGINALS).join(rel).exists() { "originalet i RAW-original" } else { return false };
+/// Namnet på DNG-filen som ersätter `rel`.
+fn dng_rel(rel: &str) -> String {
+    format!("{}.dng", rel.rsplit_once('.').map_or(rel, |(s, _)| s))
+}
+
+/// Katalograden som redan har namnet `new_rel`, om en annan rad än `id` har det: (id, tillstånd).
+fn name_holder(c: &rusqlite::Connection, new_rel: &str, id: i64) -> Option<(i64, String)> {
+    c.query_row("SELECT id, state FROM file WHERE dest_rel = ?1 AND id != ?2", params![new_rel, id], |r| Ok((r.get(0)?, r.get(1)?))).ok()
+}
+
+/// Gör namnet fritt i katalogen. En gammal rad för en DNG som försvunnit ("missing") reserverar annars namnet för alltid
+/// (dest_rel är unik); en rad för en bild som finns får inte röras.
+fn free_name(c: &rusqlite::Connection, new_rel: &str, id: i64) -> Result<(), String> {
+    match name_holder(c, new_rel, id) {
+        None => Ok(()),
+        Some((old, state)) if state == "missing" => {
+            c.execute("DELETE FROM xmp_state WHERE file_id = ?1", [old]).map_err(|e| e.to_string())?;
+            c.execute("DELETE FROM file WHERE id = ?1", [old]).map(|_| ()).map_err(|e| e.to_string())
+        }
+        Some(_) => Err(format!("katalogen har redan en annan bild med namnet {new_rel}")),
+    }
+}
+
+/// Finns en DNG med namnet (i mappen och katalogen) eller det flyttade originalet redan hoppas filen över.
+/// En DNG som bara ligger på disken, utan rad i katalogen, slutförs i stället (se `convert`).
+fn skip(c: &rusqlite::Connection, job: &Path, id: i64, rel: &str, rep: &mut Report) -> bool {
+    let new_rel = dng_rel(rel);
+    let taken = name_holder(c, &new_rel, id).is_some_and(|(_, state)| state != "missing");
+    let what = if job.join(&new_rel).exists() && taken { new_rel.as_str() } else if job.join(ORIGINALS).join(rel).exists() { "originalet i RAW-original" } else { return false };
     rep.skipped.push(format!("{rel}: {what} finns redan"));
     true
 }
@@ -213,14 +254,15 @@ fn skip(job: &Path, rel: &str, rep: &mut Report) -> bool {
 /// Kontrollerar en konverterad fil i `tmp` och lägger den på plats. Saknas den körs filen ensam igen, för felmeddelandet.
 #[allow(clippy::too_many_arguments)]
 fn finish(exe: &Path, opt: Options, et: &mut ExifTool, c: &rusqlite::Connection, job: &Path, tmp: &Path, id: i64, rel: &str, had_hash: bool, rep: &mut Report) -> Result<(), String> {
-    if skip(job, rel, rep) {
+    if skip(c, job, id, rel, rep) {
         return Ok(());
     }
     let src = job.join(rel);
     let new_rel = format!("{}.dng", rel.rsplit_once('.').map_or(rel, |(s, _)| s));
     let dst = job.join(&new_rel);
     let moved = job.join(ORIGINALS).join(rel);
-    let made = tmp.join(dng_name(rel));
+    let preplaced = dst.is_file(); // lades dit av en tidigare körning som inte hann uppdatera katalogen
+    let made = if preplaced { dst.clone() } else { tmp.join(dng_name(rel)) };
     if !made.is_file() {
         let out = run(exe, opt, tmp, std::slice::from_ref(&src), &|_, _| {})?;
         if !made.is_file() {
@@ -237,16 +279,25 @@ fn finish(exe: &Path, opt: Options, et: &mut ExifTool, c: &rusqlite::Connection,
 
     // Ordning: DNG på plats, katalogen pekar om, originalet flyttas. Avbrott däremellan lämnar båda filerna kvar.
     // shortcut: ingen journal; ett avbrutet steg syns som "finns redan" vid nästa körning och reds ut för hand.
-    std::fs::rename(&made, &dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+    free_name(c, &new_rel, id)?;
+    if !preplaced {
+        std::fs::rename(&made, &dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+    }
     let m = std::fs::metadata(&dst).map_err(|e| e.to_string())?;
     let hash = if had_hash { Some(crate::copy::hash_file(&dst, &mut crate::copy::Buf::new(), false).map_err(|e| e.to_string())?.0) } else { None };
     let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as i64);
     let name = Path::new(&new_rel).file_name().unwrap().to_string_lossy().into_owned();
-    c.execute(
+    let updated = c.execute(
         "UPDATE file SET dest_rel = ?1, name = ?2, size = ?3, mtime_ns = ?4, hash = COALESCE(?5, hash) WHERE id = ?6",
         params![new_rel, name, m.len() as i64, mtime, hash, id],
-    )
-    .map_err(|e| e.to_string())?;
+    );
+    if let Err(e) = updated {
+        // Katalogen gick inte att uppdatera: en DNG som vi nyss lade dit tas bort igen, originalet är orört.
+        if !preplaced {
+            let _ = std::fs::rename(&dst, &made);
+        }
+        return Err(e.to_string());
+    }
     std::fs::create_dir_all(moved.parent().unwrap()).map_err(|e| e.to_string())?;
     let before = std::fs::metadata(&src).map(|m| m.len()).unwrap_or(0);
     std::fs::rename(&src, &moved).map_err(|e| format!("originalet kunde inte flyttas till {ORIGINALS}: {e}"))?;
@@ -259,6 +310,27 @@ fn finish(exe: &Path, opt: Options, et: &mut ExifTool, c: &rusqlite::Connection,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_dng_row_frees_its_name_but_a_real_one_does_not() {
+        let dir = std::env::temp_dir().join(format!("urval-dng-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let c = db::open(&dir).unwrap();
+        c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+        let add = |id: i64, rel: &str, state: &str| {
+            c.execute("INSERT INTO file (id, source_id, rel_path, name, size, mtime_ns, state, capture_ns, capture_estimated, dest_rel) VALUES (?1, 1, ?2, ?2, 1, ?1, ?3, 0, 0, ?2)", params![id, rel, state]).unwrap();
+        };
+        add(1, "a.cr2", "committed");
+        add(2, "a.dng", "missing");
+        add(3, "b.cr2", "committed");
+        add(4, "b.dng", "committed");
+        free_name(&c, "a.dng", 1).unwrap();
+        assert!(name_holder(&c, "a.dng", 1).is_none());
+        assert!(free_name(&c, "b.dng", 3).is_err());
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM file", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
+        drop(c);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn batches_keep_order_and_never_share_a_dng_name() {

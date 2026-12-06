@@ -1726,6 +1726,15 @@ async function renPreview() {
   $('ren-undo').disabled = !p.can_undo || p.interrupted;
   renOk = p.problems.length === 0 && p.total > 0 && !p.interrupted;
   $('ren-run').disabled = !renOk;
+  // Ett verkligt exempel: bilden du står på (annars den första) med sitt nya namn, och sidofilen som följer med.
+  const mine = p.moves.find(([from, , sidecar]) => !sidecar && from === view[cur]?.name) ?? p.moves.find(([, , sidecar]) => !sidecar);
+  $('ren-example').hidden = !mine;
+  if (mine) {
+    const stem = (s) => s.replace(/\.[^.]*$/, '');
+    const follow = p.moves.filter(([from, , sidecar]) => sidecar && stem(from) === stem(mine[0])).map(([, to]) => to);
+    $('ren-example').replaceChildren('Exempel: ', el('span', '', mine[0]), ' → ', el('b', '', mine[1]));
+    if (follow.length) $('ren-example').append(el('br'), `och sidofilen ${follow.join(', ')}`);
+  }
   $('ren-summary').textContent = `${p.assets} bilder, ${p.total} filer får nytt namn${p.unchanged ? `, ${p.unchanged} heter redan så` : ''}${p.total > p.moves.length ? ` (visar de första ${p.moves.length})` : ''}.`;
   $('ren-problems').replaceChildren(...p.problems.slice(0, 20).map((x) => el('li', '', x)));
   $('ren-list').replaceChildren(...p.moves.map(([from, to, sidecar]) => {

@@ -171,6 +171,21 @@ pub fn frame_jpeg(path: &Path, duration_ms: i64) -> Result<Vec<u8>, String> {
     Ok(out.stdout)
 }
 
+/// En JPEG XL-bild som JPEG, via FFmpeg (Adobes förlustiga DNG har sina förhandsvisningar i JPEG XL).
+pub(crate) fn jxl_to_jpeg(jxl: &[u8]) -> Result<Vec<u8>, String> {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let tmp = std::env::temp_dir().join(format!("urval-{}-{}.jxl", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::write(&tmp, jxl).map_err(|e| e.to_string())?;
+    let out = command("ffmpeg").and_then(|mut c| {
+        c.args(["-v", "error", "-i"]).arg(&tmp).args(["-frames:v", "1", "-q:v", "2", "-f", "mjpeg", "-pix_fmt", "yuvj420p", "pipe:1"]).output().map_err(|e| e.to_string())
+    });
+    let _ = std::fs::remove_file(&tmp);
+    let out = out?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return Err(format!("JPEG XL kunde inte avkodas ({})", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(out.stdout)
+}
 /// Proxyn för ett klipp, adresserad efter innehållet (katalogens kontrollsumma) i förhandsvisningscachen.
 /// Skapas om den saknas; annars används den befintliga.
 pub fn ensure_proxy(path: &Path, content: &str) -> Result<PathBuf, String> {

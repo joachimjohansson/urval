@@ -157,3 +157,30 @@ int fu_raw_thumb(const wchar_t *path, unsigned char **out, unsigned long *out_le
     libraw_close(d);
     return r;
 }
+
+/* Den största förhandsvisningen när den är JPEG XL (Adobes förlustiga DNG, DNG 1.7): LibRaw ger då filens bytes oavkodade.
+   Bufferten frigörs med fu_free. 0 = ok, -10 = förhandsvisningen är inte JPEG XL. */
+int fu_raw_jxl_preview(const wchar_t *path, unsigned char **out, unsigned long *out_len) {
+    *out = NULL;
+    *out_len = 0;
+    libraw_data_t *d = libraw_init(0);
+    if (!d) return -1;
+    d->rawparams.options |= LIBRAW_RAWOPTIONS_ALLOW_JPEGXL_PREVIEWS;
+    int r = libraw_open_wfile(d, path);
+    if (r == 0) r = libraw_unpack_thumb(d);
+    if (r == 0) {
+        if (d->thumbnail.tformat == LIBRAW_THUMBNAIL_JPEGXL && d->thumbnail.thumb && d->thumbnail.tlength > 0) {
+            *out = malloc(d->thumbnail.tlength);
+            if (*out) {
+                memcpy(*out, d->thumbnail.thumb, d->thumbnail.tlength);
+                *out_len = d->thumbnail.tlength;
+            } else {
+                r = -2;
+            }
+        } else {
+            r = -10;
+        }
+    }
+    libraw_close(d);
+    return r;
+}

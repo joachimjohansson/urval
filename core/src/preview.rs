@@ -57,6 +57,8 @@ extern "C" {
     fn fu_jpeg_encode_rgb(rgb: *const u8, w: i32, h: i32, quality: i32, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong) -> i32;
     #[cfg(windows)]
     fn fu_raw_thumb(path: *const u16, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong, orientation: *mut i32, sensor_long: *mut i32, mono_dng: *mut i32) -> i32;
+    #[cfg(windows)]
+    fn fu_raw_jxl_preview(path: *const u16, out: *mut *mut u8, out_len: *mut std::os::raw::c_ulong) -> i32;
     fn fu_free(p: *mut std::os::raw::c_void);
     fn fu_jpeg_decode_rgb(input: *const u8, len: std::os::raw::c_ulong, w: *mut i32, h: *mut i32) -> *mut u8;
     fn fu_jpeg_decode_social_rgb(input: *const u8, len: std::os::raw::c_ulong, orientation: i32, w: *mut i32, h: *mut i32) -> *mut u8;
@@ -186,6 +188,39 @@ pub(crate) fn raw_thumb_sized(path: &Path) -> Result<(Vec<u8>, u8, u32, bool), S
     Err(format!("{}: RAW-förhandsvisning är bara byggd för Windows än", path.display()))
 }
 
+/// Som `raw_thumb_sized`, men en DNG vars inbäddade bild är mindre än 90 % av sensorn får sin största förhandsvisning om
+/// den är JPEG XL. Så sparar Adobes förlustiga DNG sina förhandsvisningar, och LibRaw kan varken avkoda dem eller
+/// bilddatan; de görs om till JPEG med FFmpeg (några tiondels sekunder per bild, och resultatet hamnar i cachen).
+pub(crate) fn raw_thumb_best(path: &Path) -> Result<(Vec<u8>, u8, u32, bool), String> {
+    let (jpeg, orientation, sensor, mono) = raw_thumb_sized(path)?;
+    let long = crate::export::jpeg_long_edge(&jpeg);
+    let small = sensor > 0 && (long as u64) * 10 < (sensor as u64) * 9;
+    if small && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dng")) {
+        if let Ok(big) = dng_jxl_preview(path) {
+            if crate::export::jpeg_long_edge(&big) > long {
+                return Ok((big, orientation, sensor, mono));
+            }
+        }
+    }
+    Ok((jpeg, orientation, sensor, mono))
+}
+
+#[cfg(windows)]
+fn dng_jxl_preview(path: &Path) -> Result<Vec<u8>, String> {
+    use std::os::windows::ffi::OsStrExt;
+    let w: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let (mut out, mut n) = (std::ptr::null_mut(), 0);
+    match unsafe { fu_raw_jxl_preview(w.as_ptr(), &mut out, &mut n) } {
+        0 => crate::video::jxl_to_jpeg(&take(out, n)),
+        e => Err(format!("{}: ingen JPEG XL-förhandsvisning ({e})", path.display())),
+    }
+}
+
+#[cfg(not(windows))]
+fn dng_jxl_preview(path: &Path) -> Result<Vec<u8>, String> {
+    Err(format!("{}: JPEG XL-förhandsvisning är bara byggd för Windows än", path.display()))
+}
+
 /// Kommentar (JPEG COM) i början av en RAW-avkodad bild, så att gränssnittet kan säga varifrån 100 % kommer.
 pub const RAW_MARK: &[u8] = b"Urval L2 RAW";
 
@@ -240,14 +275,14 @@ pub fn decoded_long_edge(path: &Path) -> Option<u32> {
     if !is_raw(path) {
         return None;
     }
-    let (jpeg, _, sensor, _) = raw_thumb_sized(path).ok()?;
+    let (jpeg, _, sensor, _) = raw_thumb_best(path).ok()?;
     let long = crate::export::jpeg_long_edge(&jpeg);
     (sensor > 0 && (long < crate::export::FULL_EMBEDDED_MIN || (long as u64) * 10 < (sensor as u64) * 9)).then_some(sensor)
 }
 
 fn render_with(path: &Path, level: Level, screen_edge: u32, io: &Io, true_100: bool, look: bool) -> Result<Vec<u8>, String> {
     if level == Level::Full && is_raw(path) {
-        let (jpeg, orientation, sensor, mono) = io.read(|| raw_thumb_sized(path))?;
+        let (jpeg, orientation, sensor, mono) = io.read(|| raw_thumb_best(path))?;
         let long = crate::export::jpeg_long_edge(&jpeg);
         let small = long < crate::export::FULL_EMBEDDED_MIN || (true_100 && (long as u64) * 10 < (sensor as u64) * 9);
         if small {
@@ -270,7 +305,7 @@ fn render_with(path: &Path, level: Level, screen_edge: u32, io: &Io, true_100: b
         return if orientation == 1 { Ok(jpeg) } else { scale_jpeg(&jpeg, 0, orientation).map(|r| r.0) };
     }
     if level == Level::Screen && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dng")) {
-        let (jpeg, orientation, _, mono) = io.read(|| raw_thumb_sized(path))?;
+        let (jpeg, orientation, _, mono) = io.read(|| raw_thumb_best(path))?;
         if mono && crate::export::jpeg_long_edge(&jpeg) < screen_edge {
             if let Ok(decoded) = crate::export::decode_raw_jpeg(path, screen_edge, QUALITY, true) {
                 return Ok(decoded);

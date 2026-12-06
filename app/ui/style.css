@@ -144,7 +144,7 @@ button:disabled { cursor: default; }
 .recent-folder > * { width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .recent-folder small { color: var(--muted); }
 #dir { flex: 1 1 120px; min-width: 100px; }
-#dir-refresh { flex: none; padding: 0 9px; font-size: 16px; line-height: 1; }
+#dir-refresh { flex: none; }
 #quick-marks { margin-left: auto; }
 #folder-loading { display: flex; gap: 10px; align-items: center; padding: 5px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
 #folder-loading > [role="status"] { flex: none; }
@@ -318,3 +318,5 @@ table.keys button.link:hover { text-decoration: underline; background: none; }
 .cell .info span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #grid[data-info="2"] .cell .info { display: block; }
 #grid[data-info="0"] .cell .filename { visibility: hidden; }
+.ren-example { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--field-line); border-radius: 4px; background: var(--field); overflow-wrap: anywhere; }
+.ren-example b { font-weight: 600; }

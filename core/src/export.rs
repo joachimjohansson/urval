@@ -313,7 +313,7 @@ fn decode_raw_with_look(path: &Path, embedded: &[u8], orientation: u8, max_edge:
 /// JPEG-bytes för en bild. Returnerar (bytes, RAW-avkodad, varning).
 fn render(path: &Path, raw: bool, max_edge: u32, quality: i32) -> Result<(Vec<u8>, bool, Option<String>), String> {
     if raw {
-        let emb = preview::raw_thumb_sized(path).ok();
+        let emb = preview::raw_thumb_best(path).ok();
         // Full storlek betyder full upplösning: den inbäddade bilden räcker bara om den är minst 90 % av sensorns
         // långsida (som 100 %), annars avkodas RAW-filen. Nedskalat räcker den om den är minst så stor som målet.
         let sensor = emb.as_ref().map_or(0, |e| e.2);
