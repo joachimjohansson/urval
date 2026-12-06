@@ -495,7 +495,7 @@ const ACTIONS = [
   { id: 'view-sel', group: 'Visa', label: 'Visa bara de markerade', keys: ['Shift+F2'], run: () => sel.size && changeFilter(() => { filt.ids = new Set(sel); }) },
   { id: 'view-tagged', group: 'Visa', label: 'Visa valda', keys: ['F3'], run: () => changeFilter(() => { filt.flag = new Set(['pick']); }) },
   { id: 'view-untagged', group: 'Visa', label: 'Visa ej valda', keys: ['F4'], run: () => changeFilter(() => { filt.flag = new Set(['none', 'reject']); }) },
-  { id: 'refresh', group: 'Visa', label: 'Läs om mappen', keys: ['F5'], run: () => $('dir').value && openJob($('dir').value) },
+  { id: 'refresh', group: 'Visa', label: 'Läs om mappen', keys: ['F5'], run: () => $('dir').value && openJob($('dir').value, { keepPlace: true }) },
 
   { id: 'meta', group: 'Verktyg', label: 'Metadata', keys: ['I', 'Shift+I'], run: () => togglePanel() },
   { id: 'rename', group: 'Verktyg', label: 'Byt namn', keys: ['F2', 'M', 'Ctrl+M', 'Enter'], when: 'grid', run: () => $('ren-open').click() },
@@ -718,7 +718,7 @@ function renderRecentFolders() {
 }
 renderRecentFolders();
 
-async function openJob(d, { resetView = false } = {}) {
+async function openJob(d, { resetView = false, keepPlace = false } = {}) {
   d = d.trim();
   if (!d || jobActivating || trashBusy || pendingMetadata()) return false;
   const requestId = ++folderRequest;
@@ -744,6 +744,8 @@ async function openJob(d, { resetView = false } = {}) {
   } finally {
     if (requestId === folderRequest) finishFolderOpen();
   }
+  // Vid omläsning av samma mapp (nya eller borttagna bilder) behålls markören, markeringen och rullningen via filnamnen.
+  const place = keepPlace && !resetView && dir.value.trim() === d ? { cur: view[cur]?.name, sel: new Set(all.filter((p) => sel.has(p.id)).map((p) => p.name)), top: grid.scrollTop } : null;
   all = photos;
   jobVersion++;
   if (duplicateDialog.open) {
@@ -774,6 +776,13 @@ async function openJob(d, { resetView = false } = {}) {
     filt.ids = null;
     paintFilterbar();
     applyFilter();
+    if (place) {
+      const at = view.findIndex((p) => p.name === place.cur);
+      if (at >= 0) { cur = at; anchor = at; }
+      sel = new Set(view.filter((p) => place.sel.has(p.name)).map((p) => p.id));
+      grid.scrollTop = place.top;
+      renderGrid(); status();
+    }
   }
   grid.focus();
   sharpRefresh();
@@ -795,6 +804,7 @@ $('folder-cancel').onclick = () => {
   invoke('cancel_open_job', { requestId }).catch(() => {});
 };
 
+$('dir-refresh').onclick = (e) => { e.currentTarget.blur(); if ($('dir').value) openJob($('dir').value, { keepPlace: true }); };
 $('to-grid').onclick = () => setMode('grid');
 $('menu-grid').onclick = () => setMode('grid');
 $('menu-preview').onclick = openPreview;
