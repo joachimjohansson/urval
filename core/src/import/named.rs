@@ -291,7 +291,7 @@ fn plan(job: &Path, dirs: &[PathBuf], job_name: &str, template: &str, c: Option<
                 seq = seq.checked_add(1).ok_or("Löpnumret är för stort")?;
                 let camera = if f.meta.serial.is_empty() { &f.meta.model } else { &f.meta.serial };
                 let base = rename::render(&parts, &rename::Ctx {
-                    t_ns: f.meta.capture_ns, job: name, camera, original: stem(&f.name), seq: seq as u64,
+                    t_ns: f.meta.capture_ns, job: name, camera, original: stem(&f.name), client: "", project: "", seq: seq as u64,
                 });
                 if let Some(problem) = rename::name_problem(&format!("{base}.jpg"), job) {
                     return Err(problem);

@@ -1369,6 +1369,7 @@ const CTX = {
   social: () => { openExportAs('', '', 'jpeg'); $('exp-social').focus(); },
   send: () => { $('exp-open').click(); $('exp-target').focus(); },
   dng: () => $('dng-open').click(),
+  rename: () => $('ren-open').click(),
   trash: async () => {
     const marked = targets();
     await mark({ flag: 'reject' });
@@ -1678,7 +1679,45 @@ $('cams').addEventListener('close', async () => {
 
 // ---------- namnbyte (steg 5) ----------
 let renTimer = 0, renOk = false;
-const renArgs = () => ({ template: $('ren-template').value, start: Math.max(0, parseInt($('ren-start').value || '1', 10) || 0) });
+// Kund, projekt och de andra valen i "Kund, projekt och datum" sparas mellan gångerna.
+const REN_FIELDS = { client: 'ren-client', project: 'ren-project', known: 'ren-known', ext: 'ren-ext', sep: 'ren-sep', datefmt: 'ren-datefmt', digits: 'ren-digits' };
+const REN_CHECKS = { detect: 'ren-detect', restart: 'ren-restart', bClient: 'ren-b-client', bProject: 'ren-b-project', bJob: 'ren-b-job', bDate: 'ren-b-date' };
+try {
+  const saved = JSON.parse(localStorage.getItem('urval.rename') || '{}');
+  for (const [k, id] of Object.entries(REN_FIELDS)) if (saved[k] !== undefined) $(id).value = saved[k];
+  for (const [k, id] of Object.entries(REN_CHECKS)) if (saved[k] !== undefined) $(id).checked = saved[k];
+  if (saved.template) $('ren-template').value = saved.template;
+} catch { /* sparade värden är bara en bekvämlighet */ }
+const renSave = () => localStorage.setItem('urval.rename', JSON.stringify({
+  ...Object.fromEntries(Object.entries(REN_FIELDS).map(([k, id]) => [k, $(id).value])),
+  ...Object.fromEntries(Object.entries(REN_CHECKS).map(([k, id]) => [k, $(id).checked])),
+  template: $('ren-template').value,
+}));
+const renArgs = () => ({
+  template: $('ren-template').value,
+  start: Math.max(0, parseInt($('ren-start').value || '1', 10) || 0),
+  opts: {
+    client: $('ren-client').value.trim(),
+    project: $('ren-project').value.trim(),
+    knownClients: $('ren-known').value.split(',').map((s) => s.trim()).filter(Boolean),
+    detectClients: $('ren-detect').checked,
+    extCase: $('ren-ext').value,
+    restartNumbering: $('ren-restart').checked,
+  },
+});
+$('ren-build').onclick = () => {
+  const sep = $('ren-sep').value;
+  const parts = [];
+  if ($('ren-b-client').checked) parts.push('{kund}');
+  if ($('ren-b-project').checked) parts.push('{projekt}');
+  if ($('ren-b-job').checked) parts.push('{jobb}');
+  if ($('ren-b-date').checked) parts.push(`{datum:${$('ren-datefmt').value || 'YYMMDD'}}`);
+  parts.push(`{löpnr:${$('ren-digits').value}}`);
+  $('ren-template').value = parts.join(sep);
+  // Numreringen börjar om per dag och kund, som i Dateshelf.
+  $('ren-restart').checked = true;
+  $('ren-template').dispatchEvent(new Event('input'));
+};
 
 async function renPreview() {
   let p;
@@ -1696,9 +1735,11 @@ async function renPreview() {
   }));
 }
 
-for (const id of ['ren-template', 'ren-start']) {
-  $(id).addEventListener('input', () => { clearTimeout(renTimer); renTimer = setTimeout(renPreview, 200); });
+for (const id of ['ren-template', 'ren-start', ...Object.values(REN_FIELDS), ...Object.values(REN_CHECKS)]) {
+  $(id).addEventListener(id.startsWith('ren-b-') || id === 'ren-sep' || id === 'ren-datefmt' || id === 'ren-digits' ? 'change' : 'input', () => { renSave(); clearTimeout(renTimer); renTimer = setTimeout(renPreview, 200); });
 }
+// Kryssrutor och listor ger change, inte input, i alla webbläsare; båda lyssnas på för säkerhets skull.
+for (const id of [...Object.values(REN_CHECKS), 'ren-ext']) $(id).addEventListener('change', () => { renSave(); clearTimeout(renTimer); renTimer = setTimeout(renPreview, 200); });
 
 $('ren-open').onclick = (e) => {
   e.currentTarget.blur();

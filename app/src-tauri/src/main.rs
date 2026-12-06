@@ -857,12 +857,12 @@ fn rename_flags(c: &Connection) -> (bool, bool) {
 }
 
 #[tauri::command]
-fn rename_preview(template: String, start: u64, st: State<AppState>) -> Result<RenamePreview, String> {
+fn rename_preview(template: String, start: u64, opts: Option<rename::Options>, st: State<AppState>) -> Result<RenamePreview, String> {
     let g = st.job.lock().unwrap();
     let job = g.as_ref().ok_or("inget jobb öppet")?;
     let folder = job.view.single_folder()?;
     let (interrupted, can_undo) = rename_flags(&folder.conn);
-    let p = match rename::plan(&folder.conn, &folder.dir, &template, start) {
+    let p = match rename::plan_with(&folder.conn, &folder.dir, &template, start, &opts.unwrap_or_default()) {
         Ok(p) => p,
         Err(e) => rename::Plan { problems: vec![e], ..Default::default() }, // t.ex. okänt fält i mallen
     };
@@ -885,7 +885,7 @@ fn reload(job: &mut Job) -> Result<Vec<PhotoDto>, String> {
 
 /// `action`: "run" (med mall), "undo", "resume" eller "rollback". Körs utanför huvudtråden.
 #[tauri::command]
-async fn rename_apply(action: String, template: String, start: u64, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
+async fn rename_apply(action: String, template: String, start: u64, opts: Option<rename::Options>, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
         let mut g = st.job.lock().unwrap();
@@ -894,7 +894,7 @@ async fn rename_apply(action: String, template: String, start: u64, app: tauri::
         let dir = folder.dir.clone();
         match action.as_str() {
             "run" => {
-                let plan = rename::plan(&folder.conn, &dir, &template, start)?;
+                let plan = rename::plan_with(&folder.conn, &dir, &template, start, &opts.unwrap_or_default())?;
                 rename::execute(&mut folder.conn, &dir, &template, &plan)?;
             }
             "undo" => {

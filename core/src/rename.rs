@@ -64,9 +64,11 @@ pub(crate) fn parse(template: &str) -> Result<Vec<Part>, String> {
             "tid" | "time" => "tid",
             "jobb" | "job" => "jobb",
             "kamera" | "camera" => "kamera",
+            "kund" | "klient" | "client" => "kund",
+            "projekt" | "project" => "projekt",
             "original" => "original",
             "löpnr" | "lopnr" | "seq" | "nr" => "löpnr",
-            other => return Err(format!("okänt fält {{{other}}} (använd datum, tid, jobb, kamera, original, löpnr)")),
+            other => return Err(format!("okänt fält {{{other}}} (använd datum, tid, jobb, kund, projekt, kamera, original, löpnr)")),
         };
         if name == "löpnr" {
             if let Some(a) = &arg {
@@ -95,31 +97,86 @@ pub(crate) struct Ctx<'a> {
     pub(crate) job: &'a str,
     pub(crate) camera: &'a str,
     pub(crate) original: &'a str,
+    pub(crate) client: &'a str,
+    pub(crate) project: &'a str,
     pub(crate) seq: u64,
 }
+
+const SV_MONTHS: [&str; 12] = ["januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti", "september", "oktober", "november", "december"];
 
 pub(crate) fn render(parts: &[Part], c: &Ctx) -> String {
     let (y, mo, d, h, mi, s, _) = meta::civil(c.t_ns);
     let date = |fmt: &str| {
-        fmt.replace("YYYY", &format!("{y:04}")).replace("YY", &format!("{:02}", y % 100)).replace("MM", &format!("{mo:02}")).replace("DD", &format!("{d:02}"))
+        fmt.replace("MMMM", SV_MONTHS[(mo as usize).clamp(1, 12) - 1]).replace("YYYY", &format!("{y:04}")).replace("YY", &format!("{:02}", y % 100)).replace("MM", &format!("{mo:02}")).replace("DD", &format!("{d:02}"))
             .replace("hh", &format!("{h:02}")).replace("mm", &format!("{mi:02}")).replace("ss", &format!("{s:02}"))
     };
-    parts
-        .iter()
-        .map(|p| match p {
-            Part::Lit(l) => l.clone(),
-            Part::Tok(n, a) => match n.as_str() {
-                "datum" => clean(&date(a.as_deref().unwrap_or("YYYYMMDD"))),
-                "tid" => clean(&date(a.as_deref().unwrap_or("hhmmss"))),
-                "jobb" => clean(c.job),
-                "kamera" => clean(c.camera),
-                "original" => clean(c.original),
-                _ => format!("{:0w$}", c.seq, w = a.as_deref().and_then(|w| w.parse().ok()).unwrap_or(4)),
-            },
-        })
-        .collect()
+    let mut out = String::new();
+    let mut last_lit = 0; // längden på den avgränsare som står sist i `out`
+    let mut skip_lit = false;
+    for p in parts {
+        match p {
+            Part::Lit(_) if skip_lit => skip_lit = false,
+            Part::Lit(l) => {
+                out.push_str(l);
+                last_lit = l.len();
+            }
+            Part::Tok(n, a) => {
+                let v = match n.as_str() {
+                    "datum" => clean(&date(a.as_deref().unwrap_or("YYYYMMDD"))),
+                    "tid" => clean(&date(a.as_deref().unwrap_or("hhmmss"))),
+                    "jobb" => clean(c.job),
+                    "kamera" => clean(c.camera),
+                    "original" => clean(c.original),
+                    "kund" => clean(c.client),
+                    "projekt" => clean(c.project),
+                    _ => format!("{:0w$}", c.seq, w = a.as_deref().and_then(|w| w.parse().ok()).unwrap_or(4)),
+                };
+                // Ett tomt kund- eller projektfält tar sin avgränsare med sig, som i Dateshelf: inget "-" i början eller "--" i mitten.
+                if v.is_empty() && matches!(n.as_str(), "kund" | "projekt") {
+                    if out.is_empty() {
+                        skip_lit = true;
+                    } else {
+                        out.truncate(out.len() - last_lit);
+                    }
+                } else {
+                    out.push_str(&v);
+                }
+                last_lit = 0;
+            }
+        }
+    }
+    out
 }
 
+/// Val från namnbytesdialogen utöver mallen (kund och projekt, kunddetektering, numrering och filändelse).
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Options {
+    pub client: String,
+    pub project: String,
+    /// Kända kunder: ett av namnen som ord i originalnamnet ("Privat-070622-002.jpg") ersätter `client`.
+    pub known_clients: Vec<String>,
+    pub detect_clients: bool,
+    /// "lower", "upper" eller tomt/"keep".
+    pub ext_case: String,
+    /// Numreringen börjar om för varje olika namn före löpnumret (t.ex. varje dag).
+    pub restart_numbering: bool,
+}
+
+/// En känd kund som ord i originalnamnet.
+pub fn detect_client<'a>(stem: &str, known: &'a [String]) -> Option<&'a str> {
+    stem.split(|c: char| !c.is_alphabetic())
+        .filter(|t| !t.is_empty())
+        .find_map(|t| known.iter().find(|k| k.to_lowercase() == t.to_lowercase()).map(String::as_str))
+}
+
+fn cased(ext: &str, case: &str) -> String {
+    match case {
+        "lower" => ext.to_lowercase(),
+        "upper" => ext.to_uppercase(),
+        _ => ext.to_string(),
+    }
+}
 fn stem(name: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(s, _)| s)
 }
@@ -157,6 +214,11 @@ pub(crate) fn name_problem(name: &str, job: &Path) -> Option<String> {
 
 /// Planerar namnbytet utan att ändra något.
 pub fn plan(c: &Connection, job: &Path, template: &str, start: u64) -> Result<Plan, String> {
+    plan_with(c, job, template, start, &Options::default())
+}
+
+/// Som plan, med kund, projekt, kunddetektering, numrering per prefix och filändelse från dialogen.
+pub fn plan_with(c: &Connection, job: &Path, template: &str, start: u64, opts: &Options) -> Result<Plan, String> {
     let parts = parse(template)?;
     let job_name = job.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut p = Plan::default();
@@ -199,13 +261,24 @@ pub fn plan(c: &Connection, job: &Path, template: &str, start: u64) -> Result<Pl
     p.assets = order.len();
 
     let disk = names_on_disk(job).map_err(|e| e.to_string())?;
+    let mut counters: HashMap<String, u64> = HashMap::new();
     for (n, key) in order.iter().enumerate() {
         let first = &rows[members[key][0]];
-        let new_stem = render(&parts, &Ctx { t_ns: first.5, job: &job_name, camera: &first.6, original: stem(&first.2), seq: start + n as u64 });
+        let original = stem(&first.2);
+        let client = if opts.detect_clients { detect_client(original, &opts.known_clients).unwrap_or(&opts.client) } else { &opts.client };
+        let ctx = |seq| Ctx { t_ns: first.5, job: &job_name, camera: &first.6, original, client, project: &opts.project, seq };
+        let seq = if opts.restart_numbering {
+            let count = counters.entry(render(&parts, &ctx(0))).or_insert(0);
+            *count += 1;
+            start + *count - 1
+        } else {
+            start + n as u64
+        };
+        let new_stem = render(&parts, &ctx(seq));
         for &i in &members[key] {
             let (id, cur) = (rows[i].0, &rows[i].1);
             let to = match ext(cur) {
-                Some(e) => format!("{new_stem}.{e}"),
+                Some(e) => format!("{new_stem}.{}", cased(e, &opts.ext_case)),
                 None => new_stem.clone(),
             };
             if &to == cur {
@@ -455,7 +528,7 @@ mod tests {
     fn template_renders_tokens_and_rejects_unknown() {
         let p = parse("{datum}_{jobb}_{löpnr:3}").unwrap();
         let ns = meta::civil_ns(2026, 6, 14, 15, 4, 59);
-        let c = Ctx { t_ns: ns, job: "Andersson bröllop", camera: "EOS R5", original: "IMG_0001", seq: 7 };
+        let c = Ctx { t_ns: ns, job: "Andersson bröllop", camera: "EOS R5", original: "IMG_0001", client: "", project: "", seq: 7 };
         assert_eq!(render(&p, &c), "20260614_Andersson-bröllop_007");
         let p = parse("{datum:YYYY-MM-DD}_{tid}_{kamera}_{original}").unwrap();
         assert_eq!(render(&p, &c), "2026-06-14_150459_EOS-R5_IMG_0001");
@@ -474,5 +547,37 @@ mod tests {
         assert!(name_problem("slut.", job).is_some());
         assert!(name_problem(&"x".repeat(300), job).is_some());
         assert!(name_problem("20260614_001.CR2", job).is_none());
+    }
+}
+
+#[cfg(test)]
+mod block_tests {
+    use super::*;
+
+    fn ctx<'a>(client: &'a str, project: &'a str, seq: u64) -> Ctx<'a> {
+        Ctx { t_ns: 0, job: "jobb", camera: "cam", original: "IMG_1", client, project, seq }
+    }
+
+    #[test]
+    fn client_and_project_blocks_drop_their_separator_when_empty() {
+        let parts = parse("{kund}-{projekt}-{datum:YYMMDD}-{löpnr:3}").unwrap();
+        assert_eq!(render(&parts, &ctx("GHP", "Bröllop", 1)), "GHP-Bröllop-700101-001");
+        assert_eq!(render(&parts, &ctx("GHP", "", 2)), "GHP-700101-002");
+        assert_eq!(render(&parts, &ctx("", "Bröllop", 3)), "Bröllop-700101-003");
+        assert_eq!(render(&parts, &ctx("", "", 4)), "700101-004");
+    }
+
+    #[test]
+    fn month_names_and_known_clients() {
+        let parts = parse("{datum:DD MMMM YYYY}").unwrap();
+        assert_eq!(render(&parts, &ctx("", "", 1)), "01-januari-1970");
+        let known = vec!["Privat".to_string(), "GHP".to_string()];
+        assert_eq!(detect_client("Privat-070622-002", &known), Some("Privat"));
+        assert_eq!(detect_client("ghp_0001", &known), Some("GHP"));
+        assert_eq!(detect_client("IMG_4128", &known), None);
+        assert_eq!(detect_client("Privatliv", &known), None);
+        assert_eq!(cased("CR2", "lower"), "cr2");
+        assert_eq!(cased("cr2", "upper"), "CR2");
+        assert_eq!(cased("Cr2", ""), "Cr2");
     }
 }

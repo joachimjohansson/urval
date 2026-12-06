@@ -203,6 +203,7 @@
     <button data-act="social" role="menuitem">Sociala medier…</button>
     <button data-act="send" role="menuitem">Skicka till mottagare…</button>
     <button data-act="dng" role="menuitem">Konvertera RAW till DNG…</button>
+    <button data-act="rename" role="menuitem">Byt namn…</button>
     <hr>
     <button data-act="trash" role="menuitem">Flytta till Papperskorgen…</button>
   </div>
@@ -289,7 +290,31 @@
         <label class="grow">Mall <input id="ren-template" value="{datum}_{jobb}_{löpnr:4}" spellcheck="false"></label>
         <label>Första nummer <input id="ren-start" type="number" min="0" value="1"></label>
       </div>
-      <p class="muted">Fält: {datum} {datum:YYYY-MM-DD} {tid} {jobb} {kamera} {original} {löpnr:4}. Numren följer jobbets ordning. RAW och JPEG från samma tagning får samma nummer, och XMP-filerna följer med.</p>
+      <details id="ren-blocks">
+        <summary>Kund, projekt och datum</summary>
+        <div class="row ren-inputs">
+          <label class="grow">Kund <input id="ren-client" spellcheck="false"></label>
+          <label class="grow">Projekt <input id="ren-project" spellcheck="false"></label>
+        </div>
+        <div class="row ren-inputs">
+          <label class="grow">Kända kunder (komma emellan) <input id="ren-known" placeholder="Privat, GHP" spellcheck="false"></label>
+          <label><input type="checkbox" id="ren-detect" checked> Känn igen kunden i originalnamnet</label>
+        </div>
+        <div class="row ren-inputs">
+          <label>Filändelse <select id="ren-ext"><option value="">Behåll</option><option value="lower">gemener (.cr2)</option><option value="upper">VERSALER (.CR2)</option></select></label>
+          <label><input type="checkbox" id="ren-restart"> Börja om numreringen för varje dag och kund</label>
+        </div>
+        <div class="row ren-inputs">
+          <label>Avgränsare <input id="ren-sep" value="-" size="2" spellcheck="false"></label>
+          <label>Datumformat <input id="ren-datefmt" value="YYMMDD" size="10" spellcheck="false"></label>
+          <label>Siffror <select id="ren-digits"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+          <label><input type="checkbox" id="ren-b-client" checked> kund</label>
+          <label><input type="checkbox" id="ren-b-project" checked> projekt</label>
+          <label><input type="checkbox" id="ren-b-job"> jobb</label>
+          <label><input type="checkbox" id="ren-b-date" checked> datum</label>
+          <button type="button" id="ren-build">Bygg mallen</button>
+        </div>
+      </details>      <p class="muted">Fält: {kund} {projekt} {datum} {datum:YYMMDD} {datum:DD MMMM YYYY} {tid} {jobb} {kamera} {original} {löpnr:4}. Numren följer jobbets ordning. RAW och JPEG från samma tagning får samma nummer, och XMP-filerna följer med.</p>
       <p id="ren-summary"></p>
       <ul id="ren-problems"></ul>
       <div id="ren-list"></div>
