@@ -1876,7 +1876,8 @@ function autoCheckUpdate() {
   checkUpdate(false);
 }
 
-// ---------- DNG ----------const mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${Math.round(b / 1e6)} MB`);
+// ---------- DNG ----------
+const mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${Math.round(b / 1e6)} MB`);
 let dngIds = [], dngRunning = false;
 function dngSaved(before, after) {
   if (!before) return '';
