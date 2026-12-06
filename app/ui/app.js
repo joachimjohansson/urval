@@ -1,7 +1,9 @@
 // Urval, steg 3: granskning. Rutnät (virtualiserat), storbild (S), 100 % (F), märkning och filter.
 const { invoke } = window.__TAURI__.core;
 const BASE = navigator.userAgent.includes('Windows') ? 'http://fu.localhost' : 'fu://localhost';
-const CELL = 200, AHEAD = 3, BEHIND = 1;
+let CELL = 200;
+try { CELL = Math.min(360, Math.max(120, +(localStorage.getItem('cell') || 200))); } catch { /* standard */ }
+const AHEAD = 3, BEHIND = 1;
 const RAW = /\.(cr2|cr3|crw|nef|nrw|arw|srf|sr2|raf|orf|rw2|pef|srw|dng|3fr|iiq|x3f|rwl|ori)$/i;
 const $ = (id) => document.getElementById(id);
 const url = (lvl, id, p) => `${BASE}/${lvl}/${id}?p=${p}`;
@@ -25,10 +27,10 @@ const pre = new Map();    // id -> { ready, p: Promise<img> } för storbild
 const cells = new Map();  // id -> rutnätscell
 
 // ---------- hjälp ----------
-function toast(msg) {
+function toast(msg, ms = 4000) {
   const t = $('toast');
   t.textContent = msg; t.hidden = false;
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.hidden = true), 4000);
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.hidden = true), ms);
 }
 
 // Fel som annars bara skulle synas i konsolen (t.ex. i en async-knapp) visas för användaren.
@@ -105,7 +107,7 @@ function applyFilter() {
   for (const el of cells.values()) el.remove();
   cells.clear();
   layout();
-  if (mode === 'loupe') show();
+  show();
   status();
 }
 
@@ -114,6 +116,7 @@ const grid = $('grid'), spacer = $('spacer');
 
 let cellW = CELL;
 function layout() {
+  grid.style.setProperty('--cell', `${CELL}px`);
   cols = Math.max(1, Math.floor(grid.clientWidth / CELL));
   cellW = Math.floor(grid.clientWidth / cols); // cellerna fyller bredden i stället för att lämna en remsa
   spacer.style.height = `${Math.ceil(view.length / cols) * CELL}px`;
@@ -204,7 +207,7 @@ grid.addEventListener('mousedown', (e) => {
   else if (e.shiftKey) selectRange(anchor, i);
   else { sel = new Set([id]); anchor = i; }
   cur = i;
-  renderGrid(); status();
+  renderGrid(); status(); show();
 });
 grid.addEventListener('dblclick', (e) => { if (e.target.closest('.cell')) openPreview(); });
 
@@ -241,22 +244,22 @@ async function show() {
   const keep = new Set([p.id, ...near.map((n) => n.id), ...(two?.ids ?? [])]);
   for (const id of pre.keys()) if (!keep.has(id)) pre.delete(id);
   if (two) return showTwo(p);
-  if (isVideo(p)) return showVideo(p);
+  if (isVideo(p) && mode === 'loupe') return showVideo(p);
   let img;
   try { img = await e.p; } catch {
-    if (view[cur]?.id === p.id && mode === 'loupe' && !zoomed) { $('stage').replaceChildren(); $('badge').textContent = 'Ingen förhandsvisning för den här filen'; }
+    if (view[cur]?.id === p.id && !zoomed) { $('stage').replaceChildren(); $('badge').textContent = 'Ingen förhandsvisning för den här filen'; }
     return;
   }
-  if (view[cur]?.id !== p.id || mode !== 'loupe' || zoomed) return;
+  if (view[cur]?.id !== p.id || zoomed) return;
   $('stage').replaceChildren(img);
-  $('badge').textContent = p.sharp?.flagged ? `Skärpa att granska (${p.sharp.confidence} säkerhet): ${p.sharp.note}. Streckad ruta = skarpaste regionen.` : '';
+  $('badge').textContent = isVideo(p) ? `Video · ${fmtDur(p.duration_ms)} · Mellanslag förstorar och spelar` : p.sharp?.flagged ? `Skärpa att granska (${p.sharp.confidence} säkerhet): ${p.sharp.note}. Streckad ruta = skarpaste regionen.` : '';
   showRegion();
 }
 
 /// Den skarpaste regionen i en flaggad bild, som en streckad ruta över bilden i storbild.
 function showRegion() {
   const box = $('sharp-region'), p = view[cur], img = $('stage').querySelector(':scope > img');
-  if (!p?.sharp?.flagged || !img || mode !== 'loupe' || zoomed) { box.hidden = true; return; }
+  if (!p?.sharp?.flagged || !img || zoomed) { box.hidden = true; return; }
   const r = img.getBoundingClientRect(), base = $('loupe').getBoundingClientRect(), [x, y, w, h] = p.sharp.region;
   Object.assign(box.style, { left: `${r.left - base.left + x * r.width}px`, top: `${r.top - base.top + y * r.height}px`, width: `${w * r.width}px`, height: `${h * r.height}px` });
   box.hidden = false;
@@ -297,8 +300,7 @@ async function showVideo(p) {
 
 /// Kodekmatrisen: provar att faktiskt spela varje fil (avkodad bildruta och tid som går), sparar rapporten och avslutar.
 async function runMatrix(dir) {
-  $('grid').hidden = true;
-  $('loupe').hidden = false;
+  setMode('loupe');
   const results = [];
   for (const f of await invoke('matrix_files', { dir })) {
     const v = document.createElement('video');
@@ -394,11 +396,11 @@ function setMode(m) {
   zoomed = false;
   two = null;
   $('grid').hidden = m !== 'grid';
-  $('loupe').hidden = m !== 'loupe';
+  document.body.classList.toggle('expanded', m === 'loupe');
   $('to-grid').hidden = m !== 'loupe';
   showRegion();
   if (m === 'grid') { pre.clear(); layout(); ensureVisible(); renderGrid(); grid.focus(); }
-  else show();
+  show();
   status();
 }
 
@@ -414,6 +416,7 @@ function move(d, extend) {
     else { sel = new Set([view[cur].id]); anchor = cur; }
     ensureVisible();
     renderGrid();
+    show();
   } else {
     // Inzoomat stannar inzoomat på samma ställe i nästa bild (utom video).
     const rel = zoomCenter(), keep = zoomed && !isVideo(view[cur]);
@@ -456,7 +459,7 @@ const ACTIONS = [
   { id: 'up', group: 'Bläddra och visa', label: 'Raden över', keys: ['ArrowUp'], when: 'grid', run: (e) => move(-cols, e.shiftKey) },
   { id: 'first', group: 'Bläddra och visa', label: 'Första bilden', keys: ['Home'], run: (e) => move(-cur, e.shiftKey) },
   { id: 'last', group: 'Bläddra och visa', label: 'Sista bilden', keys: ['End'], run: (e) => move(view.length - 1 - cur, e.shiftKey) },
-  { id: 'preview', group: 'Bläddra och visa', label: 'Storbild (två markerade: jämför dem)', keys: ['Space', 'Ctrl+R'], when: 'grid', run: openPreview },
+  { id: 'preview', group: 'Bläddra och visa', label: 'Förstora förhandsvisningen (två markerade: jämför dem)', keys: ['Space', 'Ctrl+R'], when: 'grid', run: openPreview },
   { id: 'close', group: 'Bläddra och visa', label: 'Tillbaka (ur 100 %, sedan till rutnätet)', keys: ['Escape'], when: 'loupe', run: () => (zoomed ? toggleZoom() : setMode('grid')) },
   { id: 'zoom', group: 'Bläddra och visa', label: '100 % av och på (dra med musen för att flytta)', keys: ['Z', '*'], when: 'loupe', run: () => toggleZoom() },
   { id: 'zoomin', group: 'Bläddra och visa', label: 'Zooma in till 100 %', keys: ['+'], when: 'loupe', run: () => zoomed || toggleZoom() },
@@ -719,6 +722,112 @@ function renderRecentFolders() {
 }
 renderRecentFolders();
 
+// ---------- mappträd, brödsmulor och kolumner ----------
+const normPath = (p) => p.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+const treeNodes = new Map(); // normaliserad sökväg -> { wrap, row, kids, path, depth, loaded }
+
+function treeNode(entry, depth) {
+  const wrap = el('div', 'tnode'), row = el('div', 'node'), kids = el('div', 'kids');
+  const caret = el('span', 'caret', '›');
+  row.style.setProperty('--d', depth);
+  row.title = entry.path;
+  row.setAttribute('role', 'treeitem');
+  row.append(caret, el('span', 'name', entry.name));
+  kids.hidden = true;
+  wrap.append(row, kids);
+  const node = { wrap, row, kids, path: entry.path, depth, loaded: false };
+  treeNodes.set(normPath(entry.path), node);
+  caret.onclick = (e) => { e.stopPropagation(); toggleNode(node); };
+  row.onclick = () => openJob(entry.path);
+  row.ondblclick = () => toggleNode(node);
+  return node;
+}
+
+async function toggleNode(node, open = node.kids.hidden) {
+  if (open && !node.loaded) {
+    node.loaded = true;
+    node.row.classList.add('busy');
+    try {
+      const dirs = await invoke('list_dirs', { path: node.path });
+      node.kids.replaceChildren(...dirs.map((d) => treeNode(d, node.depth + 1).wrap));
+      if (!dirs.length) node.row.classList.add('leaf');
+    } catch { node.row.classList.add('leaf'); } // en mapp utan åtkomst visas utan pil
+    node.row.classList.remove('busy');
+  }
+  node.kids.hidden = !open;
+  node.wrap.classList.toggle('open', open);
+}
+
+// Trädet är en genväg; sökvägsfältet fungerar även om diskarna inte kan listas.
+const treeReady = invoke('list_dirs', { path: null })
+  .then((roots) => $('tree').replaceChildren(...roots.map((d) => treeNode(d, 0).wrap)))
+  .catch(() => {});
+
+let revealing = 0;
+async function revealInTree(path) {
+  const mine = ++revealing;
+  await treeReady;
+  document.querySelector('.node.on')?.classList.remove('on');
+  const parts = path.replace(/\//g, '\\').replace(/\\+$/, '').split('\\');
+  let acc = '';
+  for (let i = 0; i < parts.length; i++) {
+    acc = i === 0 ? `${parts[0]}\\` : `${acc.replace(/\\$/, '')}\\${parts[i]}`;
+    const node = treeNodes.get(normPath(acc));
+    if (!node || mine !== revealing) return;
+    if (i < parts.length - 1) await toggleNode(node, true);
+    else { node.row.classList.add('on'); node.row.scrollIntoView({ block: 'nearest' }); }
+  }
+}
+
+function renderCrumbs(path) {
+  const bar = $('crumbs'), parts = path.replace(/\//g, '\\').replace(/\\+$/, '').split('\\');
+  bar.hidden = !/^[A-Za-z]:$/.test(parts[0]); // nätverkssökvägar visas bara i sökvägsfältet
+  if (bar.hidden) return;
+  let acc = '';
+  bar.replaceChildren(...parts.flatMap((part, i) => {
+    acc = i === 0 ? `${part}\\` : `${acc.replace(/\\$/, '')}\\${part}`;
+    const target = acc, b = el('button', '', part);
+    b.type = 'button';
+    b.title = target;
+    b.onclick = () => openJob(target);
+    return i ? [el('span', 'sep', '›'), b] : [b];
+  }));
+}
+
+// Bredden på förhandsvisningen: dra i skiljelinjen eller använd pilarna när den har fokus.
+{
+  const split = $('split'), root = document.documentElement;
+  const setWidth = (w) => {
+    w = Math.round(Math.min(Math.max(240, w), Math.max(240, innerWidth - 560)));
+    root.style.setProperty('--right', `${w}px`);
+    try { localStorage.setItem('right-width', w); } catch { /* bara den här gången */ }
+  };
+  setWidth(+localStorage.getItem('right-width') || 340);
+  split.addEventListener('pointerdown', (e) => { split.setPointerCapture(e.pointerId); split.classList.add('drag'); });
+  split.addEventListener('pointermove', (e) => { if (split.hasPointerCapture(e.pointerId)) setWidth(innerWidth - e.clientX); });
+  split.addEventListener('pointerup', () => split.classList.remove('drag'));
+  split.addEventListener('keydown', (e) => {
+    const step = { ArrowLeft: 24, ArrowRight: -24 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    e.stopPropagation(); // pilarna ska inte bläddra bland bilderna
+    setWidth($('right').getBoundingClientRect().width + step);
+  });
+}
+
+// Miniatyrstorlek: reglaget i statusraden.
+{
+  const range = $('zoom-range');
+  range.value = CELL;
+  range.addEventListener('input', () => {
+    CELL = +range.value;
+    try { localStorage.setItem('cell', CELL); } catch { /* bara den här gången */ }
+    layout();
+    ensureVisible();
+  });
+  range.addEventListener('change', () => range.blur()); // pilarna ska tillbaka till rutnätet
+}
+
 async function openJob(d, { resetView = false, keepPlace = false } = {}) {
   d = d.trim();
   if (!d || jobActivating || trashBusy || pendingMetadata()) return false;
@@ -754,9 +863,12 @@ async function openJob(d, { resetView = false, keepPlace = false } = {}) {
     duplicateDialog.close();
   }
   edit = null;
+  invoke('low_disk').then((m) => m.length && toast(m.join(' '), 15000)).catch(() => {});
   invoke('cloud_only').then((n) => n && toast(`${n} fil${n > 1 ? 'er' : ''} i mappen finns bara i molnet och visas inte. Välj "Behåll alltid på den här enheten" i OneDrive och öppna mappen igen.`)).catch(() => {});
   $('dir').value = d;
   $('dir').title = d;
+  renderCrumbs(d);
+  revealInTree(d);
   if (recentFolders[0] !== d) {
     recentFolders = [d, ...recentFolders.filter((path) => path !== d)].slice(0, 8);
     localStorage.setItem('recent-folders', JSON.stringify(recentFolders));
@@ -811,7 +923,7 @@ $('dir-refresh').onclick = (e) => { e.currentTarget.blur(); if ($('dir').value) 
 $('to-grid').onclick = () => setMode('grid');
 $('menu-grid').onclick = () => setMode('grid');
 $('menu-preview').onclick = openPreview;
-$('loupe').addEventListener('dblclick', () => setMode('grid'));
+$('loupe').addEventListener('dblclick', () => (mode === 'loupe' ? setMode('grid') : openPreview()));
 // Inzoomat: klicka och dra för att flytta bilden (som att skrolla, men med handen).
 $('stage').addEventListener('pointerdown', (e) => {
   const box = e.target.closest('.zoom');
@@ -1452,6 +1564,7 @@ function targets() {
 function togglePanel() {
   panelOpen = !panelOpen;
   $('panel').hidden = !panelOpen;
+  try { localStorage.setItem('panel', panelOpen ? 1 : 0); } catch { /* bara den här gången */ }
   $('panel-toggle').setAttribute('aria-pressed', String(panelOpen));
   layout();
   schedulePanel();
@@ -2530,6 +2643,7 @@ async function saveReport() {
   if (m >= 0 && args[m + 1]) { ready(); return runMatrix(args[m + 1]); }
   const requested = args.find((a) => !a.startsWith('--'));
   await ready();
+  if (localStorage.getItem('panel') !== '0') togglePanel(); // metadata syns som standard
   const d = requested || recentFolders[0];
   const opening = d ? openJob(d) : null;
   pollImportCards();

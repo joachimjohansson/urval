@@ -632,6 +632,59 @@ async fn cloud_only(app: tauri::AppHandle) -> Result<usize, String> {
     }).await.map_err(|e| e.to_string())?
 }
 
+#[derive(Serialize)]
+struct DirEntryDto {
+    name: String,
+    path: String,
+}
+
+/// Mappträdet: utan sökväg diskarna, annars undermapparna (utan dolda, systemmappar och Urvals egna kataloger).
+#[tauri::command]
+async fn list_dirs(path: Option<String>) -> Result<Vec<DirEntryDto>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(path) = path.filter(|p| !p.is_empty()) else {
+            return Ok(('A'..='Z')
+                .map(|letter| (format!("{letter}:"), format!("{letter}:\\")))
+                .filter(|(_, root)| std::path::Path::new(root).is_dir())
+                .map(|(name, path)| DirEntryDto { name, path })
+                .collect());
+        };
+        let mut out: Vec<DirEntryDto> = Vec::new();
+        for entry in std::fs::read_dir(&path).map_err(|e| format!("{path}: {e}"))?.flatten() {
+            let Ok(meta) = entry.metadata() else { continue };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !meta.is_dir() || name.starts_with(['.', '$']) || name.eq_ignore_ascii_case("System Volume Information") || name == urval_core::dng::ORIGINALS {
+                continue;
+            }
+            #[cfg(windows)]
+            if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x6 != 0 {
+                continue; // dold eller system
+            }
+            out.push(DirEntryDto { name, path: entry.path().to_string_lossy().into_owned() });
+        }
+        out.sort_by_cached_key(|d| d.name.to_lowercase());
+        Ok(out)
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// Meddelanden om diskar Urval skriver till (förhandsvisningscachen, bildmappen) med under 2 GB ledigt.
+/// Under gränsen slutar bakgrundsbyggandet av förhandsvisningar, vilket annars bara ser ut som att appen är långsam.
+#[tauri::command]
+async fn low_disk(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        let root = st.job.lock().unwrap().as_ref().map(|j| j.view.root.clone());
+        let places = [("förhandsvisningarna", Some(cache::default_dir())), ("bildmappen", root)];
+        let mut out: Vec<String> = Vec::new();
+        for (what, path) in places {
+            let Some(path) = path else { continue };
+            let Some(free) = urval_core::volume::free_bytes(&path).filter(|n| *n < 2 << 30) else { continue };
+            out.push(format!("Disken för {what} ({}) har bara {:.1} GB ledigt. Förhandsvisningar och ändringar kan utebli eller bli långsamma tills du frigör utrymme.", path.display(), free as f64 / (1u64 << 30) as f64));
+        }
+        Ok(out)
+    }).await.map_err(|e| e.to_string())?
+}
+
 /// Läser om bilderna (efter klockkorrigering eller när andra program ändrat XMP).
 #[tauri::command]
 fn photos(st: State<AppState>) -> Result<Vec<PhotoDto>, String> {
@@ -1476,7 +1529,7 @@ fn main() {
                 responder.respond(resp);
             }));
         })
-        .invoke_handler(tauri::generate_handler![fill_dimensions,
+        .invoke_handler(tauri::generate_handler![fill_dimensions, low_disk, list_dirs,
             open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, crash_report, crash_clear, open_issue_url, reveal_original, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run,
