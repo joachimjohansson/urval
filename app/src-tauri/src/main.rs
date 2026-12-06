@@ -1343,7 +1343,56 @@ fn text(status: u16, msg: String) -> Response<Vec<u8>> {
     Response::builder().status(status).header("Content-Type", "text/plain; charset=utf-8").header("Access-Control-Allow-Origin", "*").body(msg.into_bytes()).unwrap()
 }
 
+/// Krasch-rapport: en panik skriver stacktrace till en fil; nästa start erbjuder att skicka den som GitHub-ärende.
+fn crash_file() -> PathBuf {
+    let dir = cache::default_dir();
+    dir.parent().unwrap_or(&dir).join("crash-report.txt")
+}
+
+/// Tar bort användarnamnet ur sökvägar, eftersom rapporten kan bli ett publikt ärende.
+fn anonymize(text: &str) -> String {
+    match std::env::var("USERPROFILE") {
+        Ok(home) if !home.is_empty() => text.replace(&home, "%USERPROFILE%").replace(&home.replace('\\', "/"), "%USERPROFILE%"),
+        _ => text.to_string(),
+    }
+}
+
+fn install_crash_hook() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        let report = format!(
+            "Tråd: {}\n{}\n\n{}",
+            thread.name().unwrap_or("namnlös"),
+            info,
+            std::backtrace::Backtrace::force_capture()
+        );
+        let _ = std::fs::write(crash_file(), anonymize(&report));
+        default(info);
+    }));
+}
+
+#[tauri::command]
+fn crash_report() -> Option<String> {
+    std::fs::read_to_string(crash_file()).ok().filter(|r| !r.trim().is_empty())
+}
+
+#[tauri::command]
+fn crash_clear() {
+    let _ = std::fs::remove_file(crash_file());
+}
+
+/// Öppnar bara sidan för nytt ärende i appens eget repo, i standardwebbläsaren.
+#[tauri::command]
+fn open_issue_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://github.com/joachimjohansson/urval/issues/new?") || url.len() > 8000 {
+        return Err("Ogiltig adress".into());
+    }
+    std::process::Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 fn main() {
+    install_crash_hook();
     // Före webbvyn: dess data ligger i mappen som flyttas från det gamla namnet Fotourval.
     urval_core::legacy::migrate_app_dirs();
     let cache = cache::Cache::new(cache::default_dir(), 20 << 30).expect("kunde inte skapa cachemappen");
@@ -1400,7 +1449,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, reveal_original, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, crash_report, crash_clear, open_issue_url, reveal_original, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run,
             duplicate_search::find_duplicates, duplicate_search::cancel_duplicates

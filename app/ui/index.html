@@ -401,6 +401,19 @@
     </form>
   </dialog>
 
+  <dialog id="crash-dlg" aria-labelledby="crash-title">
+    <form method="dialog">
+      <h2 id="crash-title">Urval avslutades oväntat</h2>
+      <p>Förra gången hände ett fel. Rapporten nedan skickas som ett ärende på GitHub (öppnas i webbläsaren, där du trycker på Skicka själv). Mappnamn och bildnamn kan förekomma i texten; läs igenom den först.</p>
+      <label>Vad gjorde du när det hände? (valfritt)<textarea id="crash-note" rows="2"></textarea></label>
+      <textarea id="crash-text" rows="10" readonly spellcheck="false"></textarea>
+      <div class="row">
+        <span class="grow"></span>
+        <button type="button" id="crash-close">Stäng</button>
+        <button type="button" id="crash-send">Skicka som ärende på GitHub</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="update-dlg" aria-labelledby="update-title">
     <form method="dialog">
       <h2 id="update-title">Ny version</h2>

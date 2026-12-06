@@ -1840,6 +1840,31 @@ for (const id of ['exp-dest', 'exp-mode', 'exp-size', 'exp-quality', 'exp-sel', 
   });
 }
 
+// ---------- Krasch-rapport ----------
+// Efter en krasch ligger en rapport (stacktrace) kvar; vid nästa start kan den skickas som ärende i appens GitHub-repo.
+async function offerCrashReport() {
+  let report;
+  try { report = await invoke('crash_report'); } catch { return; }
+  if (!report || document.querySelector('dialog[open]')) return;
+  $('crash-text').value = report;
+  $('crash-dlg').showModal();
+}
+$('crash-close').onclick = () => { invoke('crash_clear').catch(() => {}); $('crash-dlg').close(); };
+$('crash-dlg').addEventListener('cancel', () => invoke('crash_clear').catch(() => {}));
+$('crash-send').onclick = async () => {
+  const version = await window.__TAURI__.app?.getVersion?.().catch(() => '?') ?? '?';
+  const note = $('crash-note').value.trim();
+  const report = $('crash-text').value;
+  const head = `${note ? `${note}\n\n` : ''}Urval ${version}, ${navigator.userAgent}\n\n`;
+  const body = (r) => `${head}\`\`\`\n${r}\n\`\`\``;
+  const url = (r) => `https://github.com/joachimjohansson/urval/issues/new?title=${encodeURIComponent(`Krasch i Urval ${version}`)}&body=${encodeURIComponent(body(r))}`;
+  let r = report;
+  while (url(r).length > 7000 && r.length > 200) r = `${r.slice(0, Math.floor(r.length * 0.8))}\n… (avkortad)`;
+  try { await invoke('open_issue_url', { url: url(r) }); } catch (err) { return toast(`Kunde inte öppna webbläsaren: ${err}`); }
+  invoke('crash_clear').catch(() => {});
+  $('crash-dlg').close();
+};
+
 // ---------- Uppdatering från GitHub ----------
 // Appen frågar GitHub Releases efter en nyare version (signerad; publik nyckel i tauri.conf.json) och installerar den
 // först när man säger till. En automatisk koll högst en gång per dygn, och inte under tester (--bench, --click).
@@ -2451,7 +2476,7 @@ async function saveReport() {
   if (args.includes('--loupe') && view.length) setMode('loupe');
   if (args.includes('--zoom') && view.length) { setMode('loupe'); toggleZoom(); } // för tester utan tangentbord
   if (args.includes('--bench')) return runBench(args);
-  if (!args.some((a) => a.startsWith('--'))) setTimeout(autoCheckUpdate, 8000);
+  if (!args.some((a) => a.startsWith('--'))) { setTimeout(autoCheckUpdate, 8000); offerCrashReport(); }
   // För skärmbildstester (bench/shot.ps1 -Click): `--click id,wait:2000,id` trycker på knappar i appen själv,
   // så att inga riktiga mus- eller tangenttryck behövs.
   const c = args.indexOf('--click');
