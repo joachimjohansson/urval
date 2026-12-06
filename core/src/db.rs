@@ -87,6 +87,10 @@ fn migrate(c: &Connection) -> rusqlite::Result<()> {
             c.execute_batch(&format!("ALTER TABLE file ADD COLUMN {col} {def}"))?;
         }
     }
+    // 0.4.4 lagrade förhandsvisningens mått (ImageWidth); de läses om som ImageSize.
+    if !have.iter().any(|h| h == "dims_v") {
+        c.execute_batch("ALTER TABLE file ADD COLUMN dims_v INTEGER NOT NULL DEFAULT 1; UPDATE file SET width = 0, height = 0;")?;
+    }
     // Nyhetsfälten (steg 8), definierade i fields.rs.
     for f in crate::fields::news() {
         debug_assert!(!SCHEMA.contains(&format!("\n    {} ", f.key)), "fältet {} krockar med en befintlig kolumn", f.key);

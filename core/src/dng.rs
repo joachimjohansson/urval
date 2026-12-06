@@ -246,6 +246,20 @@ fn free_name(c: &rusqlite::Connection, new_rel: &str, id: i64) -> Result<(), Str
 fn skip(c: &rusqlite::Connection, job: &Path, id: i64, rel: &str, rep: &mut Report) -> bool {
     let new_rel = dng_rel(rel);
     let taken = name_holder(c, &new_rel, id).is_some_and(|(_, state)| state != "missing");
+    // Ett avbrott efter att katalogen pekats om men före flytten lämnar originalet kvar i mappen, där en omläsning gör det till
+    // en ny rad bredvid DNG:n. Då flyttas originalet nu och dubblettraden tas bort.
+    let moved = job.join(ORIGINALS).join(rel);
+    if taken && job.join(&new_rel).is_file() && job.join(rel).is_file() && !moved.exists() {
+        let healed = std::fs::create_dir_all(moved.parent().unwrap()).and_then(|_| std::fs::rename(job.join(rel), &moved)).is_ok()
+            && [("xmp_state", "file_id"), ("rename_step", "file_id"), ("send", "file_id"), ("xmp_conflict", "file_id"), ("sharpness", "file_id")]
+                .iter()
+                .all(|(t, col)| c.execute(&format!("DELETE FROM {t} WHERE {col} = ?1"), [id]).is_ok())
+            && c.execute("DELETE FROM file WHERE id = ?1", [id]).is_ok();
+        if healed {
+            rep.skipped.push(format!("{rel}: originalet låg kvar bredvid {new_rel} och flyttades till {ORIGINALS}"));
+            return true;
+        }
+    }
     let what = if job.join(&new_rel).exists() && taken { new_rel.as_str() } else if job.join(ORIGINALS).join(rel).exists() { "originalet i RAW-original" } else { return false };
     rep.skipped.push(format!("{rel}: {what} finns redan"));
     true
@@ -328,6 +342,24 @@ mod tests {
         assert!(name_holder(&c, "a.dng", 1).is_none());
         assert!(free_name(&c, "b.dng", 3).is_err());
         assert_eq!(c.query_row("SELECT COUNT(*) FROM file", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
+        drop(c);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_original_left_beside_its_finished_dng_is_moved_and_its_duplicate_row_dropped() {
+        let dir = std::env::temp_dir().join(format!("urval-dng-heal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let c = db::open(&dir).unwrap();
+        c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+        for (id, rel) in [(1, "a.dng"), (2, "a.cr2")] {
+            c.execute("INSERT INTO file (id, source_id, rel_path, name, size, mtime_ns, state, capture_ns, capture_estimated, dest_rel) VALUES (?1, 1, ?2, ?2, 1, ?1, 'committed', 0, 0, ?2)", params![id, rel]).unwrap();
+            std::fs::write(dir.join(rel), b"x").unwrap();
+        }
+        let mut rep = Report::default();
+        assert!(skip(&c, &dir, 2, "a.cr2", &mut rep));
+        assert!(dir.join(ORIGINALS).join("a.cr2").is_file() && !dir.join("a.cr2").exists());
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM file", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
         drop(c);
         let _ = std::fs::remove_dir_all(&dir);
     }
