@@ -500,6 +500,8 @@ const ACTIONS = [
   { id: 'view-untagged', group: 'Visa', label: 'Visa ej valda', keys: ['F4'], run: () => changeFilter(() => { filt.flag = new Set(['none', 'reject']); }) },
   { id: 'refresh', group: 'Visa', label: 'Läs om mappen', keys: ['F5'], run: () => $('dir').value && openJob($('dir').value, { keepPlace: true }) },
 
+  { id: 'panel-left', group: 'Bläddra och visa', label: 'Visa eller dölj mappar och filter', keys: ['['], run: () => toggleSide('left') },
+  { id: 'panel-right', group: 'Bläddra och visa', label: 'Visa eller dölj förhandsvisning och metadata', keys: [']'], run: () => toggleSide('right') },
   { id: 'meta', group: 'Verktyg', label: 'Metadata', keys: ['Shift+I', 'I'], run: () => togglePanel() },
   { id: 'keywords', group: 'Verktyg', label: 'Nyckelord', keys: ['Ctrl+K'], run: () => showKeywords() },
   { id: 'rename', group: 'Verktyg', label: 'Byt namn', keys: ['F2', 'M', 'Ctrl+M', 'Enter'], when: 'grid', run: () => $('ren-open').click() },
@@ -721,6 +723,26 @@ function renderRecentFolders() {
   }) : [el('p', 'menu-empty', 'Inga senaste mappar')]));
 }
 renderRecentFolders();
+
+// ---------- sidopaneler som fälls in och ut ----------
+const folded = { left: false, right: false };
+try { for (const side of Object.keys(folded)) folded[side] = localStorage.getItem(`hide-${side}`) === '1'; } catch { /* standard */ }
+function applyFold() {
+  for (const side of Object.keys(folded)) {
+    document.body.classList.toggle(`hide-${side}`, folded[side]);
+    $(`toggle-${side}`).setAttribute('aria-pressed', String(!folded[side]));
+  }
+}
+function toggleSide(side) {
+  folded[side] = !folded[side];
+  try { localStorage.setItem(`hide-${side}`, folded[side] ? 1 : 0); } catch { /* bara den här gången */ }
+  applyFold();
+}
+for (const side of ['left', 'right']) {
+  $(`toggle-${side}`).onclick = (e) => { toggleSide(side); e.currentTarget.blur(); };
+  $(`menu-${side}`).onclick = () => toggleSide(side);
+}
+applyFold();
 
 // ---------- mappträd, brödsmulor och kolumner ----------
 const normPath = (p) => p.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
@@ -1392,6 +1414,7 @@ function openTrash(ids, question) {
   const dialog = $('trash-dialog');
   const confirm = $('trash-confirm');
   const close = $('trash-close');
+  $('trash-title').textContent = 'Radera avvisade bilder';
   $('trash-message').textContent = question;
   $('trash-errors').replaceChildren();
   $('trash-progress').hidden = true;
@@ -1485,6 +1508,39 @@ const CTX = {
   send: () => { $('exp-open').click(); $('exp-target').focus(); },
   dng: () => $('dng-open').click(),
   rename: () => $('ren-open').click(),
+  move: async () => {
+    const marked = targets();
+    if (!marked.length || trashBusy || jobOpening) return;
+    const dest = await chooseFolder(`Flytta ${marked.length === 1 ? 'bilden' : `${marked.length} bilder`} till mapp`, $('dir').value);
+    if (!dest) return;
+    trashBusy = true;
+    toast('Flyttar …');
+    let message, errors = [];
+    try {
+      const ids = marked.map((p) => p.id), result = await invoke('move_images', { ids, dest });
+      const remaining = new Set(result.photos.map((photo) => photo.id));
+      if (!remaining.has(view[cur]?.id)) zoomed = false;
+      if (two?.ids.some((id) => !remaining.has(id))) two = null;
+      for (const id of ids) if (!remaining.has(id)) { pre.delete(id); metaCache.delete(id); }
+      all = result.photos;
+      applyFilter();
+      errors = result.errors;
+      message = `Flyttade ${result.moved} ${result.moved === 1 ? 'bild' : 'bilder'} till ${dest}.`;
+      // Ligger målmappen under den öppna mappen läses den om, så att de flyttade bilderna syns där de nu finns.
+      if (result.moved && normPath(dest).startsWith(`${normPath($('dir').value)}\\`)) { trashBusy = false; openJob($('dir').value, { keepPlace: true }); }
+    } catch (e) { message = `Det gick inte att flytta bilderna: ${e}`; }
+    trashBusy = false;
+    status();
+    if (!errors.length) { toast(message); return; }
+    $('trash-title').textContent = 'Flytta bilder';
+    $('trash-message').textContent = message;
+    $('trash-errors').replaceChildren(...errors.map((error) => el('li', '', error)));
+    $('trash-progress').hidden = true;
+    $('trash-confirm').hidden = true;
+    $('trash-close').textContent = 'Stäng';
+    $('trash-close').disabled = false;
+    $('trash-dialog').showModal();
+  },
   trash: async () => {
     const marked = targets();
     await mark({ flag: 'reject' });
@@ -1510,6 +1566,11 @@ ctx.addEventListener('keydown', (e) => {
 ctx.addEventListener('toggle', (e) => { if (e.newState === 'closed' && !document.querySelector('dialog[open]')) grid.focus(); });
 grid.addEventListener('contextmenu', (e) => {
   if (!e.target.closest('.cell')) return;
+  e.preventDefault();
+  openContextMenu(e.clientX, e.clientY);
+});
+$('loupe').addEventListener('contextmenu', (e) => {
+  if (e.target.closest('video')) return; // videons egen meny ska vara kvar
   e.preventDefault();
   openContextMenu(e.clientX, e.clientY);
 });

@@ -12,6 +12,8 @@
     <symbol id="i-flag-off" viewBox="0 0 16 16"><path d="M3.5 14.5V2M3.5 2.5h8l-1.8 3.2 1.8 3.3h-8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></symbol>
     <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-star" viewBox="0 0 16 16"><path d="M8 1.8l1.85 3.9 4.25.55-3.1 2.95.8 4.2L8 11.35 4.2 13.4l.8-4.2-3.1-2.95 4.25-.55z" fill="currentColor"/></symbol>
+      <symbol id="i-side-l" viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 3v10" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-side-r" viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 3v10" stroke="currentColor" stroke-width="1.5"/></symbol>
   </svg>
   <header id="bar">
     <nav id="app-menu" aria-label="Programmenyer">
@@ -40,6 +42,8 @@
           <button id="menu-grid">Visa rutnätet</button>
           <button id="menu-preview" data-shortcut="preview" data-label="Förstora förhandsvisningen">Förstora förhandsvisningen</button>
           <button id="menu-info" data-shortcut="grid-info">Visa bildinfo</button>
+          <button id="menu-left" data-shortcut="panel-left" data-label="Mappar och filter">Mappar och filter</button>
+          <button id="menu-right" data-shortcut="panel-right" data-label="Förhandsvisning och metadata">Förhandsvisning och metadata</button>
           <button id="panel-toggle" aria-pressed="false" data-shortcut="meta">Metadata</button>
           <button id="menu-keywords" data-shortcut="keywords">Nyckelord</button>
         </div>
@@ -69,6 +73,10 @@
       <button id="to-grid" hidden data-shortcut="close" data-label="Tillbaka till rutnätet">◀ Rutnät</button>
       <button id="mark-pick" aria-pressed="false" disabled data-shortcut="tag" data-label="Växla vald flagga">Välj</button>
       <button id="mark-reject" aria-pressed="false" disabled data-shortcut="reject" data-label="Växla avvisad flagga">Avvisa</button>
+    </div>
+    <div id="side-toggles" class="group">
+      <button id="toggle-left" class="icon" aria-pressed="true" data-shortcut="panel-left" data-label="Visa eller dölj mappar och filter" aria-label="Visa eller dölj mappar och filter"><svg class="ic"><use href="#i-side-l"/></svg></button>
+      <button id="toggle-right" class="icon" aria-pressed="true" data-shortcut="panel-right" data-label="Visa eller dölj förhandsvisning och metadata" aria-label="Visa eller dölj förhandsvisning och metadata"><svg class="ic"><use href="#i-side-r"/></svg></button>
     </div>
   </header>
   <nav id="crumbs" aria-label="Sökväg" hidden></nav>
@@ -218,6 +226,7 @@
     <button data-act="send" role="menuitem">Skicka till mottagare…</button>
     <button data-act="dng" role="menuitem">Konvertera RAW till DNG…</button>
     <button data-act="rename" role="menuitem">Byt namn…</button>
+    <button data-act="move" role="menuitem">Flytta till mapp…</button>
     <hr>
     <button data-act="trash" role="menuitem">Flytta till Papperskorgen…</button>
   </div>

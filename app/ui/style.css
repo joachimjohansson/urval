@@ -44,7 +44,7 @@
 #preview { position: relative; flex: 1 1 52%; min-height: 160px; background: var(--stage); }
 #panel { flex: 1 1 48%; min-height: 0; border-top: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 /* Förstorad förhandsvisning (Mellanslag): rutnätet och mappkolumnen viker undan. */
-body.expanded #left, body.expanded #body > main, body.expanded #split { display: none; }
+body.expanded #body > main, body.expanded #split { display: none; }
 body.expanded #right { flex: 1; width: auto; flex-direction: row; border-left: 0; }
 body.expanded #preview { flex: 1; }
 body.expanded #panel { flex: none; width: 340px; border-top: 0; border-left: 1px solid var(--line); }
@@ -399,3 +399,12 @@ fieldset, .conflict, #ren-list, #q-list, .ren-example { border-radius: 10px; bor
 progress { border-radius: 2px; }
 #count, #current, #status, #filter-label, #meta .v, #q-list, #duplicates-status { font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) { #left { display: none; } }
+
+/* Sidopaneler som fälls in: vänster alltid; höger = hela kolumnen i rutnätet, bara metadata i den förstorade vyn. */
+body.hide-left #left { display: none; }
+body.hide-right:not(.expanded) #right, body.hide-right #split { display: none; }
+body.hide-right.expanded #panel { display: none; }
+#side-toggles { display: flex; gap: 2px; }
+#bar button.icon { display: inline-flex; align-items: center; justify-content: center; padding: 4px 6px; background: none; border-color: transparent; color: var(--muted); }
+#bar button.icon:hover { background: var(--hover); color: var(--text); }
+#bar button.icon[aria-pressed="true"] { color: var(--text); border-color: transparent; background: var(--pressed); }

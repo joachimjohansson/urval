@@ -30,7 +30,7 @@ fn rejected_with(
     let mut errors = Vec::new();
     for (index, ids) in groups {
         let folder = &folders[index];
-        match prepare(folder, &ids, &mut errors) {
+        match prepare(folder, &ids, &mut errors, true) {
             Ok(units) => pending.extend(units.into_iter().map(|unit| (index, unit))),
             Err(error) => errors.push(format!("{}: {error}", folder.dir.display())),
         }
@@ -48,7 +48,7 @@ fn rejected_with(
     (moved, errors)
 }
 
-fn prepare(folder: &Folder, ids: &[i64], errors: &mut Vec<String>) -> Result<Vec<Unit>, String> {
+fn prepare(folder: &Folder, ids: &[i64], errors: &mut Vec<String>, rejected_only: bool) -> Result<Vec<Unit>, String> {
     let all = {
         let mut s = folder.conn.prepare("SELECT id, dest_rel, flag FROM file WHERE state = 'committed' AND dest_rel IS NOT NULL").map_err(|e| e.to_string())?;
         let rows = s.query_map([], |r| Ok((r.get::<_, i64>(0)?, (r.get::<_, String>(1)?, r.get::<_, String>(2)?)))).map_err(|e| e.to_string())?;
@@ -63,7 +63,7 @@ fn prepare(folder: &Folder, ids: &[i64], errors: &mut Vec<String>) -> Result<Vec
     for &id in ids {
         let lead = units.get(&id).copied().unwrap_or(id);
         match all.get(&lead) {
-            Some((name, flag)) if flag == "reject" && !name.to_ascii_lowercase().ends_with(".xmp") => { approved.insert(lead); }
+            Some((name, flag)) if (!rejected_only || flag == "reject") && !name.to_ascii_lowercase().ends_with(".xmp") => { approved.insert(lead); }
             Some((name, _)) => errors.push(format!("{name}: bilden är inte längre avvisad")),
             None => errors.push(format!("Bild {id} finns inte längre i katalogen")),
         }
@@ -197,6 +197,88 @@ fn record_moves(
     Ok(moved)
 }
 
+
+/// Flyttar bilderna med tillhörande RAW/JPEG och sidofiler till `dest`. Skriver aldrig över: finns ett filnamn redan
+/// i målmappen lämnas hela bilden kvar. Raden i katalogen blir `missing`; i målmappen indexeras filerna när den öppnas.
+pub fn move_to(
+    folders: &mut [Folder],
+    groups: Vec<(usize, Vec<i64>)>,
+    dest: &Path,
+    mut progress: impl FnMut(usize, usize),
+) -> (usize, Vec<String>) {
+    let mut errors = Vec::new();
+    let dest = match dest.canonicalize() {
+        Ok(d) if d.is_dir() => d,
+        _ => return (0, vec![format!("{} är ingen mapp", dest.display())]),
+    };
+    let mut pending = Vec::new();
+    for (index, ids) in groups {
+        let folder = &folders[index];
+        if folder.dir.canonicalize().is_ok_and(|d| d == dest) {
+            errors.push(format!("{}: bilderna ligger redan i målmappen", folder.dir.display()));
+            continue;
+        }
+        match prepare(folder, &ids, &mut errors, false) {
+            Ok(units) => pending.extend(units.into_iter().map(|unit| (index, unit))),
+            Err(error) => errors.push(format!("{}: {error}", folder.dir.display())),
+        }
+    }
+    let total = pending.len();
+    let mut moved = 0;
+    progress(0, total);
+    for (done, (index, unit)) in pending.into_iter().enumerate() {
+        match move_unit(&unit, &dest) {
+            Ok(()) => {
+                for (name, _) in &unit.files {
+                    if let Err(e) = folders[index].conn.execute("UPDATE file SET state = 'missing' WHERE dest_rel = ?1 AND state = 'committed'", [name]) {
+                        errors.push(format!("{name}: filen flyttades men katalogen kunde inte uppdateras ({e})"));
+                    }
+                }
+                moved += 1;
+            }
+            Err(e) => errors.push(format!("{}: {e}", unit.name)),
+        }
+        progress(done + 1, total);
+    }
+    (moved, errors)
+}
+
+fn move_unit(unit: &Unit, dest: &Path) -> Result<(), String> {
+    let targets: Vec<PathBuf> = unit.files.iter()
+        .map(|(name, _)| Path::new(name).file_name().map(|f| dest.join(f)).ok_or_else(|| format!("Ogiltigt filnamn: {name}")))
+        .collect::<Result<_, _>>()?;
+    for target in &targets {
+        if fs::symlink_metadata(target).is_ok() {
+            return Err(format!("{} finns redan i målmappen", target.file_name().unwrap_or_default().to_string_lossy()));
+        }
+    }
+    let mut done: Vec<(&Path, &Path)> = Vec::new();
+    for ((_, source), target) in unit.files.iter().zip(&targets) {
+        if let Err(e) = move_file(source, target) {
+            for (from, to) in done.iter().rev() { let _ = move_file(to, from); }
+            return Err(e);
+        }
+        done.push((source, target));
+    }
+    Ok(())
+}
+
+/// Byter namn; mellan två diskar kopieras filen, kontrolleras och tas först därefter bort från källan.
+fn move_file(source: &Path, target: &Path) -> Result<(), String> {
+    if fs::rename(source, target).is_ok() { return Ok(()); }
+    let copied = fs::copy(source, target).and_then(|n| {
+        if n == fs::metadata(source)?.len() { Ok(()) } else { Err(std::io::Error::other("kopian fick fel storlek")) }
+    });
+    if let Err(e) = copied {
+        let _ = fs::remove_file(target);
+        return Err(format!("{}: {e}", source.display()));
+    }
+    fs::remove_file(source).map_err(|e| {
+        let _ = fs::remove_file(target); // behåll bara originalet om källan inte gick att ta bort
+        format!("{}: {e}", source.display())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,6 +385,37 @@ mod tests {
         for kept in ["keep.jpg", "keep.xmp"] {
             assert!(root.join(kept).is_file(), "{kept} ska ligga kvar");
         }
+        drop(folder);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn move_takes_pair_and_sidecar_and_never_overwrites() {
+        let root = std::env::temp_dir().join(format!("urval-move-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let (src, dest) = (root.join("src"), root.join("dest"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dest).unwrap();
+        for name in ["a.cr2", "a.jpg", "a.xmp", "b.jpg", "c.jpg"] {
+            fs::write(src.join(name), [0xff, 0xd8, 0xff, 0xd9]).unwrap();
+        }
+        fs::write(dest.join("c.jpg"), b"annan bild").unwrap(); // samma namn i målmappen
+        urval_core::import::adopt_local(&src).unwrap();
+        let mut folder = Folder { dir: src.clone(), conn: db::open(&src).unwrap() };
+        let id = |name| folder.conn.query_row::<i64, _, _>("SELECT id FROM file WHERE dest_rel = ?1", [name], |r| r.get(0)).unwrap();
+        let (a, b, c) = (id("a.cr2"), id("b.jpg"), id("c.jpg"));
+        let (moved, errors) = move_to(std::slice::from_mut(&mut folder), vec![(0, vec![a, b, c])], &dest, |_, _| {});
+        assert_eq!((moved, errors.len()), (2, 1));
+        assert!(errors[0].contains("finns redan"));
+        for name in ["a.cr2", "a.jpg", "a.xmp", "b.jpg"] {
+            assert!(dest.join(name).is_file(), "{name} saknas i målmappen");
+            assert!(!src.join(name).exists(), "{name} ligger kvar");
+        }
+        assert!(src.join("c.jpg").is_file());
+        assert_eq!(fs::read(dest.join("c.jpg")).unwrap(), b"annan bild");
+        assert_eq!(query::photos(&folder.conn).unwrap().len(), 1);
+        let (again, errors) = move_to(std::slice::from_mut(&mut folder), vec![(0, vec![c])], &src, |_, _| {});
+        assert_eq!((again, errors.len()), (0, 1)); // redan i målmappen
         drop(folder);
         let _ = fs::remove_dir_all(root);
     }
