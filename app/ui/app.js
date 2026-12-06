@@ -131,7 +131,7 @@ function cycleGridInfo() {
   toast(['Ingen information på miniatyrerna', 'Filnamn på miniatyrerna', 'Filnamn och detaljer på miniatyrerna'][gridInfo]);
 }
 const ext = (name) => name.slice(name.lastIndexOf('.') + 1).toUpperCase();
-const megabytes = (bytes) => `${(bytes / 1e6).toLocaleString('sv-SE', { maximumFractionDigits: bytes < 1e7 ? 1 : 0 })} MB`;
+const dimensions = (p) => (p.width > 0 && p.height > 0 ? `${p.width}×${p.height}` : '');
 
 function paint(el, p, i) {
   el.classList.toggle('cur', i === cur);
@@ -143,7 +143,7 @@ function paint(el, p, i) {
   // Datum och tid, kamera, filtyper och storlek: det som skiljer dubbletter åt (nyast, störst).
   const lines = [
     [`${p.time.slice(0, 16)}${p.estimated ? ' ~' : ''}`, p.camera].filter(Boolean).join(' · '),
-    [[ext(p.name), ...(p.pair ?? []).map(ext)].join(' + '), megabytes(p.size)].join(' · '),
+    [[ext(p.name), ...(p.pair ?? []).map(ext)].join(' + '), dimensions(p)].filter(Boolean).join(' · '),
   ];
   el.children[1].replaceChildren(...lines.map((text) => Object.assign(document.createElement('span'), { textContent: text })));
   const b = el.lastChild;
@@ -497,7 +497,8 @@ const ACTIONS = [
   { id: 'view-untagged', group: 'Visa', label: 'Visa ej valda', keys: ['F4'], run: () => changeFilter(() => { filt.flag = new Set(['none', 'reject']); }) },
   { id: 'refresh', group: 'Visa', label: 'Läs om mappen', keys: ['F5'], run: () => $('dir').value && openJob($('dir').value, { keepPlace: true }) },
 
-  { id: 'meta', group: 'Verktyg', label: 'Metadata', keys: ['I', 'Shift+I'], run: () => togglePanel() },
+  { id: 'meta', group: 'Verktyg', label: 'Metadata', keys: ['Shift+I', 'I'], run: () => togglePanel() },
+  { id: 'keywords', group: 'Verktyg', label: 'Nyckelord', keys: ['Ctrl+K'], run: () => showKeywords() },
   { id: 'rename', group: 'Verktyg', label: 'Byt namn', keys: ['F2', 'M', 'Ctrl+M', 'Enter'], when: 'grid', run: () => $('ren-open').click() },
   { id: 'export', group: 'Verktyg', label: 'Exportera och skicka', keys: ['Ctrl+E', 'Ctrl+Shift+E', 'U', 'Ctrl+U', 'Ctrl+Alt+X'], run: () => $('exp-open').click() },
   { id: 'open', group: 'Verktyg', label: 'Öppna mapp', keys: ['Ctrl+O'], run: () => $('browse').click() },
@@ -786,6 +787,8 @@ async function openJob(d, { resetView = false, keepPlace = false } = {}) {
   }
   grid.focus();
   sharpRefresh();
+  // Mått saknas i katalogen tills de lästs; läses i bakgrunden och miniatyrerna målas om.
+  invoke('fill_dimensions').then((n) => n && refreshPhotos()).catch(() => {});
   return true;
 }
 
@@ -1454,6 +1457,15 @@ function togglePanel() {
   schedulePanel();
 }
 $('panel-toggle').onclick = (e) => { togglePanel(); e.currentTarget.blur(); };
+
+/// Ctrl+K: öppnar sidopanelen och sätter markören i nyckelordsfältet.
+function showKeywords() {
+  if (!panelOpen) togglePanel();
+  const f = editForm.elements.keywords;
+  if (!f.disabled) { f.focus(); f.select(); }
+}
+$('menu-keywords').onclick = showKeywords;
+$('menu-info').onclick = cycleGridInfo;
 
 function schedulePanel() {
   clearTimeout(panelTimer);

@@ -5,6 +5,7 @@ pub mod codes;
 pub mod copy;
 pub mod db;
 pub mod dest;
+pub mod dims;
 pub mod dng;
 pub mod duplicates;
 pub mod dropbox;

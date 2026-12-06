@@ -78,7 +78,9 @@ fn migrate(c: &Connection) -> rusqlite::Result<()> {
         ("xmp_dirty", "INTEGER NOT NULL DEFAULT 0"), // 1 = katalogen har ändringar som inte skrivits till XMP
         ("duration_ms", "INTEGER NOT NULL DEFAULT 0"), // video: längd
         ("codec", "TEXT NOT NULL DEFAULT ''"),          // video: kodek enligt ffprobe
-        ("import_name", "TEXT"),                       // fast namn även om kopieringen avbryts
+        ("width", "INTEGER NOT NULL DEFAULT 0"),  // pixlar, 0 = ej läst, -1 = okänt
+        ("height", "INTEGER NOT NULL DEFAULT 0"),
+        ("import_name", "TEXT"),                      // fast namn även om kopieringen avbryts
         ("import_seq", "INTEGER"),                     // löpnummer för hela bildgruppen
     ] {
         if !have.iter().any(|h| h == col) {

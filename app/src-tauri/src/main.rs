@@ -178,6 +178,8 @@ struct PhotoDto {
     sharp: Option<query::Sharp>,
     pair: Vec<String>,
     size: i64,
+    width: i64,
+    height: i64,
     #[serde(flatten)]
     news: std::collections::BTreeMap<String, String>,
 }
@@ -203,6 +205,8 @@ fn dtos(view: &mut FolderView) -> Result<Vec<PhotoDto>, String> {
             sharp: p.sharp,
             pair: p.pair,
             size: p.size,
+            width: p.width,
+            height: p.height,
             news: p.news,
         })
         .collect())
@@ -779,6 +783,33 @@ fn resolve(id: i64, field: String, keep_theirs: bool, st: State<AppState>) -> Re
     let job = g.as_ref().ok_or("inget jobb öppet")?;
     let (folder, local) = job.view.image(id)?;
     xmp::resolve(&job.view.folders[folder].conn, local, &field, keep_theirs)
+}
+
+/// Läser bildmått som saknas i katalogen (för miniatyrernas detaljrad). Ger antalet nya.
+#[tauri::command]
+async fn fill_dimensions(app: tauri::AppHandle) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        let g = st.job.lock().unwrap();
+        let Some(job) = g.as_ref() else { return Ok(0) };
+        let mut et = st.meta_et.lock().unwrap();
+        if et.is_none() {
+            *et = Some(ExifTool::start().map_err(|e| e.to_string())?);
+        }
+        let mut n = 0;
+        for f in &job.view.folders {
+            match urval_core::dims::fill(&f.conn, &f.dir, et.as_mut().unwrap()) {
+                Ok(k) => n += k,
+                Err(e) => {
+                    *et = None;
+                    return Err(e);
+                }
+            }
+        }
+        Ok(n)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// All metadata i originalfilen, för metadatapanelen.
@@ -1448,7 +1479,7 @@ fn main() {
                 responder.respond(resp);
             }));
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(tauri::generate_handler![fill_dimensions,
             open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, crash_report, crash_clear, open_issue_url, reveal_original, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run,

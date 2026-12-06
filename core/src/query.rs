@@ -111,6 +111,9 @@ pub struct Photo {
     pub pair: Vec<String>,
     /// Storleken i byte på filen som visas.
     pub size: i64,
+    /// Pixlar (0 tills de lästs).
+    pub width: i64,
+    pub height: i64,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -131,7 +134,7 @@ pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
                 CASE WHEN c.model LIKE c.make || '%' THEN c.model ELSE trim(c.make || ' ' || c.model) END,
                 f.rating, f.color, f.flag, f.caption, f.keywords, f.creator, f.rights,
                 (SELECT group_concat(field) FROM xmp_conflict x WHERE x.file_id = f.id), f.duration_ms, f.codec, {},
-                s.flagged, s.confidence, s.rx, s.ry, s.rw, s.rh, s.note, f.size
+                s.flagged, s.confidence, s.rx, s.ry, s.rw, s.rh, s.note, f.size, f.width, f.height
          FROM file f JOIN camera c ON c.id = f.camera_id
          LEFT JOIN sharpness s ON s.file_id = f.id AND s.version = {}
          WHERE f.state = 'committed' ORDER BY t, c.serial, f.name, f.id",
@@ -163,6 +166,8 @@ pub fn photos(c: &Connection) -> rusqlite::Result<Vec<Photo>> {
             },
             pair: vec![],
             size: r.get(sc + 7)?,
+            width: r.get::<_, i64>(sc + 8)?.max(0),
+            height: r.get::<_, i64>(sc + 9)?.max(0),
         })
     })?;
     // En rad per bild-enhet: den fil som visas, med de andra filernas namn (t.ex. RAW-filen bakom kamerans JPEG).
