@@ -264,7 +264,7 @@ fn adopt_scope(dir: &Path, recursive: bool) -> Result<Option<usize>, String> {
         .and_then(|mut s| s.query_map([source], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))))?.collect())
         .map_err(|e| e.to_string())?;
     let mut seen = std::collections::HashSet::new();
-    let (mut changed, mut new) = (vec![], vec![]);
+    let (mut changed, mut unread) = (vec![], vec![]);
     for (p, md) in files {
         if volume::cloud_only(&md) {
             continue; // laddas inte ner i tysthet; appen varnar med cloud_only()
@@ -278,9 +278,10 @@ fn adopt_scope(dir: &Path, recursive: bool) -> Result<Option<usize>, String> {
                     changed.push((id, size, mt));
                 }
             }
-            None => new.push((meta::read(&p, mt), p, rel, size, mt)),
+            None => unread.push((p, rel, size, mt)),
         }
     }
+    let new = read_meta_parallel(unread);
     // Migrera vid första lokala indexeringen. Nya filer som senare får ett gammalt
     // filnamn ska inte ärva metadata från en äldre övermappskatalog.
     let first_local_scan = !recursive && !known.keys().any(|rel| !rel.contains(['/','\\']));
@@ -315,6 +316,20 @@ fn adopt_scope(dir: &Path, recursive: bool) -> Result<Option<usize>, String> {
     }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(Some(added))
+}
+
+/// Läser metadata för nya filer på flera trådar (EXIF-läsningen är I/O- och avkodningsbunden: 4 000 filer tog minuter i följd).
+/// Ordningen bevaras.
+fn read_meta_parallel(files: Vec<(PathBuf, String, i64, i64)>) -> Vec<(meta::Meta, PathBuf, String, i64, i64)> {
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8);
+    let chunk = files.len().div_ceil(threads).max(1);
+    std::thread::scope(|sc| {
+        let jobs: Vec<_> = files
+            .chunks(chunk)
+            .map(|part| sc.spawn(move || part.iter().map(|(p, rel, size, mt)| (meta::read(p, *mt), p.clone(), rel.clone(), *size, *mt)).collect::<Vec<_>>()))
+            .collect();
+        jobs.into_iter().flat_map(|j| j.join().expect("metadatatråd")).collect()
+    })
 }
 
 struct AncestorCatalog {

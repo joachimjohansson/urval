@@ -790,21 +790,18 @@ fn resolve(id: i64, field: String, keep_theirs: bool, st: State<AppState>) -> Re
 async fn fill_dimensions(app: tauri::AppHandle) -> Result<usize, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
-        let g = st.job.lock().unwrap();
-        let Some(job) = g.as_ref() else { return Ok(0) };
-        let mut et = st.meta_et.lock().unwrap();
-        if et.is_none() {
-            *et = Some(ExifTool::start().map_err(|e| e.to_string())?);
-        }
+        // Jobblåset hålls bara för att läsa mapparna: ExifTool-körningen tar minuter i stora mappar och får inte stoppa övriga kommandon.
+        let dirs: Vec<PathBuf> = match st.job.lock().unwrap().as_ref() {
+            Some(job) => job.view.folders.iter().map(|f| f.dir.clone()).collect(),
+            None => return Ok(0),
+        };
+        let gen = st.generation.load(Ordering::SeqCst);
+        let mut et = ExifTool::start().map_err(|e| e.to_string())?;
         let mut n = 0;
-        for f in &job.view.folders {
-            match urval_core::dims::fill(&f.conn, &f.dir, et.as_mut().unwrap()) {
-                Ok(k) => n += k,
-                Err(e) => {
-                    *et = None;
-                    return Err(e);
-                }
-            }
+        for dir in dirs {
+            if st.generation.load(Ordering::SeqCst) != gen { break; }
+            let c = db::open(&dir).map_err(|e| e.to_string())?;
+            n += urval_core::dims::fill(&c, &dir, &mut et)?;
         }
         Ok(n)
     })
