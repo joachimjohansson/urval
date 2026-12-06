@@ -34,15 +34,26 @@ pub struct Report {
     pub stopped: usize,
 }
 
-/// Kamera, tid och pixelstorlek enligt ExifTool, för att jämföra original och DNG. DNG anger hela sensorytan som
-/// ImageSize (t.ex. 5568×3708 för Canon 6D) och bildens beskärning som DefaultCropSize (5472×3648, som i CR2).
-fn identity(et: &mut ExifTool, p: &Path) -> Result<(String, String, String), String> {
+/// Pixelstorlekar, kamera och tid enligt ExifTool, för att jämföra original och DNG. Storlekarna är beskärningen
+/// (DefaultCropSize, finns i DNG) och sedan ImageSize. Originalets ImageSize motsvarar DNG-filens beskärning i vissa
+/// format (CR2 4992×3328, RAF) och hela sensorytan i andra (NEF 8288×5520 mot beskärningen 8256×5504, ORF). En
+/// förlustig DNG har bara beskärningen kvar.
+fn identity(et: &mut ExifTool, p: &Path) -> Result<(Vec<String>, String, String), String> {
     let args: Vec<String> = ["-j", "-Composite:ImageSize", "-DefaultCropSize", "-Model", "-DateTimeOriginal"].iter().map(|s| s.to_string()).chain([p.to_string_lossy().into_owned()]).collect();
     let o = et.run(&args).map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&o.stdout).map_err(|e| format!("ExifTool-JSON: {e}"))?;
     let s = |k: &str| v[0][k].as_str().map(str::to_string).unwrap_or_default();
-    let size = Some(s("DefaultCropSize").replace(' ', "x")).filter(|c| !c.is_empty()).unwrap_or_else(|| s("ImageSize"));
-    Ok((size, s("Model"), s("DateTimeOriginal")))
+    let sizes = [s("DefaultCropSize").replace(' ', "x"), s("ImageSize")].into_iter().filter(|c| !c.is_empty()).collect();
+    Ok((sizes, s("Model"), s("DateTimeOriginal")))
+}
+
+/// DNG-filen är originalet: samma kamera och tid, och en av DNG-filens storlekar är originalets eller som mest 3 %
+/// mindre per sida (kanter som beskärs bort; störst bland provade kameror är ORF, 5240×3912 mot 5184×3888).
+fn same_picture(original: &(Vec<String>, String, String), dng: &(Vec<String>, String, String)) -> bool {
+    let wh = |s: &String| s.split_once('x').and_then(|(w, h)| Some((w.trim().parse::<u64>().ok()?, h.trim().parse::<u64>().ok()?)));
+    let Some((ow, oh)) = original.0.first().and_then(wh) else { return false };
+    let close = |d: u64, o: u64| d <= o && d * 100 >= o * 97;
+    dng.0.iter().filter_map(wh).any(|(w, h)| close(w, ow) && close(h, oh)) && (&original.1, &original.2) == (&dng.1, &dng.2)
 }
 
 /// RAW-filer (inte DNG) bland de valda bildernas hela bild-enheter: (id, sökväg i jobbet, har kontrollsumma, storlek).
@@ -93,8 +104,44 @@ impl Default for Options {
     }
 }
 
+/// Filer per körning av konverteraren. Varje start kostar cirka 2,5 s (AI-modeller och GPU-koll), så en körning per fil
+/// tog 94 s för 30 CR2 mot 40 s i en körning med `-mp`. Stopp väntar på den pågående körningen, därför inte fler.
+const BATCH: usize = 10;
+
+/// DNG-filens namn i den tillfälliga mappen: konverteraren behåller originalets namn och byter ändelsen.
+fn dng_name(rel: &str) -> String {
+    let rel = Path::new(rel);
+    format!("{}.dng", rel.file_stem().unwrap_or(rel.as_os_str()).to_string_lossy())
+}
+
+/// Delar upp filerna i körningar om högst `BATCH`, i ordning. Konverteraren skriver alla i samma mapp, så två filer
+/// med samma namn i olika undermappar (a/IMG_1.CR2, b/IMG_1.CR2) hamnar i olika körningar.
+fn batches(rels: &[&str]) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = vec![];
+    let mut names = std::collections::HashSet::new();
+    for (i, rel) in rels.iter().enumerate() {
+        let name = dng_name(rel).to_lowercase();
+        if out.last().is_none_or(|b| b.len() == BATCH) || names.contains(&name) {
+            out.push(vec![]);
+            names.clear();
+        }
+        names.insert(name);
+        out.last_mut().unwrap().push(i);
+    }
+    out
+}
+
+/// Kör konverteraren på filerna med utdata i `tmp`. `-mp` konverterar flera filer samtidigt; en fil som inte går att
+/// konvertera hoppas över utan att de andra påverkas.
+fn run(exe: &Path, opt: Options, tmp: &Path, files: &[PathBuf]) -> Result<std::process::Output, String> {
+    // -c: komprimerad, -lossy: förlustig; -p2/-p1: förhandsvisning i full storlek eller mellanstor.
+    let mut cmd = Command::new(exe);
+    cmd.arg("-c").args(opt.lossy.then_some("-lossy")).arg(if opt.preview_full { "-p2" } else { "-p1" });
+    cmd.args((files.len() > 1).then_some("-mp")).arg("-d").arg(tmp).args(files).output().map_err(|e| format!("konverteraren: {e}"))
+}
+
 /// Konverterar de valda bildernas RAW-filer (hela bild-enheter; DNG och andra format hoppas över).
-/// `stop` kontrolleras mellan filerna: den fil som håller på blir klar, resten lämnas orörda.
+/// `stop` kontrolleras mellan körningarna: den pågående körningen blir klar, resten lämnas orörda.
 pub fn convert(job: &Path, ids: &[i64], opt: Options, stop: &std::sync::atomic::AtomicBool, progress: &dyn Fn(&Progress)) -> Result<Report, String> {
     use std::sync::atomic::Ordering;
     let exe = find().ok_or("Adobe DNG Converter hittades inte (installera den eller sätt FU_DNG_CONVERTER)")?;
@@ -110,14 +157,26 @@ pub fn convert(job: &Path, ids: &[i64], opt: Options, stop: &std::sync::atomic::
     let report = |done: usize, current: &str, rep: &Report| {
         progress(&Progress { done, total: todo.len(), current: current.to_string(), bytes_before: rep.bytes_before, bytes_after: rep.bytes_after })
     };
-    for (i, (id, rel, had_hash, _)) in todo.iter().enumerate() {
+    let work: Vec<_> = todo.iter().filter(|(_, rel, ..)| !skip(job, rel, &mut rep)).collect();
+    let mut done = todo.len() - work.len();
+    for batch in batches(&work.iter().map(|w| w.1.as_str()).collect::<Vec<_>>()) {
         if stop.load(Ordering::SeqCst) {
-            rep.stopped = todo.len() - i;
+            rep.stopped = todo.len() - done;
             break;
         }
-        report(i, rel, &rep);
-        if let Err(e) = convert_one(&exe, opt, &mut et, &c, job, &tmp, *id, rel, *had_hash, &mut rep) {
-            rep.errors.push(format!("{rel}: {e}"));
+        report(done, &work[batch[0]].1, &rep);
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+        let files: Vec<PathBuf> = batch.iter().map(|&i| job.join(&work[i].1)).collect();
+        let out = run(&exe, opt, &tmp, &files);
+        for &i in &batch {
+            let (id, rel, had_hash, _) = work[i];
+            report(done, rel, &rep);
+            let r = out.as_ref().map_err(String::clone).and_then(|_| finish(&exe, opt, &mut et, &c, job, &tmp, *id, rel, *had_hash, &mut rep));
+            if let Err(e) = r {
+                rep.errors.push(format!("{rel}: {e}"));
+            }
+            done += 1;
         }
     }
     report(todo.len() - rep.stopped, "", &rep);
@@ -125,28 +184,35 @@ pub fn convert(job: &Path, ids: &[i64], opt: Options, stop: &std::sync::atomic::
     Ok(rep)
 }
 
+/// Finns DNG-filen eller det flyttade originalet redan hoppas filen över.
+fn skip(job: &Path, rel: &str, rep: &mut Report) -> bool {
+    let new_rel = format!("{}.dng", rel.rsplit_once('.').map_or(rel, |(s, _)| s));
+    let what = if job.join(&new_rel).exists() { new_rel.as_str() } else if job.join(ORIGINALS).join(rel).exists() { "originalet i RAW-original" } else { return false };
+    rep.skipped.push(format!("{rel}: {what} finns redan"));
+    true
+}
+
+/// Kontrollerar en konverterad fil i `tmp` och lägger den på plats. Saknas den körs filen ensam igen, för felmeddelandet.
 #[allow(clippy::too_many_arguments)]
-fn convert_one(exe: &Path, opt: Options, et: &mut ExifTool, c: &rusqlite::Connection, job: &Path, tmp: &Path, id: i64, rel: &str, had_hash: bool, rep: &mut Report) -> Result<(), String> {
+fn finish(exe: &Path, opt: Options, et: &mut ExifTool, c: &rusqlite::Connection, job: &Path, tmp: &Path, id: i64, rel: &str, had_hash: bool, rep: &mut Report) -> Result<(), String> {
+    if skip(job, rel, rep) {
+        return Ok(());
+    }
     let src = job.join(rel);
     let new_rel = format!("{}.dng", rel.rsplit_once('.').map_or(rel, |(s, _)| s));
     let dst = job.join(&new_rel);
     let moved = job.join(ORIGINALS).join(rel);
-    if dst.exists() || moved.exists() {
-        rep.skipped.push(format!("{rel}: {} finns redan", if dst.exists() { &new_rel } else { "originalet i RAW-original" }));
-        return Ok(());
-    }
-    let _ = std::fs::remove_dir_all(tmp);
-    std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
-    // -c: komprimerad, -lossy: förlustig; -p2/-p1: förhandsvisning i full storlek eller mellanstor.
-    let mut cmd = Command::new(exe);
-    cmd.arg("-c").args(opt.lossy.then_some("-lossy")).arg(if opt.preview_full { "-p2" } else { "-p1" });
-    let out = cmd.arg("-d").arg(tmp).arg(&src).output().map_err(|e| format!("konverteraren: {e}"))?;
-    let made = tmp.join(Path::new(&new_rel).file_name().unwrap());
+    let made = tmp.join(dng_name(rel));
     if !made.is_file() {
-        return Err(format!("ingen DNG skapades ({})", String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("").trim()));
+        let out = run(exe, opt, tmp, std::slice::from_ref(&src))?;
+        if !made.is_file() {
+            // Adobes egna rader om saknade AI-modeller (*** …) säger inget om filen.
+            let why = String::from_utf8_lossy(&out.stderr).lines().rfind(|l| !l.trim_start().starts_with("***")).unwrap_or("").trim().to_string();
+            return Err(format!("ingen DNG skapades ({why})"));
+        }
     }
     let (a, b) = (identity(et, &src)?, identity(et, &made)?);
-    if a != b || a.0.is_empty() {
+    if !same_picture(&a, &b) {
         return Err(format!("DNG-filen stämmer inte med originalet (storlek, kamera, tid: {a:?} mot {b:?})"));
     }
     preview::raw_thumb(&made).map_err(|e| format!("DNG-filen går inte att öppna: {e}"))?;
@@ -170,4 +236,36 @@ fn convert_one(exe: &Path, opt: Options, et: &mut ExifTool, c: &rusqlite::Connec
     rep.bytes_before += before;
     rep.bytes_after += m.len();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batches_keep_order_and_never_share_a_dng_name() {
+        let rels: Vec<String> = (0..23).map(|i| format!("IMG_{i}.CR2")).collect();
+        let rels: Vec<&str> = rels.iter().map(String::as_str).collect();
+        assert_eq!(batches(&rels).iter().map(Vec::len).collect::<Vec<_>>(), [10, 10, 3]);
+        assert_eq!(batches(&rels).concat(), (0..23).collect::<Vec<_>>());
+        // Samma namn i två undermappar (och olika skiftläge) skulle skriva över varandra i den tillfälliga mappen.
+        assert_eq!(batches(&["a/IMG_1.CR2", "a/IMG_2.CR2", "b/img_1.cr2", "b/IMG_3.NEF"]), [vec![0, 1], vec![2, 3]]);
+        assert_eq!(dng_name("a/b/IMG_1.CR2"), "IMG_1.dng");
+        assert!(batches(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_original_matches_the_dng_crop_or_full_size() {
+        let id = |sizes: &[&str], model: &str| (sizes.iter().map(|s| s.to_string()).collect::<Vec<_>>(), model.to_string(), "2017:10:15 17:35:25".to_string());
+        let nef_dng = id(&["8256x5504", "8288x5520"], "NIKON D850");
+        assert!(same_picture(&id(&["8288x5520"], "NIKON D850"), &nef_dng));
+        assert!(same_picture(&id(&["4992x3328"], "Canon EOS-1Ds Mark II"), &id(&["4992x3328", "5108x3349"], "Canon EOS-1Ds Mark II")));
+        assert!(!same_picture(&id(&["8288x5520"], "NIKON Z 7"), &nef_dng));
+        assert!(!same_picture(&id(&["4000x3000"], "NIKON D850"), &nef_dng));
+        // Förlustig DNG: bara beskärningen finns kvar. Större än originalet eller mer än 3 % mindre duger inte.
+        assert!(same_picture(&id(&["5240x3912"], "E-M1MarkII"), &id(&["5184x3888", "5184x3888"], "E-M1MarkII")));
+        assert!(!same_picture(&id(&["5240x3912"], "E-M1MarkII"), &id(&["5000x3888"], "E-M1MarkII")));
+        assert!(!same_picture(&id(&["5240x3912"], "E-M1MarkII"), &id(&["5244x3912"], "E-M1MarkII")));
+        assert!(!same_picture(&id(&[], "NIKON D850"), &nef_dng));
+    }
 }
