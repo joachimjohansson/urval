@@ -9,6 +9,7 @@ const filename = (path) => path.slice(Math.max(path.lastIndexOf('/'), path.lastI
 
 let all = [];             // alla bilder i jobbet, i tidslinjens ordning
 let jobVersion = 0, jobOpening = false, trashBusy = false, duplicateBusy = false;
+let folderRequest = 0, jobActivating = false;
 let view = [];            // de som passerar filtret
 let cur = 0;              // index i view
 let anchor = 0;           // start för Shift-markering
@@ -54,13 +55,13 @@ function status() {
   $('duplicates-open').disabled = jobOpening || duplicateBusy || !all.length;
   $('menu-preview').disabled = jobOpening || !view.length || mode === 'loupe';
   $('menu-grid').disabled = mode === 'grid';
-  // Medan en mapp öppnas finns inga bilder att visa än; säg det i stället för att mappen är tom.
-  const loading = jobOpening && !view.length;
+  const loading = jobOpening && !!jobVersion && !view.length;
   $('empty').hidden = !loading && (view.length > 0 || !jobVersion);
   $('empty-message').textContent = loading ? 'Öppnar mappen… Mappar med många bilder och undermappar kan ta en stund.'
     : all.length ? 'Inga bilder matchar filtret.' : 'Den öppnade mappen innehåller inga bilder som kan visas.';
   $('empty-reset').hidden = loading || !all.length;
-  $('welcome').hidden = !!jobVersion || jobOpening;
+  $('welcome').hidden = !!jobVersion;
+  $('welcome-import').disabled = jobOpening;
   schedulePanel();
 }
 
@@ -719,21 +720,29 @@ renderRecentFolders();
 
 async function openJob(d, { resetView = false } = {}) {
   d = d.trim();
-  if (!d || jobOpening || trashBusy || pendingMetadata()) return false;
+  if (!d || jobActivating || trashBusy || pendingMetadata()) return false;
+  const requestId = ++folderRequest;
   jobOpening = true;
+  $('folder-cancel').disabled = false;
   $('folder-loading-path').textContent = d;
   $('folder-loading-path').title = d;
   $('folder-loading').hidden = false;
-  $('body').setAttribute('aria-busy', 'true');
   status();
   let photos;
-  try { photos = await invoke('open_job', { dir: d }); }
-  catch (e) { toast(e); return false; }
-  finally {
-    jobOpening = false;
-    $('folder-loading').hidden = true;
-    $('body').removeAttribute('aria-busy');
-    status();
+  try {
+    photos = await invoke('open_job', { dir: d, requestId });
+    if (requestId !== folderRequest) return false;
+    jobActivating = true;
+    $('folder-cancel').disabled = true;
+    await invoke('activate_job', { requestId });
+  } catch (e) {
+    if (requestId === folderRequest) {
+      toast(e);
+      if (!jobVersion) $('welcome-message').textContent = 'Mappen kunde inte öppnas. Välj en annan mapp eller försök igen under Arkiv › Senaste mappar.';
+    }
+    return false;
+  } finally {
+    if (requestId === folderRequest) finishFolderOpen();
   }
   all = photos;
   jobVersion++;
@@ -771,6 +780,21 @@ async function openJob(d, { resetView = false } = {}) {
   return true;
 }
 
+function finishFolderOpen() {
+  jobOpening = false;
+  jobActivating = false;
+  $('folder-loading').hidden = true;
+  status();
+}
+
+$('folder-cancel').onclick = () => {
+  if (!jobOpening || jobActivating) return;
+  const requestId = ++folderRequest;
+  finishFolderOpen();
+  (jobVersion ? grid : $('welcome-open')).focus();
+  invoke('cancel_open_job', { requestId }).catch(() => {});
+};
+
 $('to-grid').onclick = () => setMode('grid');
 $('menu-grid').onclick = () => setMode('grid');
 $('menu-preview').onclick = openPreview;
@@ -794,7 +818,7 @@ $('f-sort').onchange = (e) => { filt.sort = e.target.value; e.target.blur(); app
 // Kamerans färger i 100 %: sparas mellan körningar. Är man inzoomad laddas 100 % om med den nya inställningen.
 // ---------- inställningar (sparas i webbvyns localStorage) ----------
 const settings = {
-  get theme() { return localStorage.getItem('theme') || 'dark'; },
+  get theme() { return localStorage.getItem('theme') || 'system'; },
   get cameraLook() { return localStorage.getItem('cameraLook') !== 'off'; },
   get dngPreview() { return localStorage.getItem('dngPreview') || 'full'; },
   get dngLossy() { return localStorage.getItem('dngLossy') === 'on'; },
@@ -868,7 +892,7 @@ $('welcome-open').onclick = () => $('browse').click();
 $('welcome-import').onclick = () => $('import-open').click();
 $('browse').onclick = async (e) => {
   e.currentTarget.blur();
-  const d = await chooseFolder('Välj mapp med bilder', $('dir').value);
+  const d = await chooseFolder('Välj mapp med bilder', jobOpening ? '' : $('dir').value);
   if (d) openJob(d);
 };
 
@@ -1245,6 +1269,7 @@ function openTrash(ids, question) {
   const close = $('trash-close');
   $('trash-message').textContent = question;
   $('trash-errors').replaceChildren();
+  $('trash-progress').hidden = true;
   confirm.hidden = false;
   confirm.disabled = false;
   close.textContent = 'Avbryt';
@@ -1255,6 +1280,8 @@ function openTrash(ids, question) {
     confirm.disabled = true;
     close.disabled = true;
     $('trash-message').textContent = 'Flyttar avvisade bilder till Papperskorgen i Windows…';
+    $('trash-progress').removeAttribute('value');
+    $('trash-progress').hidden = false;
     try {
       const result = await invoke('trash_rejected', { ids });
       const remaining = new Set(result.photos.map((photo) => photo.id));
@@ -1275,6 +1302,7 @@ function openTrash(ids, question) {
       $('trash-message').textContent = `Det gick inte att flytta bilderna: ${e}`;
     } finally {
       trashBusy = false;
+      $('trash-progress').hidden = true;
       confirm.hidden = true;
       close.textContent = 'Stäng';
       close.disabled = false;
@@ -1284,6 +1312,19 @@ function openTrash(ids, question) {
   };
   dialog.showModal();
 }
+
+window.__TAURI__.event.listen('trash-progress', ({ payload }) => {
+  if (!trashBusy || !$('trash-dialog').open) return;
+  const { done, total, phase } = payload || {};
+  if (!Number.isInteger(done) || !Number.isInteger(total) || total < 1 || done < 0 || done > total) return;
+  const progress = $('trash-progress');
+  progress.max = total;
+  progress.value = done;
+  progress.hidden = false;
+  $('trash-message').textContent = phase === 'reconciling'
+    ? 'Kontrollerar filerna och uppdaterar rutnätet…'
+    : `Behandlat ${done} av ${total} bilder. Filerna kontrolleras innan resultatet visas.`;
+});
 
 $('trash-dialog').addEventListener('cancel', (e) => { if (trashBusy) e.preventDefault(); });
 
@@ -1312,6 +1353,7 @@ const CTX = {
   pick: () => mark({ flag: 'pick' }),
   reject: () => mark({ flag: 'reject' }),
   unflag: () => mark({ flag: '' }),
+  reveal: () => invoke('reveal_original', { id: targets()[0].id }).catch((err) => toast(String(err))),
   export: () => $('exp-open').click(),
   backup: () => openExportAs('', '', 'original'),
   social: () => { openExportAs('', '', 'jpeg'); $('exp-social').focus(); },
@@ -1788,8 +1830,53 @@ for (const id of ['exp-dest', 'exp-mode', 'exp-size', 'exp-quality', 'exp-sel', 
   });
 }
 
-// ---------- DNG ----------
-const mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${Math.round(b / 1e6)} MB`);
+// ---------- Uppdatering från GitHub ----------
+// Appen frågar GitHub Releases efter en nyare version (signerad; publik nyckel i tauri.conf.json) och installerar den
+// först när man säger till. En automatisk koll högst en gång per dygn, och inte under tester (--bench, --click).
+let pendingUpdate = null, updating = false;
+async function checkUpdate(manual) {
+  const updater = window.__TAURI__.updater;
+  if (!updater) return manual && toast('Uppdatering finns inte i den här versionen.');
+  let u;
+  try { u = await updater.check(); } catch (err) { return manual && toast(`Kunde inte söka efter uppdatering: ${err}`); }
+  if (!u) return manual && toast('Du har den senaste versionen.');
+  pendingUpdate = u;
+  $('update-text').textContent = `Version ${u.version} finns (du har ${u.currentVersion}).${u.body ? ` ${u.body}` : ''}`;
+  $('update-progress').hidden = true; $('update-status').textContent = '';
+  $('update-install').disabled = false; $('update-close').disabled = false;
+  if (!document.querySelector('dialog[open]')) $('update-dlg').showModal();
+  else if (manual) toast(`Version ${u.version} finns. Stäng dialogen och sök igen.`);
+}
+$('update-check').onclick = (e) => { e.currentTarget.blur(); checkUpdate(true); };
+$('update-close').onclick = () => { if (!updating) $('update-dlg').close(); };
+$('update-dlg').addEventListener('cancel', (e) => { if (updating) e.preventDefault(); });
+$('update-install').onclick = async () => {
+  if (dngRunning || expBusy || jobOpening) return ($('update-status').textContent = 'Vänta tills konverteringen, exporten eller mappöppningen är klar.');
+  updating = true;
+  $('update-install').disabled = true; $('update-close').disabled = true;
+  const bar = $('update-progress');
+  bar.hidden = false; bar.removeAttribute('value'); $('update-status').textContent = 'Hämtar …';
+  let total = 0, got = 0;
+  try {
+    await pendingUpdate.downloadAndInstall((ev) => {
+      if (ev.event === 'Started') total = ev.data.contentLength || 0;
+      else if (ev.event === 'Progress') { got += ev.data.chunkLength; if (total) { bar.max = total; bar.value = got; } $('update-status').textContent = `Hämtar … ${mb(got)}${total ? ` av ${mb(total)}` : ''}`; }
+      else if (ev.event === 'Finished') $('update-status').textContent = 'Installerar; Urval startar om …';
+    });
+  } catch (err) {
+    updating = false;
+    $('update-status').textContent = `Uppdateringen misslyckades: ${err}`;
+    $('update-install').disabled = false; $('update-close').disabled = false;
+  }
+};
+function autoCheckUpdate() {
+  const last = +localStorage.getItem('urval.updateChecked') || 0;
+  if (Date.now() - last < 864e5) return;
+  localStorage.setItem('urval.updateChecked', String(Date.now()));
+  checkUpdate(false);
+}
+
+// ---------- DNG ----------const mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${Math.round(b / 1e6)} MB`);
 let dngIds = [], dngRunning = false;
 function dngSaved(before, after) {
   if (!before) return '';
@@ -1824,7 +1911,7 @@ $('dng-go').onclick = async () => {
   $('dng-stop').hidden = true; $('dng-close').hidden = false; $('dng-close').textContent = 'Stäng';
   if (r.converted) await openJob($('dir').value);
 };
-$('dng-stop').onclick = (e) => { e.currentTarget.disabled = true; $('dng-status').textContent = 'Stoppar efter filen som håller på …'; invoke('dng_stop'); };
+$('dng-stop').onclick = (e) => { e.currentTarget.disabled = true; $('dng-status').textContent = 'Stoppar när omgången som pågår är klar …'; invoke('dng_stop'); };
 $('dng-close').onclick = () => $('dng').close();
 // Esc stänger inte dialogen medan konverteringen pågår; Stoppa är vägen ut.
 $('dng').addEventListener('cancel', (e) => { if (dngRunning) e.preventDefault(); });
@@ -2346,12 +2433,14 @@ async function saveReport() {
   const requested = args.find((a) => !a.startsWith('--'));
   await ready();
   const d = requested || recentFolders[0];
-  if (d && !await openJob(d)) $('welcome-message').textContent = `Mappen kunde inte öppnas. Välj en annan mapp eller försök igen under Arkiv › Senaste mappar.`;
+  const opening = d ? openJob(d) : null;
   pollImportCards();
   setInterval(pollImportCards, 2000);
+  await opening;
   if (args.includes('--loupe') && view.length) setMode('loupe');
   if (args.includes('--zoom') && view.length) { setMode('loupe'); toggleZoom(); } // för tester utan tangentbord
   if (args.includes('--bench')) return runBench(args);
+  if (!args.some((a) => a.startsWith('--'))) setTimeout(autoCheckUpdate, 8000);
   // För skärmbildstester (bench/shot.ps1 -Click): `--click id,wait:2000,id` trycker på knappar i appen själv,
   // så att inga riktiga mus- eller tangenttryck behövs.
   const c = args.indexOf('--click');

@@ -34,6 +34,17 @@ struct State {
     shutdown: bool,
 }
 
+impl State {
+    fn promote(&mut self, key: &str, prio: Prio) {
+        let Some(q) = self.tasks.get_mut(key) else { return };
+        if prio < q.prio {
+            self.order.remove(&(q.prio, q.seq));
+            self.order.insert((prio, q.seq), key.to_string());
+            q.prio = prio;
+        }
+    }
+}
+
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
@@ -92,13 +103,8 @@ impl Scheduler {
         if st.running.contains(key) {
             return false;
         }
-        if let Some(q) = st.tasks.get(key) {
-            let (old, seq) = (q.prio, q.seq);
-            if prio < old {
-                st.order.remove(&(old, seq));
-                st.order.insert((prio, seq), key.to_string());
-                st.tasks.get_mut(key).unwrap().prio = prio;
-            }
+        if st.tasks.contains_key(key) {
+            st.promote(key, prio);
             return false;
         }
         st.seq += 1;
@@ -107,6 +113,11 @@ impl Scheduler {
         st.tasks.insert(key.to_string(), Queued { prio, seq, device: device.map(str::to_string), job: Box::new(job) });
         self.shared.wake.notify_one();
         true
+    }
+
+    /// Höjer prioriteten för en köad uppgift. Skapar aldrig en uppgift.
+    pub(crate) fn promote(&self, key: &str, prio: Prio) {
+        self.shared.state.lock().unwrap().promote(key, prio);
     }
 
     /// Avbryter köade uppgifter där `drop(nyckel, prioritet)` är sant. Pågående uppgifter körs klart.
@@ -211,6 +222,9 @@ mod tests {
         assert!(push(&s, &log, "thumb2", 2));
         assert!(!push(&s, &log, "bg2", 6), "samma nyckel ska inte köas två gånger");
         assert!(!push(&s, &log, "bg2", 0), "högre prioritet ska flytta fram den köade uppgiften");
+        let queued = s.queued();
+        s.promote("not-queued", P_VISIBLE);
+        assert_eq!(s.queued(), queued, "att höja prioriteten ska inte skapa en uppgift");
         assert!(push(&s, &log, "old-neighbor", 1));
         assert_eq!(s.cancel_where(|k, p| p == 1 && k.starts_with("old")), 1);
         release.send(()).unwrap();

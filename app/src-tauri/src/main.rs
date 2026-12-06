@@ -25,6 +25,18 @@ struct Job {
     items: HashMap<i64, Item>,
 }
 
+struct PreparedJob {
+    job: Job,
+    dirs: Vec<PathBuf>,
+    warm_items: Vec<Item>,
+}
+
+#[derive(Default)]
+struct FolderOpen {
+    latest: u32,
+    prepared: Option<PreparedJob>,
+}
+
 impl Job {
     fn image_dirs(&self, ids: &[i64]) -> Result<Vec<(PathBuf, Vec<i64>)>, String> {
         Ok(self.view.groups(ids)?.into_iter().map(|(folder, ids)| (self.view.folders[folder].dir.clone(), ids)).collect())
@@ -46,6 +58,7 @@ struct XmpStatus {
 
 struct AppState {
     job: Mutex<Option<Job>>,
+    folder_open: Mutex<FolderOpen>,
     previews: Previews,
     generation: Arc<AtomicU64>,
     xmp: Arc<Mutex<XmpStatus>>,
@@ -81,6 +94,9 @@ fn start_sharp(app: &tauri::AppHandle, folder: usize, dir: &std::path::Path, gen
     }
     let items: HashMap<i64, Item> = query::items(&conn, dir).map_err(|e| e.to_string())?.into_iter().map(|i| (i.id, i)).collect();
     let todo = sharp::pending(&conn, dir).map_err(|e| e.to_string())?;
+    // Synka köläggningen med mappbytet, efter filsystemanropen.
+    let _job = st.job.lock().unwrap();
+    if st.generation.load(Ordering::SeqCst) != gen { return Ok(()); }
     for (id, path) in todo {
         let device = items.get(&id).map(|i| i.device.clone());
         let (app2, dir2) = (app.clone(), dir.to_path_buf());
@@ -470,6 +486,7 @@ fn live_start(st: State<AppState>, app: tauri::AppHandle) -> Result<LiveStatus, 
         if st.generation.load(Ordering::SeqCst) != gen { return; }
         {
             let mut s = status.lock().unwrap();
+            if st.generation.load(Ordering::SeqCst) != gen { return; }
             match &e {
                 live::Event::Received { name, .. } => {
                     s.received += 1;
@@ -486,7 +503,9 @@ fn live_start(st: State<AppState>, app: tauri::AppHandle) -> Result<LiveStatus, 
         }
         if let live::Event::Imported { .. } = e {
             // Förhandsvisningarna hämtas via jobbets lista över filer, så den måste känna till de nya bilderna.
-            if let Some(job) = st.job.lock().unwrap().as_mut() {
+            let mut current = st.job.lock().unwrap();
+            if st.generation.load(Ordering::SeqCst) != gen { return; }
+            if let Some(job) = current.as_mut() {
                 if let Ok(items) = job.view.items() {
                     job.items = items;
                 }
@@ -512,11 +531,11 @@ fn live_status(st: State<AppState>) -> LiveStatus {
 }
 
 #[tauri::command]
-async fn open_job(dir: String, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
+async fn open_job(dir: String, request_id: u32, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
+        discard_folder_open(request_id, &st)?;
         let dir = PathBuf::from(dir.trim());
-        if !dir.is_dir() { return Err(format!("{} är ingen mapp", dir.display())); }
         let mut view = FolderView::open(dir)?;
         let items = view.items()?;
         let photos = dtos(&mut view)?;
@@ -526,22 +545,77 @@ async fn open_job(dir: String, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, S
             scope.allow_directory(dir, false).map_err(|e| e.to_string())?;
         }
         let _ = scope.allow_directory(cache::default_dir().join("proxies"), false);
-        *st.live.lock().unwrap() = None;
-        *st.live_status.lock().unwrap() = LiveStatus::default();
+        let warm_items = photos.iter().filter(|photo| !urval_core::video::is_video(&photo.name))
+            .filter_map(|photo| items.get(&photo.id).cloned()).collect();
+        let mut opening = st.folder_open.lock().unwrap();
+        if opening.latest != request_id { return Err("Mappöppningen avbröts".into()); }
+        opening.prepared = Some(PreparedJob { job: Job { view, items }, dirs, warm_items });
+        Ok(photos)
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn discard_folder_open(request_id: u32, st: &AppState) -> Result<(), String> {
+    let previous = {
+        let mut opening = st.folder_open.lock().unwrap();
+        if request_id <= opening.latest { return Err("Mappöppningen avbröts".into()); }
+        opening.latest = request_id;
+        opening.prepared.take()
+    };
+    if let Some(previous) = previous {
+        tauri::async_runtime::spawn_blocking(move || drop(previous));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn cancel_open_job(request_id: u32, st: State<'_, AppState>) -> Result<(), String> {
+    discard_folder_open(request_id, &st)
+}
+
+#[tauri::command]
+async fn activate_job(request_id: u32, app: tauri::AppHandle) -> Result<(), String> {
+    let st = app.state::<AppState>();
+    let (previous, previous_live, dirs, warm_items, gen) = {
+        let mut opening = st.folder_open.lock().unwrap();
+        if opening.latest != request_id { return Err("Mappöppningen avbröts".into()); }
+        let PreparedJob { job, dirs, warm_items } = opening.prepared.take().ok_or("Mappen är inte färdigläst")?;
+        let mut current = st.job.lock().unwrap();
+        let previous_live = st.live.lock().unwrap().take();
         let gen = st.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        *st.live_status.lock().unwrap() = LiveStatus::default();
         stop_sharp(&st);
+        st.previews.sched.cancel_where(|_, priority| priority == sched::P_BACKGROUND);
         *st.xmp.lock().unwrap() = XmpStatus::default();
         *st.queue_error.lock().unwrap() = None;
-        *st.job.lock().unwrap() = Some(Job { view, items });
-        start_xmp_sync(dirs.clone(), gen, st.generation.clone(), st.xmp.clone());
-        start_queue(dirs.clone(), gen, st.generation.clone(), st.queue_error.clone());
+        (current.replace(job), previous_live, dirs, warm_items, gen)
+    };
+    if previous.is_some() || previous_live.is_some() {
+        tauri::async_runtime::spawn_blocking(move || drop((previous_live, previous)));
+    }
+    let app_warm = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app_warm.state::<AppState>();
+        let cache_dir = cache::default_dir();
+        let mut checked_space = 0usize;
+        st.previews.warm_screens(&warm_items, || {
+            if st.generation.load(Ordering::SeqCst) != gen {
+                return false;
+            }
+            checked_space += 1;
+            checked_space % 32 != 1 || urval_core::volume::free_bytes(&cache_dir).is_none_or(|n| n >= 2 << 30)
+        });
+    });
+    start_xmp_sync(dirs.clone(), gen, st.generation.clone(), st.xmp.clone());
+    start_queue(dirs.clone(), gen, st.generation.clone(), st.queue_error.clone());
+    tauri::async_runtime::spawn_blocking(move || {
         for (folder, dir) in dirs.iter().enumerate() {
+            if app.state::<AppState>().generation.load(Ordering::SeqCst) != gen { break; }
             if let Err(e) = start_sharp(&app, folder, dir, gen) {
                 eprintln!("skärpebedömningen startade inte: {e}");
             }
         }
-        Ok(photos)
-    }).await.map_err(|e| e.to_string())?
+    });
+    Ok(())
 }
 
 /// Antal bildfiler i det öppna jobbet som bara finns i molnet och därför inte visas (de laddas inte ner i tysthet).
@@ -583,15 +657,12 @@ async fn trash_rejected(ids: Vec<i64>, app: tauri::AppHandle) -> Result<TrashRes
         let job = guard.as_mut().ok_or("inget jobb öppet")?;
         let groups = job.view.groups(&ids)?;
         let _sync = xmp::exclusive();
-        let mut moved = 0;
-        let mut errors = Vec::new();
-        for (index, ids) in groups {
-            let folder = &mut job.view.folders[index];
-            match trash::rejected(folder, &ids) {
-                Ok((n, problems)) => { moved += n; errors.extend(problems); }
-                Err(e) => errors.push(format!("{}: {e}", folder.dir.display())),
-            }
-        }
+        let mut total = 0;
+        let (moved, errors) = trash::rejected(&mut job.view.folders, groups, |done, count| {
+            total = count;
+            let _ = app.emit("trash-progress", serde_json::json!({ "done": done, "total": count, "phase": "moving" }));
+        });
+        let _ = app.emit("trash-progress", serde_json::json!({ "done": total, "total": total, "phase": "reconciling" }));
         let photos = reload(job)?;
         Ok(TrashResult { photos, moved, errors })
     }).await.map_err(|e| e.to_string())?
@@ -1130,7 +1201,7 @@ fn set_camera_look(on: bool) {
     urval_core::preview::set_camera_look(on);
 }
 
-/// Huvudfönstret är dolt medan startbilden visas; gränssnittet anropar detta när det har laddat (och öppnat mappen).
+/// Huvudfönstret är dolt medan startbilden visas; gränssnittet anropar detta före mappöppningen.
 /// Asynkront: ett synkront kommando körs på huvudtråden, och där stängdes startbilden inte förrän reserven efter 15 s.
 #[tauri::command]
 async fn app_ready(app: tauri::AppHandle) {
@@ -1206,6 +1277,24 @@ async fn dng_convert(ids: Vec<i64>, preview_full: Option<bool>, lossy: Option<bo
     .map_err(|e| e.to_string())?
 }
 
+/// Visar bildens originalfil i Utforskaren, markerad.
+#[tauri::command]
+fn reveal_original(id: i64, st: State<AppState>) -> Result<(), String> {
+    let path = st.job.lock().unwrap().as_ref().and_then(|j| j.items.get(&id).map(|i| i.path.clone())).ok_or("okänd bild")?;
+    if !path.exists() {
+        return Err(format!("{} finns inte längre", path.display()));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Utforskaren vill ha hela argumentet som /select,"sökväg"; vanlig citering ger fel för sökvägar med kommatecken.
+        std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.display())).spawn().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    Err("Visa original finns bara i Windows".into())
+}
+
 #[tauri::command]
 fn dng_stop(st: State<AppState>) {
     st.dng_stop.store(true, Ordering::SeqCst);
@@ -1261,6 +1350,7 @@ fn main() {
     let previews = Previews::new(cache, sched::Scheduler::default_threads(), preview::SCREEN_EDGE);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             // Windows standardläge tar inte hänsyn till ett aktivitetsfält till höger eller överst; lägg fönstret
             // mitt i arbetsytan (skärmen utan aktivitetsfält) och krymp det om det inte får plats.
@@ -1290,7 +1380,7 @@ fn main() {
             }
             Ok(())
         })
-        .manage(AppState { job: Mutex::new(None), previews, generation: Arc::default(), xmp: Arc::default(), meta_et: Mutex::new(None), queue_error: Arc::default(), live: Mutex::new(None), live_status: Arc::default(), sharp_left: Arc::default(), dng_stop: Default::default() })
+        .manage(AppState { job: Mutex::new(None), folder_open: Mutex::default(), previews, generation: Arc::default(), xmp: Arc::default(), meta_et: Mutex::new(None), queue_error: Arc::default(), live: Mutex::new(None), live_status: Arc::default(), sharp_left: Arc::default(), dng_stop: Default::default() })
         .register_asynchronous_uri_scheme_protocol("fu", |ctx, req, responder| {
             let app = ctx.app_handle().clone();
             let st = app.state::<AppState>();
@@ -1310,7 +1400,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![
-            open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, reveal_original, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run,
             duplicate_search::find_duplicates, duplicate_search::cancel_duplicates

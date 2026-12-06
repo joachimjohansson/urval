@@ -49,6 +49,7 @@
           <button id="cams-open">Kameror…</button>
           <button id="live-open" aria-pressed="false" data-shortcut="live">Live…</button>
           <button id="settings-open" data-shortcut="settings">Inställningar…</button>
+          <button id="update-check">Sök efter uppdatering…</button>
         </div>
       </details>
     </nav>
@@ -92,6 +93,7 @@
     <span role="status">Öppnar mappen…</span>
     <span id="folder-loading-path"></span>
     <progress aria-label="Läser in bilder från mappen"></progress>
+    <button id="folder-cancel" type="button">Avbryt</button>
   </div>
 
   <div id="body">
@@ -194,6 +196,7 @@
     <button data-act="reject" role="menuitem">Avvisa</button>
     <button data-act="unflag" role="menuitem">Ta bort flagga</button>
     <hr>
+    <button data-act="reveal" role="menuitem">Visa original</button>
     <button data-act="export" role="menuitem">Exportera…</button>
     <button data-act="backup" role="menuitem">Säkerhetskopiera original…</button>
     <button data-act="social" role="menuitem">Sociala medier…</button>
@@ -232,6 +235,7 @@
     <form method="dialog">
       <h2 id="trash-title">Radera avvisade bilder</h2>
       <p id="trash-message" role="status"></p>
+      <progress id="trash-progress" aria-label="Behandlade bilder" hidden></progress>
       <ul id="trash-errors" class="problems"></ul>
       <div class="row">
         <button id="trash-close" autofocus>Avbryt</button>
@@ -392,6 +396,20 @@
         <span class="grow"></span>
         <button value="cancel">Stäng</button>
         <button type="button" id="exp-run">Exportera</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="update-dlg" aria-labelledby="update-title">
+    <form method="dialog">
+      <h2 id="update-title">Ny version</h2>
+      <p id="update-text"></p>
+      <progress id="update-progress" max="1" value="0" hidden></progress>
+      <p id="update-status" class="muted"></p>
+      <div class="row">
+        <span class="grow"></span>
+        <button type="button" id="update-close">Senare</button>
+        <button type="button" id="update-install">Installera</button>
       </div>
     </form>
   </dialog>

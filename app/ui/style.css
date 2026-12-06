@@ -1,5 +1,5 @@
 :root {
-  /* Mörkt tema (standard). Ytor: panel (verktygsrader) < bg (rutnät) < field/dialog; stage är bakgrunden bakom en bild. */
+  /* Mörkt tema. Ytor: panel (verktygsrader) < bg (rutnät) < field/dialog; stage är bakgrunden bakom en bild. */
   --bg: #161616; --panel: #0d0d0d; --line: #2c2c2c; --text: #e6e6e6; --muted: #9a9a9a; --accent: #4c8dff;
   --field: #222; --field-line: #444; --hover: #2c2c2c; --dialog: #1c1c1c; --stage: #0b0b0b; --thumb: #111;
   --pressed: #1c2840; --selected: #6b6b6b; --star: #f5c542; --star-off: #555; --stripe: #ffffff08;
@@ -150,6 +150,7 @@ button:disabled { cursor: default; }
 #folder-loading-path { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
 #folder-loading progress { flex: none; width: min(120px, 25vw); }
 #trash-message { margin: 0; }
+#trash-progress { width: 100%; }
 #trash-errors { overflow: auto; max-height: 30vh; overflow-wrap: anywhere; }
 
 main { flex: 1; position: relative; min-height: 0; }

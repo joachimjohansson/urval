@@ -105,7 +105,7 @@ impl Default for Options {
 }
 
 /// Filer per körning av konverteraren. Varje start kostar cirka 2,5 s (AI-modeller och GPU-koll), så en körning per fil
-/// tog 94 s för 30 CR2 mot 40 s i en körning med `-mp`. Stopp väntar på den pågående körningen, därför inte fler.
+/// tog 94 s för 30 CR2 mot cirka 40 s med flera filer i en körning. Stopp väntar på den pågående körningen, därför inte fler.
 const BATCH: usize = 10;
 
 /// DNG-filens namn i den tillfälliga mappen: konverteraren behåller originalets namn och byter ändelsen.
@@ -131,13 +131,26 @@ fn batches(rels: &[&str]) -> Vec<Vec<usize>> {
     out
 }
 
-/// Kör konverteraren på filerna med utdata i `tmp`. `-mp` konverterar flera filer samtidigt; en fil som inte går att
-/// konvertera hoppas över utan att de andra påverkas.
-fn run(exe: &Path, opt: Options, tmp: &Path, files: &[PathBuf]) -> Result<std::process::Output, String> {
+/// Kör konverteraren på filerna med utdata i `tmp`; en fil som inte går att konvertera hoppas över utan att de andra
+/// påverkas. Filerna konverteras en i taget (`-mp` gav bara 10 % mer fart, men alla filer blev klara på en gång i slutet),
+/// så medan den kör anropas `tick` några gånger i sekunden med hur många DNG-filer som hunnit dyka upp i `tmp` (den
+/// sista är den som konverteras just nu) och namnet på den senaste.
+fn run(exe: &Path, opt: Options, tmp: &Path, files: &[PathBuf], tick: &dyn Fn(usize, Option<String>)) -> Result<std::process::Output, String> {
     // -c: komprimerad, -lossy: förlustig; -p2/-p1: förhandsvisning i full storlek eller mellanstor.
     let mut cmd = Command::new(exe);
     cmd.arg("-c").args(opt.lossy.then_some("-lossy")).arg(if opt.preview_full { "-p2" } else { "-p1" });
-    cmd.args((files.len() > 1).then_some("-mp")).arg("-d").arg(tmp).args(files).output().map_err(|e| format!("konverteraren: {e}"))
+    cmd.arg("-d").arg(tmp).args(files);
+    let child = std::thread::spawn(move || cmd.output());
+    while !child.is_finished() {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let mut made: Vec<_> = std::fs::read_dir(tmp).into_iter().flatten().flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("dng")))
+            .map(|e| (e.metadata().and_then(|m| m.modified()).ok(), e.file_name().to_string_lossy().into_owned()))
+            .collect();
+        made.sort();
+        tick(made.len(), made.pop().map(|m| m.1));
+    }
+    child.join().map_err(|_| "konverteraren avbröts".to_string())?.map_err(|e| format!("konverteraren: {e}"))
 }
 
 /// Konverterar de valda bildernas RAW-filer (hela bild-enheter; DNG och andra format hoppas över).
@@ -168,10 +181,15 @@ pub fn convert(job: &Path, ids: &[i64], opt: Options, stop: &std::sync::atomic::
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
         let files: Vec<PathBuf> = batch.iter().map(|&i| job.join(&work[i].1)).collect();
-        let out = run(&exe, opt, &tmp, &files);
+        let names: std::collections::HashMap<String, &str> = batch.iter().map(|&i| (dng_name(&work[i].1).to_lowercase(), work[i].1.as_str())).collect();
+        let before = done;
+        let out = run(&exe, opt, &tmp, &files, &|n, newest| {
+            let current = newest.and_then(|f| names.get(&f.to_lowercase()).copied()).unwrap_or(&work[batch[0]].1);
+            report(before + n.saturating_sub(1).min(batch.len()), current, &rep);
+        });
         for &i in &batch {
             let (id, rel, had_hash, _) = work[i];
-            report(done, rel, &rep);
+            report(before + batch.len(), rel, &rep);
             let r = out.as_ref().map_err(String::clone).and_then(|_| finish(&exe, opt, &mut et, &c, job, &tmp, *id, rel, *had_hash, &mut rep));
             if let Err(e) = r {
                 rep.errors.push(format!("{rel}: {e}"));
@@ -204,7 +222,7 @@ fn finish(exe: &Path, opt: Options, et: &mut ExifTool, c: &rusqlite::Connection,
     let moved = job.join(ORIGINALS).join(rel);
     let made = tmp.join(dng_name(rel));
     if !made.is_file() {
-        let out = run(exe, opt, tmp, std::slice::from_ref(&src))?;
+        let out = run(exe, opt, tmp, std::slice::from_ref(&src), &|_, _| {})?;
         if !made.is_file() {
             // Adobes egna rader om saknade AI-modeller (*** …) säger inget om filen.
             let why = String::from_utf8_lossy(&out.stderr).lines().rfind(|l| !l.trim_start().starts_with("***")).unwrap_or("").trim().to_string();

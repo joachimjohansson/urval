@@ -115,6 +115,26 @@ fn second_request_comes_from_cache() {
 }
 
 #[test]
+fn background_warms_only_screen_and_stops_before_the_next_image() {
+    let t = Tmp::new("warm-screens");
+    let prev = Previews::new(Cache::new(t.0.join("cache"), 1 << 30).unwrap(), 1, preview::SCREEN_EDGE);
+    let items: Vec<_> = (0..3).map(|id| {
+        let path = t.0.join(format!("{id}.jpg"));
+        fs::write(&path, photo(640, 480, None, id as u8)).unwrap();
+        Item { id, path, content: format!("warm-{id}"), device: "test".into() }
+    }).collect();
+    let mut checked = 0;
+    prev.warm_screens(&items, || {
+        checked += 1;
+        checked <= 2
+    });
+    for (index, item) in items.iter().enumerate() {
+        assert_eq!(prev.cached(item, Level::Screen).is_some(), index < 2);
+        assert!(prev.cached(item, Level::Full).is_none());
+    }
+}
+
+#[test]
 fn every_request_is_answered_once_even_when_shared_or_cancelled() {
     let t = Tmp::new("waiters");
     let prev = Previews::new(Cache::new(t.0.join("cache"), 1 << 30).unwrap(), 1, preview::SCREEN_EDGE);

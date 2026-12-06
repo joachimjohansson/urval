@@ -2,6 +2,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "publisher": "Urval",
     "shortDescription": "Från fulla minneskort till ett färdigt urval",
     "longDescription": "Verifierad import från flera kort, snabb granskning, betyg och märkning med XMP, namnbyte och export.",

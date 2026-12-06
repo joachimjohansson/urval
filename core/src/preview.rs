@@ -2,7 +2,7 @@
 //! R1 visade att helbildsvyn måste få S och inte F: grafikkortet hinner inte ta emot 20 MP per bildbyte.
 //! RAW: kamerans inbäddade JPEG via LibRaw. JPEG: själva filen. Allt roteras enligt orienteringen.
 use crate::cache::Cache;
-use crate::sched::{Io, Prio, Scheduler, P_NEIGHBOR, P_VISIBLE};
+use crate::sched::{Io, Prio, Scheduler, P_BACKGROUND, P_NEIGHBOR, P_VISIBLE};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -288,7 +288,12 @@ fn render_with(path: &Path, level: Level, screen_edge: u32, io: &Io, true_100: b
 }
 
 pub type Done = Box<dyn FnOnce(Result<PathBuf, String>) + Send>;
-type Waiters = Arc<Mutex<HashMap<String, Vec<Done>>>>;
+struct Waiting {
+    prio: Prio,
+    done: Vec<Done>,
+}
+
+type Waiters = Arc<Mutex<HashMap<String, Waiting>>>;
 
 /// Följer med uppgiften i kön. Tas uppgiften bort utan att köras (avbruten) får alla väntande ett fel,
 /// så att t.ex. en bildbegäran från gränssnittet aldrig blir hängande.
@@ -301,9 +306,11 @@ struct Pending {
 impl Pending {
     fn finish(mut self, r: Result<PathBuf, String>) {
         self.ran = true;
-        let ws = self.waiters.lock().unwrap().remove(&self.key).unwrap_or_default();
-        for w in ws {
-            w(r.clone());
+        let waiting = self.waiters.lock().unwrap().remove(&self.key);
+        if let Some(waiting) = waiting {
+            for w in waiting.done {
+                w(r.clone());
+            }
         }
     }
 }
@@ -311,9 +318,11 @@ impl Pending {
 impl Drop for Pending {
     fn drop(&mut self) {
         if !self.ran {
-            let ws = self.waiters.lock().unwrap().remove(&self.key).unwrap_or_default();
-            for w in ws {
-                w(Err("avbruten".into()));
+            let waiting = self.waiters.lock().unwrap().remove(&self.key);
+            if let Some(waiting) = waiting {
+                for w in waiting.done {
+                    w(Err("avbruten".into()));
+                }
             }
         }
     }
@@ -349,24 +358,30 @@ impl Previews {
     /// skapad, eller med fel om uppgiften avbryts. Flera begäranden av samma bild och nivå delar en uppgift;
     /// en senare begäran med högre prioritet flyttar fram den.
     pub fn request(&self, item: &Item, level: Level, prio: Prio, done: Done) {
-        if let Some(p) = self.cached(item, level) {
+        let look = camera_look();
+        let key = self.key(item, level, look);
+        if let Some(p) = self.cache.get(&key) {
             return done(Ok(p));
         }
         let tk = Self::task_key(item, level);
         {
             let mut w = self.waiters.lock().unwrap();
-            if let Some(list) = w.get_mut(&tk) {
-                list.push(done);
+            if let Some(waiting) = w.get_mut(&tk) {
+                waiting.prio = waiting.prio.min(prio);
+                waiting.done.push(done);
                 drop(w);
-                self.sched.submit(&tk, prio, Some(&item.device), |_| {}); // höjer bara prioriteten
+                self.sched.promote(&tk, prio);
                 return;
             }
-            w.insert(tk.clone(), vec![done]);
+            // En körning kan ha sparat bilden och levererat sina svar efter den första cachekontrollen.
+            if let Some(p) = self.cache.get(&key) {
+                drop(w);
+                return done(Ok(p));
+            }
+            w.insert(tk.clone(), Waiting { prio, done: vec![done] });
         }
         let pending = Pending { waiters: self.waiters.clone(), key: tk.clone(), ran: false };
-        // Inställningen läses när bilden begärs, så att nyckel och innehåll alltid hör ihop.
-        let look = camera_look();
-        let (cache, key, it, edge) = (self.cache.clone(), self.key(item, level, look), item.clone(), self.screen_edge);
+        let (cache, it, edge) = (self.cache.clone(), item.clone(), self.screen_edge);
         self.sched.submit(&tk, prio, Some(&item.device), move |io| {
             let r = match cache.get(&key) {
                 Some(p) => Ok(p),
@@ -374,6 +389,28 @@ impl Previews {
             };
             pending.finish(r);
         });
+        // En begäran med högre prioritet kan ha kommit innan uppgiften var köad.
+        let queued_prio = self.waiters.lock().unwrap().get(&tk).map(|w| w.prio);
+        if let Some(queued_prio) = queued_prio.filter(|p| *p < prio) {
+            self.sched.promote(&tk, queued_prio);
+        }
+    }
+
+    /// Bygg skärmbilder i tidsordning på en bakgrundstråd. Högst en begäran väntar åt gången.
+    pub fn warm_screens(&self, items: &[Item], mut keep_going: impl FnMut() -> bool) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        for item in items {
+            if !keep_going() {
+                break;
+            }
+            let key = self.key(item, Level::Screen, false);
+            if self.cache.path(&key).is_file() {
+                continue; // En bakgrundsskanning ska inte påverka vad som räknas som nyligen använt.
+            }
+            let tx = tx.clone();
+            self.request(item, Level::Screen, P_BACKGROUND, Box::new(move |_| { let _ = tx.send(()); }));
+            let _ = rx.recv();
+        }
     }
 
     /// Användaren tittar på `current`: S för den med P0 och för grannarna med P1 (i bläddringsriktningen först).

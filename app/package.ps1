@@ -1,8 +1,23 @@
 ﻿# Bygger installationsprogrammet för Windows (NSIS) med ExifTool inbyggt.
 # ExifTool ligger inte i git: det kopieras från den lokala installationen (eller $env:FU_EXIFTOOL) vid varje bygge.
 # Spara som UTF-8 med BOM (Windows PowerShell 5.1).
+param([string] $SetVersion = '')
 $ErrorActionPreference = 'Stop'
 $app = $PSScriptRoot
+# Uppdateringarna signeras: nyckeln ligger i ~\.tauri och lösenordet i Windows Credential Manager (posten UrvalSigning,
+# sparad med `cmdkey /generic:UrvalSigning /user:tauri /pass:...`), så att inget hemligt hamnar i en fil i projektet.
+Add-Type -Namespace Urval -Name Cred -MemberDefinition @'
+[DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool CredRead(string target, int type, int flags, out IntPtr cred);
+[DllImport("advapi32.dll")] public static extern void CredFree(IntPtr cred);
+'@
+function Get-StoredSecret([string] $target) {
+    $ptr = [IntPtr]::Zero
+    if (-not [Urval.Cred]::CredRead($target, 1, 0, [ref] $ptr)) { throw "Posten $target finns inte i Credential Manager." }
+    try {
+        $size = [Runtime.InteropServices.Marshal]::ReadInt32($ptr, 32) # CREDENTIALW.CredentialBlobSize (x64)
+        [Runtime.InteropServices.Marshal]::PtrToStringUni([Runtime.InteropServices.Marshal]::ReadIntPtr($ptr, 40), [int]($size / 2))
+    } finally { [Urval.Cred]::CredFree($ptr) }
+}
 # En terminal som startades innan Rust installerades har inte cargo i PATH; rustup lägger det i ~\.cargo\bin.
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
     $cargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
@@ -19,7 +34,7 @@ try {
     $config = Join-Path $tauri 'tauri.conf.json'
     $originalConfig = [IO.File]::ReadAllText($config)
     $version = [version]($originalConfig | ConvertFrom-Json).version
-    $next = '{0}.{1}.{2}' -f $version.Major, $version.Minor, ($version.Build + 1)
+    $next = if ($SetVersion) { $SetVersion } else { '{0}.{1}.{2}' -f $version.Major, $version.Minor, ($version.Build + 1) }
     $bundleDir = Join-Path $target 'release\bundle\nsis'
     $installerName = "Urval_${next}_*-setup.exe"
     if ((Test-Path -LiteralPath $bundleDir) -and (Get-ChildItem -LiteralPath $bundleDir -Filter $installerName -File)) {
@@ -36,6 +51,11 @@ try {
     Copy-Item -Recurse -Force (Join-Path (Split-Path $exe) '*') $res
     "ExifTool kopierat: {0} filer" -f @(Get-ChildItem $res -Recurse -File).Count
 
+    $keyFile = Join-Path $env:USERPROFILE '.tauri\urval.key'
+    if (-not (Test-Path -LiteralPath $keyFile)) { throw "Signeringsnyckeln för uppdateringar saknas ($keyFile)." }
+    $env:TAURI_SIGNING_PRIVATE_KEY = $keyFile
+    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Get-StoredSecret 'UrvalSigning'
+
     $override = Join-Path $target 'package-version.json'
     [IO.File]::WriteAllText($override, (@{ version = $next } | ConvertTo-Json -Compress))
     Push-Location $app
@@ -48,6 +68,7 @@ try {
 
     $built = Get-ChildItem -LiteralPath $bundleDir -Filter $installerName -File
     if (!$built) { throw "Installationsfilen för version $next hittades inte." }
+    if (!(Test-Path -LiteralPath ($built.FullName + '.sig'))) { throw 'Signaturfilen (.sig) för uppdateringen skapades inte.' }
     $versionLine = [regex]'"version"\s*:\s*"[^"]+"'
     [IO.File]::WriteAllText($config, $versionLine.Replace($originalConfig, ('"version": "' + $next + '"'), 1))
     $built | Select-Object FullName, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }
