@@ -104,7 +104,9 @@
     const confirmed = g.faces.filter((f) => f.confirmed), unsure = g.faces.filter((f) => !f.confirmed);
     const selected = new Set();
     const images = [];
-    const faces = (expanded ? g.faces : g.faces.slice(0, 10)).map((f) => {
+    // Förslagen visas alla även hopfällt, så att man ser vad man bekräftar.
+    const visible = expanded ? g.faces : g.person ? [...confirmed.slice(0, 10), ...unsure] : g.faces.slice(0, 10);
+    const faces = visible.map((f) => {
       const img = el('img', { alt: 'Ansikte' });
       if (crops.has(key(f))) img.src = crops.get(key(f));
       images.push([f, img]);
@@ -131,7 +133,7 @@
 
     const count = new Set(g.faces.map((f) => f.photo)).size;
     const head = el('div', { className: 'row' },
-      el('b', { textContent: `${count} ${count === 1 ? 'bild' : 'bilder'}` }), name, button('Namnge', save),
+      el('b', { textContent: `${g.person ? `${g.person} · ` : ''}${count} ${count === 1 ? 'bild' : 'bilder'}` }),
       button('Visa bilderna', () => {
         dialog.close();
         changeFilter(() => { clearFilters(); filt.ids = new Set(g.faces.map((f) => f.photo)); });
@@ -139,11 +141,13 @@
         ensureVisible();
         grid.focus();
       }),
-      button(expanded ? 'Fäll ihop' : `Alla ${g.faces.length} ansikten`, () => { expanded ? open.delete(id) : open.add(id); paint(); }),
-      button('Hoppa över', () => { skipped.add(id); paint(); }));
-    if (g.person && unsure.length) head.append(button(`Bekräfta ${unsure.length} förslag`, () => change('faces_name', { faces: unsure.map(ref), name: g.person })));
+      button(expanded ? 'Fäll ihop' : `Alla ${g.faces.length} ansikten`, () => { expanded ? open.delete(id) : open.add(id); paint(); }));
+    // Knapparna ligger under ansiktena, där man är när man har tittat igenom dem.
+    const actions = el('div', { className: 'row' }, name, button('Namnge', save));
+    if (g.person && unsure.length) actions.append(button(`Bekräfta ${unsure.length} förslag`, () => change('faces_name', { faces: unsure.map(ref), name: g.person })));
+    actions.append(button('Hoppa över', () => { skipped.add(id); paint(); }));
 
-    const out = el('section', {}, head, el('div', { className: 'row' }, ...faces));
+    const out = el('section', {}, head, el('div', { className: 'row' }, ...faces), actions);
     if (expanded) {
       const other = el('input', { placeholder: 'Annat namn', ariaLabel: 'Flytta markerade till namn' });
       const picked = () => { if (!selected.size) toast('Klicka på ansiktena först.'); return [...selected].map(ref); };

@@ -1,7 +1,7 @@
 ﻿# Bygger installationsprogrammet för Windows (NSIS) med ExifTool inbyggt.
 # ExifTool ligger inte i git: det kopieras från den lokala installationen (eller $env:FU_EXIFTOOL) vid varje bygge.
 # Spara som UTF-8 med BOM (Windows PowerShell 5.1).
-# -Faces bygger det egna programmet med ansiktsförslag: egen mapp, samma version, ingen uppdatering, aldrig publicerat.
+# -Faces bygger det egna programmet med ansiktsförslag: egen mapp, ingen uppdatering, aldrig publicerat.
 param([string] $SetVersion = '', [switch] $Faces)
 $ErrorActionPreference = 'Stop'
 $app = $PSScriptRoot
@@ -37,13 +37,10 @@ try {
     $version = [version]($originalConfig | ConvertFrom-Json).version
     $next = if ($SetVersion) { $SetVersion } else { '{0}.{1}.{2}' -f $version.Major, $version.Minor, ($version.Build + 1) }
     $out = $target
-    if ($Faces) {
-        $next = [string] $version
-        $out = Join-Path $tauri 'target-faces'
-    }
+    if ($Faces) { $out = Join-Path $tauri 'target-faces' }
     $bundleDir = Join-Path $out 'release\bundle\nsis'
     $installerName = "Urval_${next}_*-setup.exe"
-    if (-not $Faces -and (Test-Path -LiteralPath $bundleDir) -and (Get-ChildItem -LiteralPath $bundleDir -Filter $installerName -File)) {
+    if ((Test-Path -LiteralPath $bundleDir) -and (Get-ChildItem -LiteralPath $bundleDir -Filter $installerName -File)) {
         throw "Version $next finns redan. Kontrollera versionen i $config."
     }
 
@@ -95,10 +92,8 @@ try {
     if ($Faces) {
         $own = Join-Path $bundleDir "Urval_${next}_x64-faces-setup.exe"
         Move-Item -LiteralPath $built.FullName $own -Force
-        Get-Item -LiteralPath $own | Select-Object FullName, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }
-        return
-    }
-    if (!(Test-Path -LiteralPath ($built.FullName + '.sig'))) { throw 'Signaturfilen (.sig) för uppdateringen skapades inte.' }
+        $built = Get-Item -LiteralPath $own
+    } elseif (!(Test-Path -LiteralPath ($built.FullName + '.sig'))) { throw 'Signaturfilen (.sig) för uppdateringen skapades inte.' }
     $versionLine = [regex]'"version"\s*:\s*"[^"]+"'
     [IO.File]::WriteAllText($config, $versionLine.Replace($originalConfig, ('"version": "' + $next + '"'), 1))
     $built | Select-Object FullName, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }
