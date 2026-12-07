@@ -398,6 +398,8 @@ async function zoomIn(rel) {
 }
 
 function setMode(m) {
+  // Det rena helskärmsläget döljer rutnätet, så det måste lämnas först.
+  if (m === 'grid' && cinema) { cinema.mode = 'loupe'; exitCinema(); }
   mode = m;
   zoomed = false;
   two = null;
@@ -991,7 +993,11 @@ $('dir-refresh').onclick = (e) => { e.currentTarget.blur(); if ($('dir').value) 
 $('to-grid').onclick = () => setMode('grid');
 $('menu-grid').onclick = () => setMode('grid');
 $('menu-preview').onclick = openPreview;
-$('loupe').addEventListener('dblclick', () => (mode === 'loupe' ? setMode('grid') : openPreview()));
+// I det rena helskärmsläget backar dubbelklick som Esc: först ur 100 %, sedan ur helskärmsläget.
+$('loupe').addEventListener('dblclick', () => {
+  if (cinema) return zoomed ? toggleZoom() : exitCinema();
+  return mode === 'loupe' ? setMode('grid') : openPreview();
+});
 // Inzoomat: klicka och dra för att flytta bilden (som att skrolla, men med handen).
 $('stage').addEventListener('pointerdown', (e) => {
   const box = e.target.closest('.zoom');
