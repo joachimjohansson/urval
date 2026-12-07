@@ -26,6 +26,8 @@
           <button id="lr-open" disabled data-label="Öppna alla bilder utom de avvisade i Lightroom">Öppna i Lightroom</button>
           <div class="menu-heading">Senaste mappar</div>
           <div id="recent-folders"></div>
+          <hr>
+          <button id="quit-open" data-shortcut="quit">Avsluta</button>
         </div>
       </details>
       <details>
@@ -57,6 +59,7 @@
           <button id="live-open" aria-pressed="false" data-shortcut="live">Live…</button>
           <button id="settings-open" data-shortcut="settings">Inställningar…</button>
           <button id="update-check">Sök efter uppdatering…</button>
+          <button id="about-open">Om Urval…</button>
         </div>
       </details>
     </nav>
@@ -500,6 +503,19 @@
         <button type="button" id="dng-close">Avbryt</button>
         <button type="button" id="dng-stop" hidden>Stoppa</button>
         <button type="button" id="dng-go">Konvertera</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="about-dlg">
+    <form method="dialog">
+      <h2>Urval</h2>
+      <p id="about-version" class="muted"></p>
+      <p>Ett program för att gallra bilder: bläddra, betygsätt, färgmärk och flagga, och lämna vidare till Lightroom, export eller mottagare. Märkningen sparas i XMP-filer bredvid bilderna.</p>
+      <p class="muted">Katalogerna ligger i en dold mapp .urval i varje bildmapp. Inga bilder ändras eller kopieras utan att du ber om det.</p>
+      <div class="row">
+        <button type="button" id="about-update">Sök efter uppdatering…</button>
+        <span class="grow"></span>
+        <button autofocus>Stäng</button>
       </div>
     </form>
   </dialog>

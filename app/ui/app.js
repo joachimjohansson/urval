@@ -519,6 +519,7 @@ const ACTIONS = [
   { id: 'live', group: 'Verktyg', label: 'Live från kameran', keys: ['Ctrl+Alt+G'], run: () => liveOpen() },
   { id: 'codes', group: 'Verktyg', label: 'Kodersättningar', keys: ['Ctrl+Alt+C'], run: () => openSettings('codes') },
   { id: 'settings', group: 'Verktyg', label: 'Inställningar', keys: ['Ctrl+,'], run: () => openSettings() },
+  { id: 'quit', group: 'Verktyg', label: 'Avsluta Urval', keys: ['Ctrl+Q'], run: () => quitApp() },
   { id: 'help', group: 'Verktyg', label: 'Hjälp och kortkommandon', keys: ['?'], run: () => openHelp() },
   { id: 'report', hidden: true, keys: ['F9'], run: () => saveReport() },
 ];
@@ -1078,6 +1079,18 @@ function resetFilters() { changeFilter(clearFilters); }
 $('filter-off').onclick = (e) => { e.currentTarget.blur(); resetFilters(); };
 $('empty-reset').onclick = resetFilters;
 // Kom igång visas när ingen mapp är öppen.
+function quitApp() {
+  if (dngRunning || expBusy || trashBusy) return toast('Vänta tills pågående arbete är klart innan du avslutar.');
+  invoke('quit');
+}
+$('quit-open').onclick = (e) => { e.currentTarget.closest('details').open = false; quitApp(); };
+$('about-open').onclick = async (e) => {
+  e.currentTarget.closest('details').open = false;
+  const v = await window.__TAURI__.app?.getVersion?.().catch(() => '') ?? '';
+  $('about-version').textContent = v ? `Version ${v}` : '';
+  $('about-dlg').showModal();
+};
+$('about-update').onclick = () => { $('about-dlg').close(); checkUpdate(true); };
 const openHelp = () => { renderKeys(); $('help-dlg').showModal(); };
 $('help').onclick = openHelp;
 $('welcome-open').onclick = () => $('browse').click();
@@ -2189,7 +2202,7 @@ $('crash-send').onclick = async () => {
 
 // ---------- Uppdatering från GitHub ----------
 // Appen frågar GitHub Releases efter en nyare version (signerad; publik nyckel i tauri.conf.json) och installerar den
-// först när man säger till. En automatisk koll högst en gång per dygn, och inte under tester (--bench, --click).
+// först när man säger till. En automatisk koll vid varje start, och inte under tester (--bench, --click).
 let pendingUpdate = null, updating = false;
 async function checkUpdate(manual) {
   const updater = window.__TAURI__.updater;
@@ -2227,9 +2240,6 @@ $('update-install').onclick = async () => {
   }
 };
 function autoCheckUpdate() {
-  const last = +localStorage.getItem('urval.updateChecked') || 0;
-  if (Date.now() - last < 864e5) return;
-  localStorage.setItem('urval.updateChecked', String(Date.now()));
   checkUpdate(false);
 }
 
@@ -2799,7 +2809,7 @@ async function saveReport() {
   if (args.includes('--loupe') && view.length) setMode('loupe');
   if (args.includes('--zoom') && view.length) { setMode('loupe'); toggleZoom(); } // för tester utan tangentbord
   if (args.includes('--bench')) return runBench(args);
-  if (!args.some((a) => a.startsWith('--'))) { setTimeout(autoCheckUpdate, 8000); offerCrashReport(); }
+  if (!args.some((a) => a.startsWith('--'))) { setTimeout(autoCheckUpdate, 4000); offerCrashReport(); }
   // För skärmbildstester (bench/shot.ps1 -Click): `--click id,wait:2000,id` trycker på knappar i appen själv,
   // så att inga riktiga mus- eller tangenttryck behövs.
   const c = args.indexOf('--click');
