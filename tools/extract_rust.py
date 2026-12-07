@@ -1,6 +1,6 @@
 import re, glob, io
 BS = chr(92)
-lit = re.compile('"((?:[^"' + BS + BS + ']|' + BS + '.)*)"')
+lit = re.compile('"((?:[^"' + BS + BS + ']|' + BS + BS + '.)*)"')
 sv = re.compile('[åäöÅÄÖ]|' + BS + 'b(kunde|inte|saknas|fel|finns|Välj|Ange|filen|mappen)' + BS + 'b')
 out = {}
 files = glob.glob('app/src-tauri/src/*.rs') + glob.glob('core/src/**/*.rs', recursive=True)

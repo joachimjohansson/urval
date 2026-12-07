@@ -48,9 +48,10 @@ Papperskorgen i Windows är inte tillgänglig	copy.rs:35
 kopian stämmer inte med kontrollsumman från importen	copy.rs:134
 kontrollsumman stämmer inte för {}	copy.rs:141
 katalogen i {} kunde inte flyttas till {CATALOG_DIR}; stäng äldre versioner av programmet och försök igen	db.rs:55
+fältet {} krockar med en befintlig kolumn	db.rs:96
 okänt protokoll {}, välj {}	dest.rs:77
 {} behöver en adress som börjar med https://	dest.rs:83
- (finns i {})	dest.rs:139
+ingen mottagare heter \"{name}\" (finns i {})	dest.rs:139
 konverteraren avbröts	dng.rs:153
 Adobe DNG Converter hittades inte (installera den eller sätt FU_DNG_CONVERTER)	dng.rs:160
 {rel}: originalet låg kvar bredvid {new_rel} och flyttades till {ORIGINALS}	dng.rs:259
@@ -67,7 +68,8 @@ Filstorleken ändrades under sökningen	duplicates.rs:105
 ExifTool hittades inte (sätt FU_EXIFTOOL eller installera ExifTool)	exiftool.rs:40
 långsidan {max_edge} px är mindre än profilens minsta {} px	export.rs:158
 {}: formatet kan inte exporteras som JPEG än	export.rs:191
- finns redan i leveransmappen	export.rs:214
+två bilder skulle båda heta \"{name}\" i leveransmappen	export.rs:211
+\"{name}\" finns redan i leveransmappen	export.rs:214
 urvalet är tomt	export.rs:219
 urvalet har bara videoklipp ({}), som inte kan exporteras som JPEG; välj originalfiler	export.rs:219
 {}: RAW-avkodning är bara byggd för Windows än	export.rs:272
@@ -98,7 +100,7 @@ rättelse	fields.rs:184
 bländare	fields.rs:186
 brännvidd	fields.rs:186
 okänd variabel {{{name}}}	fields.rs:198
- saknas)	gdrive.rs:39
+filen är inte en klient av typen Desktop app (nyckeln \"installed\" saknas)	gdrive.rs:39
 {k} saknas i klientfilen	gdrive.rs:40
 {} är inte inloggad hos Google; logga in under Mottagare	gdrive.rs:81
 Google-inloggningen gäller inte längre; logga in igen under Mottagare ({})	gdrive.rs:90
@@ -130,14 +132,17 @@ hoppar över {} som redan är skickade eller köade dit (--resend skickar igen)	
 köade {}	main.rs:126
 skickade {}, nya försök senare {}, misslyckade {}	main.rs:130
 nästa försök om {} s; kör `fu queue {} --run` då	main.rs:135
+     lita på servern med: fu dest trust \"{}\" {k}	main.rs:150
 köade om {}	main.rs:160
 {q} i kö, {f} misslyckade, {s} skickade	main.rs:171
 lösenord sparat	main.rs:181
 inget lösenord	main.rs:181
+sparade {}; sätt lösenordet med `fu dest password \"{}\"`	main.rs:207
 lösenordet borttaget	main.rs:216
 lösenordet sparat i nyckelringen	main.rs:216
 klienthemligheten (Client secret) från Box:	main.rs:234
 webbläsaren öppnas för inloggning (väntar i fem minuter)…	main.rs:241
+om inget öppnas, gå till:\n{u}	main.rs:243
 litar på {}:{}	main.rs:263
 --port måste vara ett tal	main.rs:278
 --stamp <fält>=<mall>	main.rs:285
@@ -145,7 +150,7 @@ inget lösenord för kameran; sätt det med: fu live <jobbmapp> --password (läs
 ofullständig: {name} (väntar på att kameran skickar om den)	main.rs:298
 vidaresänd: {queued} köade{}	main.rs:300
 , {waiting} väntar på uppgifter som profilen kräver	main.rs:300
-. Ange i kameran en av: {}	main.rs:303
+Tar emot på port {} som användare \"{}\". Ange i kameran en av: {}	main.rs:303
 Passiva portar {}–{}. Windows kan fråga om brandväggen första gången. Ctrl+C avslutar.	main.rs:304
 Vidaresänder till {} ({}{}{})	main.rs:306
 , minst {} stjärnor	main.rs:306
@@ -163,6 +168,7 @@ skapade {}, skrev {}, hämtade in {}, konflikter {}, fel {} ({:.1} s)	main.rs:41
 {} bilder, {threads} trådar: {} skapade, {} redan i cachen, {} fel, {secs:.1} s ({:.1} bilder/s med T+S)	main.rs:479
 {:<13} klara {:>5}  dubbletter {:>3}  fel {:>3}  kvar {:>5}  {}{}	main.rs:508
 {}  ({}, minst {} px, kräver: {})	main.rs:524
+\rhämtar {i}/{n}	main.rs:538
 {} filer i molnet, {} hämtade ({:.1} MB)	main.rs:540
   fel: {e}	main.rs:542
 säkerhetskopia i {}: {} kopierade, {} fanns redan	main.rs:555
@@ -171,6 +177,7 @@ kamera {cam} finns inte	main.rs:585
 konverterade {}, {:.1} MB → {:.1} MB, hoppade över {}, fel {}	main.rs:600
 skärpebedömning: {}	main.rs:612
 på	main.rs:612
+\rbedömer {i}/{n}	main.rs:614
 bedömde {n} bilder	main.rs:616
 flaggade bland valda och ≥3 stjärnor: {} av {} ({}; målet är högst 5 %)	main.rs:626
 kunde inte bedömas: {}	main.rs:629
@@ -205,6 +212,7 @@ CORRECTION: {rättelse}. {instruktioner}	profile.rs:93
 {} saknas	profile.rs:107
 {} har fel form: {p}	profile.rs:121
 {} är {} byte; IPTC (IIM) tar {} och mottagare som läser IIM kapar resten: {}	profile.rs:130
+ingen profil heter \"{name}\" (finns i {})	profile.rs:213
 Kategori ska vara A (allmänt/nyheter), E (nöje), S (sport) eller I (övrigt)	profile.rs:235
 Upphovsrättsfältet ska inte innehålla ©-tecknet	profile.rs:237
 Gettys bildtextformel: STAD, LAND - MÅNAD DAG: Beskrivning. (Photo by Namn/Getty Images). Stäm av mot uppdragets instruktioner.	profile.rs:243
@@ -228,23 +236,24 @@ löpnr	rename.rs:70
 okänt fält {{{other}}} (använd datum, tid, jobb, kund, projekt, kamera, original, löpnr)	rename.rs:71
 löpnr tar en bredd 1–9, t.ex. {löpnr:4}	rename.rs:75
 mallen är tom	rename.rs:85
-: tecknet {c:?} är inte tillåtet i filnamn	rename.rs:199
-: får inte börja med mellanslag eller sluta med punkt eller mellanslag	rename.rs:202
-: {base} är ett reserverat namn i Windows	rename.rs:206
-: sökvägen blir {full} tecken (högst {MAX_PATH} i Windows)	rename.rs:210
+\"{name}\": tecknet {c:?} är inte tillåtet i filnamn	rename.rs:199
+\"{name}\": får inte börja med mellanslag eller sluta med punkt eller mellanslag	rename.rs:202
+\"{name}\": {base} är ett reserverat namn i Windows	rename.rs:206
+\"{name}\": sökvägen blir {full} tecken (högst {MAX_PATH} i Windows)	rename.rs:210
 importen är inte klar ({unfinished} filer kvar); avsluta den med fu import först	rename.rs:228
 ett tidigare namnbyte avbröts; återuppta eller rulla tillbaka det först	rename.rs:231
 {}: namnbyte stöder bara filer direkt i jobbmappen	rename.rs:252
+\"{}\" och \"{}\" skulle båda heta \"{}\"	rename.rs:303
 en annan bild i jobbet heter så redan	rename.rs:314
 filen finns redan i jobbmappen	rename.rs:314
- finns varken under sitt gamla, tillfälliga eller nya namn	rename.rs:361
+\"{}\" finns varken under sitt gamla, tillfälliga eller nya namn	rename.rs:361
 ett namnbyte avbröts; återuppta eller rulla tillbaka det först (fu rename <jobb> --resume/--rollback)	rename.rs:427
 ett annat namnbyte pågår	rename.rs:431
 {} → tillfälligt namn: {e}	rename.rs:465
 {e}; tillbakarullningen misslyckades också: {e2} (kör fu rename <jobb> --rollback)	rename.rs:480
 namnbytet kördes inte: {p}	rename.rs:490
 det finns inget namnbyte att ångra	rename.rs:512
- finns inte längre; namnbytet kan inte ångras säkert	rename.rs:516
+\"{}\" finns inte längre; namnbytet kan inte ångras säkert	rename.rs:516
 ångra: {label}	rename.rs:519
 bilden är för liten för att bedöma skärpan	sharp.rs:141
 för lite kontrast i bilden för att bedöma skärpan	sharp.rs:182
