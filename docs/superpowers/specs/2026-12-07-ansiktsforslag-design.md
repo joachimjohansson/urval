@@ -1,6 +1,6 @@
 # Ansiktsförslag i Urval
 
-Datum: 2026-12-07. Status: väntar på godkännande.
+Datum: 2026-12-07. Status: godkänd 2026-12-07.
 
 ## Varför
 
@@ -82,8 +82,6 @@ Ansiktsavtryck är biometriska uppgifter enligt GDPR. Fotograferar du andra i yr
 3. Hitta, gruppera och namnge inom ett jobb; namnen skrivs i `PersonInImage`.
 4. Ansiktsrutor i XMP. Testas mot Lightroom och digiKam, särskilt med roterade bilder.
 5. Igenkänning mellan jobb och radering av ansiktsdata.
-
-`docs/SPEC.md` listar i dag ansiktsigenkänning som utanför omfattningen. Det ändras när det här godkänts.
 
 ## Lämnat till byggandet
 

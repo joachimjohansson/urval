@@ -70,8 +70,10 @@ Dessa styr planen. Säg till om något är fel, särskilt A1–A3.
 ### Att göra (inte schemalagt)
 - Publicering till Instagram, Threads och Facebook via Metas officiella API:er (avsnitt 6.6). Flyttad från v2 på användarens begäran.
 
+Ansiktsförslag (godkänt 2026-12-07) beskrivs i `docs/superpowers/specs/2026-12-07-ansiktsforslag-design.md`.
+
 ### Utanför omfattningen
-Redigering av bild eller video, framkallning med reglage, ansiktsigenkänning, fleranvändarkatalog och radering eller formatering av kort.
+Redigering av bild eller video, framkallning med reglage, fleranvändarkatalog och radering eller formatering av kort.
 
 ---
 
