@@ -1,6 +1,6 @@
 # Ansiktsförslag i Urval
 
-Datum: 2026-12-07. Status: godkänd 2026-12-07.
+Datum: 2026-12-07. Status: godkänd 2026-12-07, ändrad samma dag efter dataskyddsgenomgång; ändringen väntar på godkännande.
 
 ## Varför
 
@@ -20,6 +20,16 @@ Du vill senare kunna plocka fram bilder på en viss person, från en plats eller
 
 Detta misslyckas om fel namn hamnar i filer utan att du märkt det, eller om bläddringen blir långsammare.
 
+## För vem, och två byggen
+
+Funktionen är för eget bruk: att ordna, indexera och sortera det egna bildbiblioteket. Appen kan senare spridas till andra, så funktionen ska kunna tas bort helt, inte bara döljas.
+
+- All ansiktskod ligger för sig (`core/src/faces/`, `app/ui/faces.js`) bakom Cargo-flaggan `faces`, som är **avstängd** om inget annat anges. Övrig kod anropar den på så få ställen som möjligt.
+- **Offentliga releaser** byggs utan flaggan: ingen ansiktskod i programfilen, inga modeller, inget i gränssnittet, inga ansiktsdata skapas.
+- **Eget bygge** byggs med flaggan, sparas bara lokalt och laddas aldrig upp. Det söker inte efter uppdateringar, eftersom den offentliga versionen annars skulle ersätta det och funktionen försvinna.
+- Källkoden för funktionen syns i det offentliga repot. Att ta bort den är att radera de två platserna ovan och flaggan.
+- Fältet Tillfälle och namnfältet är vanlig metadata och finns i båda byggena.
+
 ## Sätt att bygga det
 
 | Väg | Innebär | Nackdel |
@@ -32,7 +42,7 @@ Du valde B den 2026-12-07.
 
 ## Så fungerar det
 
-1. Du slår på **Ansikten** för ett jobb (avstängt från början, som skärpebedömningen).
+1. I det egna bygget slår du på **Ansikten** för ett jobb (avstängt från början, som skärpebedömningen).
 2. Urval går igenom bilderna i bakgrunden med lägsta prioritet. RAW och JPEG från samma tagning analyseras en gång.
 3. Du öppnar **Personer i jobbet**:
 
@@ -45,7 +55,7 @@ Du valde B den 2026-12-07.
 4. När du namnger en grupp skrivs namnet och ansiktsrutan in i gruppens bilder.
 5. **Visa bilderna** filtrerar rutnätet till gruppen. Där kan du ta bort en felaktig träff eller flytta den till en annan person. Två grupper kan slås ihop.
 
-En person som du namngett tidigare föreslås med frågetecken i nya jobb tills du svarat.
+Slår du på **Känn igen personer mellan jobb** (avstängt från början) föreslås en person som du namngett tidigare med frågetecken tills du svarat.
 
 Tillfälle blir ett vanligt textfält bland nyhetsfälten, och kan fyllas i för många bilder på en gång. Plats finns redan (platsfält och GPS med ortnamn).
 
@@ -63,11 +73,13 @@ Ansiktsavtrycken (talserierna som jämförs) skrivs aldrig i bildfiler.
 
 ## Var uppgifterna sparas och hur de raderas
 
-- Per jobb, i `.urval/catalog.db`: ansiktenas rutor, avtryck och bekräftade namn.
-- Mellan jobb, i en fil i din användarprofil: namn och några avtryck per namngiven person. Det är det som gör att personen känns igen nästa gång.
+- Aldrig i jobbmappen, så att avtryck inte följer med säkerhetskopior, molnsynk eller mappar du lämnar ifrån dig.
+- Per jobb, en egen fil i `%LOCALAPPDATA%§Urval§faces§`: rutor, avtryck och bekräftade namn.
+- Mellan jobb (bara om påslaget), en fil i samma mapp: namn och några avtryck per namngiven person.
+- Radering tar bort hela filen respektive skriver över borttagna rader (`secure_delete`), så att avtryck inte ligger kvar i databasen.
 - Inställningar får **Glöm person** och **Radera alla ansiktsdata**. Det som redan står i bildfilerna rörs inte av det.
 
-Ansiktsavtryck är biometriska uppgifter enligt GDPR. Fotograferar du andra i yrket är det du som ansvarar för att du får behandla dem.
+Ansiktsavtryck är biometriska uppgifter. GDPR undantar rent privat bruk, men inte uppdrag åt kunder, även om bilderna ligger i det egna biblioteket. Innan funktionen sprids till andra behöver en jurist bedöma den, särskilt igenkänningen mellan jobb mot AI-förordningen.
 
 ## Teknik (mitt val)
 
@@ -79,7 +91,7 @@ Ansiktsavtryck är biometriska uppgifter enligt GDPR. Fotograferar du andra i yr
 
 1. **Prov:** kör båda modellerna på ett av dina riktiga jobb och mät hur bra grupperna blir och hur lång tid det tar. Är grupperna för dåliga stannar vi här och väljer bättre modell eller väg A.
 2. Fältet Tillfälle. Kan släppas för sig.
-3. Hitta, gruppera och namnge inom ett jobb; namnen skrivs i `PersonInImage`.
+3. Flaggan `faces` och de två byggena, sedan hitta, gruppera och namnge inom ett jobb; namnen skrivs i `PersonInImage`.
 4. Ansiktsrutor i XMP. Testas mot Lightroom och digiKam, särskilt med roterade bilder.
 5. Igenkänning mellan jobb och radering av ansiktsdata.
 
@@ -95,7 +107,7 @@ Tabellernas utformning, tröskelvärdet för "samma person" (kalibreras i provet
 
 ## Provresultat 2026-12-07
 
-Ett jobb: 1738 DNG-bilder från en fest med färgat scenljus, 3101 ansikten. Modellerna körs i `tract`.
+Ett jobb: 1738 DNG-bilder, 3101 ansikten. Modellerna körs i `tract`.
 
 - Tid: analys 0,11 s per bild, avkodning av DNG 0,99 s per bild (cirka en halvtimme för jobbet).
 - Utan sortering blandade suddiga ansikten och profiler ihop flera grupper. Det räcker inte.
