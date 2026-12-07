@@ -11,6 +11,8 @@ pub mod duplicates;
 pub mod dropbox;
 pub mod exiftool;
 pub mod export;
+#[cfg(feature = "faces")]
+pub mod faces;
 pub mod fetch;
 pub mod fields;
 pub mod gdrive;

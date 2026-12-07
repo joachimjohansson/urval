@@ -1,0 +1,356 @@
+//! Ansiktsförslag: lagring och gruppering. Bara i det egna bygget (feature `faces`).
+//! Avtrycken är biometriska uppgifter och ligger därför aldrig i jobbmappen eller i bildfilerna.
+mod model;
+pub use model::{Found, Models};
+
+use rusqlite::Connection;
+use std::path::{Path, PathBuf};
+
+pub struct Store(Connection);
+
+#[derive(Clone, Default)]
+pub struct Face {
+    pub id: i64,
+    pub content: String,
+    pub quality: f32,
+    pub yaw: f32,
+    pub embedding: Vec<f32>,
+    pub person: String,
+    pub excluded: bool,
+}
+
+pub struct Group {
+    /// Tom = onamngiven. I en namngiven grupp är ansikten utan eget `person` förslag som inte bekräftats.
+    pub person: String,
+    pub ids: Vec<i64>,
+}
+
+/// Kalibrerat i provet 2026-12-07 (se specen): bara säkra ansikten bildar grupper.
+const SURE_QUALITY: f32 = 9.0;
+const SAME: f32 = 0.363;
+const UNSURE_SAME: f32 = 0.45;
+const UNSURE_NEEDS: usize = 5;
+const MIN_UNNAMED: usize = 3;
+
+fn text<E: std::fmt::Display>(e: E) -> String {
+    format!("ansiktsdata: {e}")
+}
+
+impl Store {
+    pub fn open(job: &Path) -> Result<Store, String> {
+        Store::open_in(&dir(), job)
+    }
+
+    /// En fil per jobb, namngiven efter jobbmappens sökväg.
+    fn open_in(dir: &Path, job: &Path) -> Result<Store, String> {
+        std::fs::create_dir_all(dir).map_err(text)?;
+        let key = std::path::absolute(job).map_err(text)?.to_string_lossy().to_lowercase();
+        let key = xxhash_rust::xxh3::xxh3_128(key.trim_end_matches(['\\', '/']).as_bytes());
+        let c = Connection::open(dir.join(format!("{key:032x}.db"))).map_err(text)?;
+        c.busy_timeout(std::time::Duration::from_secs(30)).map_err(text)?;
+        // secure_delete: borttagna avtryck ska skrivas över, inte ligga kvar i filen.
+        c.execute_batch(
+            "PRAGMA secure_delete = ON;
+             CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS done (content TEXT PRIMARY KEY);
+             CREATE TABLE IF NOT EXISTS face (id INTEGER PRIMARY KEY, content TEXT NOT NULL, x REAL, y REAL, w REAL, h REAL,
+                 quality REAL NOT NULL, yaw REAL NOT NULL, embedding BLOB NOT NULL, crop BLOB NOT NULL,
+                 person TEXT NOT NULL DEFAULT '', excluded INTEGER NOT NULL DEFAULT 0);",
+        )
+        .map_err(text)?;
+        Ok(Store(c))
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.0.query_row("SELECT value = 'on' FROM setting WHERE key = 'enabled'", [], |r| r.get(0)).unwrap_or(false)
+    }
+
+    pub fn set_enabled(&self, on: bool) -> Result<(), String> {
+        self.0.execute("INSERT OR REPLACE INTO setting (key, value) VALUES ('enabled', ?1)", [if on { "on" } else { "off" }]).map(|_| ()).map_err(text)
+    }
+
+    /// Bilder som inte analyserats: (innehåll, sökväg). Ett par RAW+JPEG räknas en gång, video och sidofiler inte alls.
+    pub fn pending(&self, catalog: &Connection, job: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+        let units = crate::query::units(catalog).map_err(text)?;
+        let mut done: std::collections::HashSet<String> =
+            self.0.prepare("SELECT content FROM done").and_then(|mut s| s.query_map([], |r| r.get(0))?.collect()).map_err(text)?;
+        Ok(crate::query::items(catalog, job)
+            .map_err(text)?
+            .into_iter()
+            .filter(|i| units.get(&i.id) == Some(&i.id) && !i.path.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
+            .filter(|i| done.insert(i.content.clone()))
+            .map(|i| (i.content, i.path))
+            .collect())
+    }
+
+    /// Sparar en bilds ansikten. En redan analyserad bild rörs inte, så att namn aldrig skrivs över.
+    pub fn put(&self, content: &str, found: &[Found]) -> Result<(), String> {
+        let tx = self.0.unchecked_transaction().map_err(text)?;
+        if tx.execute("INSERT OR IGNORE INTO done (content) VALUES (?1)", [content]).map_err(text)? > 0 {
+            for f in found {
+                let blob: Vec<u8> = f.embedding.iter().flat_map(|x| x.to_le_bytes()).collect();
+                tx.execute(
+                    "INSERT INTO face (content, x, y, w, h, quality, yaw, embedding, crop) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    rusqlite::params![content, f.rect[0], f.rect[1], f.rect[2], f.rect[3], f.quality, f.yaw, blob, f.crop],
+                )
+                .map_err(text)?;
+            }
+        }
+        tx.commit().map_err(text)
+    }
+
+    pub fn faces(&self) -> Result<Vec<Face>, String> {
+        let mut s = self.0.prepare("SELECT id, content, quality, yaw, embedding, person, excluded FROM face ORDER BY id").map_err(text)?;
+        let rows = s
+            .query_map([], |r| {
+                let blob: Vec<u8> = r.get(4)?;
+                let embedding = blob.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+                Ok(Face { id: r.get(0)?, content: r.get(1)?, quality: r.get(2)?, yaw: r.get(3)?, embedding, person: r.get(5)?, excluded: r.get(6)? })
+            })
+            .map_err(text)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(text)
+    }
+
+    pub fn crop(&self, id: i64) -> Result<Vec<u8>, String> {
+        self.0.query_row("SELECT crop FROM face WHERE id = ?1", [id], |r| r.get(0)).map_err(text)
+    }
+
+    /// Tomt namn tar bort namnet.
+    pub fn set_person(&self, ids: &[i64], name: &str) -> Result<(), String> {
+        self.update("UPDATE face SET person = ?2 WHERE id = ?1", ids, |id| vec![id.into(), name.trim().to_string().into()])
+    }
+
+    pub fn exclude(&self, ids: &[i64]) -> Result<(), String> {
+        self.update("UPDATE face SET excluded = 1, person = '' WHERE id = ?1", ids, |id| vec![id.into()])
+    }
+
+    fn update(&self, sql: &str, ids: &[i64], values: impl Fn(i64) -> Vec<rusqlite::types::Value>) -> Result<(), String> {
+        let tx = self.0.unchecked_transaction().map_err(text)?;
+        for &id in ids {
+            tx.execute(sql, rusqlite::params_from_iter(values(id))).map_err(text)?;
+        }
+        tx.commit().map_err(text)
+    }
+}
+
+fn dir() -> PathBuf {
+    if let Ok(d) = std::env::var("FU_FACES_DIR") {
+        return PathBuf::from(d);
+    }
+    let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned());
+    Path::new(&base).join(crate::legacy::APP_DIR).join("faces")
+}
+
+struct Cluster {
+    person: String,
+    sum: Vec<f32>,
+    sure: usize,
+    ids: Vec<i64>,
+}
+
+impl Cluster {
+    fn likeness(&self, v: &[f32]) -> f32 {
+        let len = self.sum.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if len == 0.0 { return 0.0; }
+        self.sum.iter().zip(v).map(|(a, b)| a * b).sum::<f32>() / len
+    }
+
+    fn add(&mut self, f: &Face) {
+        if is_sure(f) {
+            if self.sum.is_empty() {
+                self.sum = vec![0.0; f.embedding.len()];
+            }
+            self.sum.iter_mut().zip(&f.embedding).for_each(|(a, b)| *a += b);
+            self.sure += 1;
+        }
+        self.ids.push(f.id);
+    }
+}
+
+fn is_sure(f: &Face) -> bool {
+    f.quality >= SURE_QUALITY && (0.15..=0.85).contains(&f.yaw)
+}
+
+fn closest(clusters: &[Cluster], v: &[f32], min_sure: usize, threshold: f32) -> Option<usize> {
+    clusters
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.sure >= min_sure)
+        .map(|(i, c)| (i, c.likeness(v)))
+        .filter(|(_, l)| *l >= threshold)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
+/// Samma namn blir en grupp; onamngivna ansikten läggs till den grupp de liknar, annars bildar de säkra egna grupper.
+pub fn group(faces: &[Face]) -> Vec<Group> {
+    let mut clusters: Vec<Cluster> = vec![];
+    let new = |person: &str| Cluster { person: person.into(), sum: vec![], sure: 0, ids: vec![] };
+    let kept = || faces.iter().filter(|f| !f.excluded);
+    for f in kept().filter(|f| !f.person.is_empty()) {
+        let i = clusters.iter().position(|c| c.person == f.person).unwrap_or_else(|| {
+            clusters.push(new(&f.person));
+            clusters.len() - 1
+        });
+        clusters[i].add(f);
+    }
+    for f in kept().filter(|f| f.person.is_empty() && is_sure(f)) {
+        let i = closest(&clusters, &f.embedding, 1, SAME).unwrap_or_else(|| {
+            clusters.push(new(""));
+            clusters.len() - 1
+        });
+        clusters[i].add(f);
+    }
+    for f in kept().filter(|f| f.person.is_empty() && !is_sure(f)) {
+        if let Some(i) = closest(&clusters, &f.embedding, UNSURE_NEEDS, UNSURE_SAME) {
+            clusters[i].add(f);
+        }
+    }
+    clusters.retain(|c| !c.person.is_empty() || c.ids.len() >= MIN_UNNAMED);
+    clusters.sort_by_key(|c| std::cmp::Reverse(c.ids.len()));
+    clusters.into_iter().map(|c| Group { person: c.person, ids: c.ids }).collect()
+}
+
+pub fn delete_all() -> Result<(), String> {
+    delete_all_in(&dir())
+}
+
+fn delete_all_in(dir: &Path) -> Result<(), String> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(text(e)),
+        _ => std::fs::create_dir_all(dir).map_err(text),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Enhetsvektor som pekar mest längs axel `axis`, med en liten egen avvikelse per `n`.
+    fn near(axis: usize, n: usize) -> Vec<f32> {
+        let mut v = vec![0.0; 128];
+        v[axis] = 1.0;
+        v[64 + n] = 0.2;
+        let len = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        v.iter().map(|x| x / len).collect()
+    }
+
+    fn face(id: i64, axis: usize, quality: f32, person: &str) -> Face {
+        Face { id, content: format!("h{id}"), quality, yaw: 0.5, embedding: near(axis, id as usize % 60), person: person.into(), excluded: false }
+    }
+
+    fn found(axis: usize) -> Found {
+        Found { rect: [0.1, 0.2, 0.3, 0.4], quality: 12.0, yaw: 0.5, embedding: near(axis, 0), crop: vec![1, 2, 3] }
+    }
+
+    struct Temp(PathBuf);
+    impl Temp {
+        fn new(name: &str) -> Temp {
+            let d = std::env::temp_dir().join(format!("urval-faces-{name}-{}", std::process::id()));
+            std::fs::remove_dir_all(&d).ok();
+            std::fs::create_dir_all(&d).unwrap();
+            Temp(d)
+        }
+    }
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    #[test]
+    fn same_name_is_one_group_and_excluded_never_returns() {
+        let mut faces = vec![face(1, 0, 12.0, "Anna"), face(2, 1, 12.0, "Anna"), face(3, 0, 12.0, ""), face(4, 0, 5.0, "")];
+        let g = group(&faces);
+        assert_eq!(g.len(), 1);
+        assert_eq!(g[0].person, "Anna");
+        assert!(g[0].ids.contains(&1) && g[0].ids.contains(&2) && g[0].ids.contains(&3), "säkert likt ansikte föreslås: {:?}", g[0].ids);
+        assert!(!g[0].ids.contains(&4), "osäkert ansikte kräver fem säkra");
+
+        faces[1].excluded = true;
+        faces[2].excluded = true;
+        let g = group(&faces);
+        assert_eq!(g.iter().map(|g| g.ids.clone()).collect::<Vec<_>>(), [vec![1]]);
+    }
+
+    #[test]
+    fn unsure_faces_join_only_groups_with_five_sure() {
+        let mut faces: Vec<Face> = (1..=5).map(|i| face(i, 0, 12.0, "")).collect();
+        faces.extend((11..=14).map(|i| face(i, 1, 12.0, "")));
+        faces.push(face(20, 0, 5.0, "")); // suddigt
+        faces.push(face(21, 1, 5.0, ""));
+        faces.push(Face { yaw: 0.95, ..face(22, 0, 12.0, "") }); // profil
+        faces.extend((31..=32).map(|i| face(i, 2, 12.0, ""))); // för få för en grupp
+        let sizes: Vec<_> = group(&faces).iter().map(|g| g.ids.len()).collect();
+        assert_eq!(sizes, [7, 4]);
+    }
+
+    #[test]
+    fn store_lives_outside_job_and_follows_content() {
+        let (data, job) = (Temp::new("data"), Temp::new("job"));
+        let c = crate::db::open(&job.0).unwrap();
+        c.execute_batch(
+            "INSERT INTO source (id, volume, root, path) VALUES (1, 'local', 'k', 'k');
+             INSERT INTO camera (id, make, model, serial) VALUES (1, 'M', 'X', '1');",
+        )
+        .unwrap();
+        for (id, name, hash, ms) in [(1, "A.CR3", "raw", 0), (2, "A.JPG", "h1", 0), (3, "B.MP4", "film", 900), (4, "B.WAV", "ljud", 0), (5, "A.xmp", "sido", 0)] {
+            c.execute(
+                "INSERT INTO file (id, source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, hash, dest_rel, duration_ms)
+                 VALUES (?1, 1, ?2, ?2, 1, 1, 'committed', 1, 0, 0, ?3, ?2, ?4)",
+                rusqlite::params![id, name, hash, ms],
+            )
+            .unwrap();
+        }
+        let before = files(&job.0);
+        let s = Store::open_in(&data.0, &job.0).unwrap();
+        assert!(!s.enabled());
+        s.set_enabled(true).unwrap();
+        assert!(s.enabled());
+        assert_eq!(s.pending(&c, &job.0).unwrap(), [("h1".to_string(), job.0.join("A.JPG"))], "bara parets huvudbild");
+        s.put("h1", &[found(0)]).unwrap();
+        let id = s.faces().unwrap()[0].id;
+        s.set_person(&[id], " Anna ").unwrap();
+        s.put("h1", &[found(1)]).unwrap(); // redan analyserad: namnet får inte försvinna
+        c.execute("UPDATE file SET name = 'C.JPG', dest_rel = 'C.JPG' WHERE id = 2", []).unwrap();
+        drop(s);
+
+        let s = Store::open_in(&data.0, &job.0).unwrap();
+        let f = s.faces().unwrap();
+        assert_eq!((f.len(), f[0].content.as_str(), f[0].person.as_str()), (1, "h1", "Anna"));
+        assert_eq!(f[0].embedding, near(0, 0));
+        assert_eq!(s.crop(id).unwrap(), [1, 2, 3]);
+        assert!(!s.pending(&c, &job.0).unwrap().iter().any(|(h, _)| h == "h1"));
+        s.exclude(&[id]).unwrap();
+        let f = s.faces().unwrap();
+        assert!(f[0].excluded && f[0].person.is_empty());
+        assert_eq!(files(&job.0).iter().filter(|p| !p.contains("catalog.db")).collect::<Vec<_>>(), before.iter().filter(|p| !p.contains("catalog.db")).collect::<Vec<_>>(), "inget nytt i jobbmappen");
+    }
+
+    fn files(d: &Path) -> Vec<String> {
+        let mut out = vec![];
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                out.extend(files(&p));
+            } else {
+                out.push(p.to_string_lossy().into_owned());
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn delete_all_removes_files() {
+        let (data, job) = (Temp::new("radera"), Temp::new("radera-jobb"));
+        for sub in ["a", "b"] {
+            let s = Store::open_in(&data.0, &job.0.join(sub)).unwrap();
+            s.put("h", &[found(0)]).unwrap();
+        }
+        assert_eq!(files(&data.0).len(), 2, "en fil per jobb");
+        delete_all_in(&data.0).unwrap();
+        assert!(files(&data.0).is_empty());
+        delete_all_in(&data.0.join("finns-inte")).unwrap();
+    }
+}
