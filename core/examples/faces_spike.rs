@@ -1,5 +1,5 @@
 //! Engångsprov: kan YuNet + SFace gruppera ansiktena i ett jobb tillräckligt bra? Skriver inget i jobbmappen.
-//! cargo run --release --example faces_spike -- <jobbmapp> <modellmapp> <utmapp> [tröskel=0.363]
+//! cargo run --release --example faces_spike -- <jobbmapp> <modellmapp> <utmapp> [trösklar… = 0.30 0.363 0.45]
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -62,7 +62,7 @@ fn images(job: &Path) -> Vec<PathBuf> {
             if name.starts_with('.') {
             } else if p.is_dir() {
                 dirs.push(p);
-            } else if urval_core::import::is_media(&p) && !urval_core::video::is_video(&name) {
+            } else if urval_core::import::is_media(&p) && !urval_core::video::is_video(&name) && !is_sidecar(&p) {
                 let key = (dir.clone(), p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase());
                 if found.get(&key).is_none_or(|old| is_raw(old)) {
                     found.insert(key, p);
@@ -71,6 +71,11 @@ fn images(job: &Path) -> Vec<PathBuf> {
         }
     }
     found.into_values().collect()
+}
+
+/// is_media räknar även sidofilerna.
+fn is_sidecar(p: &Path) -> bool {
+    p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xmp") || x.eq_ignore_ascii_case("wav"))
 }
 
 fn is_raw(p: &Path) -> bool {
@@ -160,9 +165,12 @@ struct Group {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let [job, models, out, rest @ ..] = &a[..] else { return Err("användning: faces_spike <jobbmapp> <modellmapp> <utmapp> [tröskel]".into()) };
+    let [job, models, out, rest @ ..] = &a[..] else { return Err("användning: faces_spike <jobbmapp> <modellmapp> <utmapp> [trösklar…]".into()) };
     let (job, models, out) = (Path::new(job), Path::new(models), Path::new(out));
-    let threshold: f32 = rest.first().map_or(Ok(0.363), |t| t.parse())?;
+    let mut thresholds = rest.iter().map(|t| t.parse()).collect::<Result<Vec<f32>, _>>()?;
+    if thresholds.is_empty() {
+        thresholds = vec![0.30, 0.363, 0.45];
+    }
     // Före skapandet, så att inte ens en tom mapp hamnar i jobbet.
     if std::path::absolute(out)?.starts_with(std::path::absolute(job)?) {
         return Err("utmappen får inte ligga i jobbmappen".into());
@@ -172,9 +180,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sface = load(&models.join("face_recognition_sface_2021dec.onnx"), 112)?;
 
     let files = images(job);
-    let mut groups: Vec<Group> = vec![];
+    let mut all: Vec<(PathBuf, String, Vec<f32>)> = vec![]; // bild, utsnitt, avtryck
     let (mut decoding, mut analysis) = (Duration::ZERO, Duration::ZERO);
     let (mut found, mut small, mut empty, mut errors) = (0, 0, 0, vec![]);
+    let mut tsv = String::new(); // utsnitt, bild, näsans läge mellan ögonen (0,5 = rakt framifrån), avtryck
     for (n, path) in files.iter().enumerate() {
         eprint!("\r{}/{}", n + 1, files.len());
         let start = Instant::now();
@@ -206,43 +215,60 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let name = format!("a{found:05}.jpg");
             std::fs::write(out.join(&name), preview::encode_rgb(&crop, 112, 112, 90)?)?;
             found += 1;
-            let best = groups
-                .iter()
-                .enumerate()
-                .map(|(i, g)| (i, g.sum.iter().zip(&v).map(|(a, b)| a * b).sum::<f32>() / g.sum.iter().map(|x| x * x).sum::<f32>().sqrt()))
-                .max_by(|a, b| a.1.total_cmp(&b.1));
-            match best {
-                Some((i, likeness)) if likeness >= threshold => {
-                    groups[i].sum.iter_mut().zip(&v).for_each(|(a, b)| *a += b);
-                    groups[i].faces.push((path.clone(), name));
-                }
-                _ => groups.push(Group { sum: v, faces: vec![(path.clone(), name)] }),
-            }
+            let [e1, e2, nose, ..] = f.pts;
+            let (dx, dy) = (e2[0] - e1[0], e2[1] - e1[1]);
+            let yaw = ((nose[0] - e1[0]) * dx + (nose[1] - e1[1]) * dy) / (dx * dx + dy * dy);
+            writeln!(tsv, "{name}	{}	{yaw:.3}	{}", path.display(), v.iter().map(|x| format!("{x:.5}")).collect::<Vec<_>>().join(" "))?;
+            all.push((path.clone(), name, v));
         }
         analysis += start.elapsed();
     }
     eprintln!();
 
-    groups.sort_by_key(|g| std::cmp::Reverse(g.faces.len()));
+    std::fs::write(out.join("ansikten.tsv"), tsv)?;
     let per = |d: Duration| d.as_secs_f32() / files.len().max(1) as f32;
-    let summary = format!(
-        "{} bilder, {found} ansikten, {small} för små, {empty} utan ansikte, {} fel, {} grupper ({} med minst 5), tröskel {threshold}, avkodning {:.2} s/bild, analys {:.2} s/bild",
-        files.len(), errors.len(), groups.len(), groups.iter().filter(|g| g.faces.len() >= 5).count(), per(decoding), per(analysis)
-    );
-    let mut html = format!("<!doctype html><meta charset=utf-8><title>Ansiktsprov</title><body style=font-family:system-ui><p>{summary}</p>");
     let esc = |s: &str| s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
-    for (i, g) in groups.iter().enumerate() {
-        write!(html, "<h3>Grupp {} ({})</h3>", i + 1, g.faces.len())?;
-        for (path, crop) in &g.faces {
-            write!(html, "<img src={crop} loading=lazy title=\"{}\"> ", esc(&path.file_name().unwrap_or_default().to_string_lossy()))?;
+    for threshold in thresholds {
+        let mut groups = group(&all, threshold);
+        groups.sort_by_key(|g| std::cmp::Reverse(g.faces.len()));
+        let summary = format!(
+            "{} bilder, {found} ansikten, {small} för små, {empty} utan ansikte, {} fel, {} grupper ({} med minst 5), tröskel {threshold}, avkodning {:.2} s/bild, analys {:.2} s/bild",
+            files.len(), errors.len(), groups.len(), groups.iter().filter(|g| g.faces.len() >= 5).count(), per(decoding), per(analysis)
+        );
+        let mut html = format!("<!doctype html><meta charset=utf-8><title>Ansiktsprov</title><body style=font-family:system-ui><p>{summary}</p>");
+        for (i, g) in groups.iter().enumerate() {
+            write!(html, "<h3>Grupp {} ({})</h3>", i + 1, g.faces.len())?;
+            for (path, crop) in &g.faces {
+                write!(html, "<img src={crop} loading=lazy title=\"{}\"> ", esc(&path.file_name().unwrap_or_default().to_string_lossy()))?;
+            }
+        }
+        for e in &errors {
+            write!(html, "<p>{}</p>", esc(e))?;
+        }
+        std::fs::write(out.join(format!("troskel-{threshold}.html")), html)?;
+        println!("{summary}");
+    }
+    Ok(())
+}
+
+/// Varje ansikte läggs i den grupp vars medelavtryck det liknar mest, om likheten når tröskeln.
+fn group(all: &[(PathBuf, String, Vec<f32>)], threshold: f32) -> Vec<Group> {
+    let mut groups: Vec<Group> = vec![];
+    for (path, name, v) in all {
+        let best = groups
+            .iter()
+            .enumerate()
+            .map(|(i, g)| (i, g.sum.iter().zip(v).map(|(a, b)| a * b).sum::<f32>() / g.sum.iter().map(|x| x * x).sum::<f32>().sqrt()))
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        match best {
+            Some((i, likeness)) if likeness >= threshold => {
+                groups[i].sum.iter_mut().zip(v).for_each(|(a, b)| *a += b);
+                groups[i].faces.push((path.clone(), name.clone()));
+            }
+            _ => groups.push(Group { sum: v.clone(), faces: vec![(path.clone(), name.clone())] }),
         }
     }
-    for e in &errors {
-        write!(html, "<p>{}</p>", esc(e))?;
-    }
-    std::fs::write(out.join("index.html"), html)?;
-    println!("{summary}");
-    Ok(())
+    groups
 }
 
 #[cfg(test)]
@@ -272,7 +298,7 @@ mod tests {
     fn pairs_are_analyzed_once() {
         let d = std::env::temp_dir().join(format!("faces-spike-{}", std::process::id()));
         std::fs::create_dir_all(d.join(".urval")).unwrap();
-        for f in ["A.CR3", "A.JPG", "B.CR3", "C.MP4", "notes.txt", ".urval/x.JPG"] {
+        for f in ["A.CR3", "A.JPG", "B.CR3", "C.MP4", "B.xmp", "A.XMP", "D.xmp", "E.WAV", "notes.txt", ".urval/x.JPG"] {
             std::fs::write(d.join(f), b"x").unwrap();
         }
         let names: Vec<_> = images(&d).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();

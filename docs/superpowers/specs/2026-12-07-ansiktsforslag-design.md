@@ -92,3 +92,16 @@ Tabellernas utformning, tröskelvärdet för "samma person" (kalibreras i provet
 - Namnen läggs inte också bland nyckelorden. Det görs bara om provet med Lightroom visar att det behövs.
 - Igenkänning mellan jobb ingår.
 - Video analyseras inte.
+
+## Provresultat 2026-12-07
+
+Ett jobb: 1738 DNG-bilder från en fest med färgat scenljus, 3101 ansikten. Modellerna körs i `tract`.
+
+- Tid: analys 0,11 s per bild, avkodning av DNG 0,99 s per bild (cirka en halvtimme för jobbet).
+- Utan sortering blandade suddiga ansikten och profiler ihop flera grupper. Det räcker inte.
+- Som fungerade: grupper bildas bara av säkra ansikten (SFace-avtryckets längd före normalisering ≥ 9, och näsan mellan 0,15 och 0,85 på linjen mellan ögonen), tröskel 0,363. Osäkra ansikten läggs till en grupp med minst 5 säkra om likheten är ≥ 0,45.
+- Utfall: 45 grupper med 1955 ansikten; 1146 ansikten utanför (osäkra eller sällsynta personer). De två personer som syns mest hamnade i var sin grupp (410 och 295 ansikten).
+- Svagast för små barn: enstaka grupper blandar dem, och i en av de fyra största var uppskattningsvis 1 av 16 fel.
+- Felandelen är bedömd med ögat på stickprov, inte uppmätt mot facit.
+
+Sorteringen gjordes i ett engångsskript utanför repot; provprogrammet skriver `ansikten.tsv` men inte längden.
