@@ -6,3 +6,4 @@ graphify-out/
 app/src-tauri/resources/
 
 .urval/
+*.onnx

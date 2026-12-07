@@ -37,6 +37,7 @@ ring = "0.17"
 png = "0.17"
 
 [dev-dependencies]
+tract-onnx = "0.23"
 http-body-util = "0.1"
 dav-server = { version = "0.12", features = ["localfs"] }
 s3s = "0.17"
