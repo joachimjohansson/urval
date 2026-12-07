@@ -1,6 +1,6 @@
 # Ansiktsförslag i Urval
 
-Datum: 2026-12-07. Status: godkänd 2026-12-07, ändrad samma dag efter dataskyddsgenomgång; ändringen väntar på godkännande.
+Datum: 2026-12-07. Status: godkänd 2026-12-07, ändrad och åter godkänd samma dag efter dataskyddsgenomgång.
 
 ## Varför
 
@@ -24,7 +24,7 @@ Detta misslyckas om fel namn hamnar i filer utan att du märkt det, eller om bl�
 
 Funktionen är för eget bruk: att ordna, indexera och sortera det egna bildbiblioteket. Appen kan senare spridas till andra, så funktionen ska kunna tas bort helt, inte bara döljas.
 
-- All ansiktskod ligger för sig (`core/src/faces/`, `app/ui/faces.js`) bakom Cargo-flaggan `faces`, som är **avstängd** om inget annat anges. Övrig kod anropar den på så få ställen som möjligt.
+- All ansiktskod ligger för sig (`core/src/faces/`, `app/faces/faces.js`) bakom Cargo-flaggan `faces`, som är **avstängd** om inget annat anges. Övrig kod anropar den på så få ställen som möjligt.
 - **Offentliga releaser** byggs utan flaggan: ingen ansiktskod i programfilen, inga modeller, inget i gränssnittet, inga ansiktsdata skapas.
 - **Eget bygge** byggs med flaggan, sparas bara lokalt och laddas aldrig upp. Det söker inte efter uppdateringar, eftersom den offentliga versionen annars skulle ersätta det och funktionen försvinna.
 - Källkoden för funktionen syns i det offentliga repot. Att ta bort den är att radera de två platserna ovan och flaggan.
