@@ -37,7 +37,10 @@ impl Models {
             let plan = || -> TractResult<Plan> {
                 Ok(tract_onnx::onnx().model_for_path(&file)?.with_input_fact(0, f32::fact([1, 3, side, side]).into())?.into_optimized()?.into_runnable()?)
             };
-            plan().map_err(|e| format!("kunde inte läsa modellen {}: {e}", file.display()))
+            plan().map_err(|e| {
+                eprintln!("{}: {e}", file.display());
+                format!("modellen {name} går inte att läsa. Installera ansiktsversionen av Urval igen.")
+            })
         };
         Ok(Models { detector: load("face_detection_yunet_2023mar.onnx", 640)?, embedder: load("face_recognition_sface_2021dec.onnx", 112)? })
     }
