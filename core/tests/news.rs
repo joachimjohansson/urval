@@ -150,3 +150,25 @@ fn retransmit_with_correction_and_size_floor() {
     assert_eq!(t["SpecialInstructions"], "CORRECTION: spelling of city. Ingen försäljning");
     assert_eq!(t["ObjectName"], "FOTBOLL");
 }
+
+#[test]
+fn persons_are_added_and_removed_without_touching_others() {
+    let Some(w) = job("personer") else { return };
+    w.mark("Bild ö 0.JPG", &["persons=Bo B"]);
+    let mut c = urval_core::db::open(&w.job).unwrap();
+    let id: i64 = c.query_row("SELECT id FROM file WHERE dest_rel = 'Bild ö 0.JPG'", [], |r| r.get(0)).unwrap();
+    let persons = |c: &urval_core::rusqlite::Connection| c.query_row("SELECT persons, xmp_dirty FROM file WHERE id = ?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))).unwrap();
+    c.execute("UPDATE file SET xmp_dirty = 0", []).unwrap();
+
+    assert_eq!(urval_core::query::edit_persons(&mut c, &[id], Some(" Anna A "), None).unwrap(), 1);
+    assert_eq!(persons(&c), ("Bo B, Anna A".to_string(), true));
+    c.execute("UPDATE file SET xmp_dirty = 0", []).unwrap();
+    assert_eq!(urval_core::query::edit_persons(&mut c, &[id], Some("anna a"), None).unwrap(), 0);
+    assert_eq!(persons(&c), ("Bo B, Anna A".to_string(), false));
+    urval_core::query::edit_persons(&mut c, &[id], None, Some("bo b")).unwrap();
+    assert_eq!(persons(&c).0, "Anna A");
+    for bad in ["Ek, Eva", "Ek; Eva", "  "] {
+        assert!(urval_core::query::edit_persons(&mut c, &[id], Some(bad), None).is_err(), "{bad}");
+    }
+    assert_eq!(persons(&c).0, "Anna A");
+}

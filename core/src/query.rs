@@ -221,6 +221,32 @@ pub fn set_text(c: &mut Connection, ids: &[i64], field: &str, value: &str) -> Re
     Ok(n)
 }
 
+/// Lägger till och/eller tar bort ett namn bland personerna i bild, utan att röra övriga namn.
+/// Returnerar antalet filer som ändrades.
+pub fn edit_persons(c: &mut Connection, ids: &[i64], add: Option<&str>, remove: Option<&str>) -> Result<usize, String> {
+    let add = add.map(str::trim);
+    if add.is_some_and(|n| n.is_empty() || n.contains([',', ';'])) {
+        return Err("ett namn får inte vara tomt eller innehålla komma eller semikolon".into());
+    }
+    let ids = &with_members(c, ids).map_err(|e| e.to_string())?;
+    let tx = c.transaction().map_err(|e| e.to_string())?;
+    let mut changed = 0;
+    for id in ids {
+        let Ok(old) = tx.query_row("SELECT persons FROM file WHERE id = ?1 AND state = 'committed'", [id], |r| r.get::<_, String>(0)) else { continue };
+        let same = |a: &str, b: &str| a.to_lowercase() == b.trim().to_lowercase();
+        let mut names: Vec<&str> = old.split(", ").filter(|n| !n.is_empty() && !remove.is_some_and(|r| same(n, r))).collect();
+        if let Some(a) = add.filter(|a| !names.iter().any(|n| same(n, a))) {
+            names.push(a);
+        }
+        let new = fields::normalize("persons", &names.join(", "));
+        if new != old {
+            changed += tx.execute("UPDATE file SET persons = ?1, xmp_dirty = 1 WHERE id = ?2", params![new, id]).map_err(|e| e.to_string())?;
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(changed)
+}
+
 /// Sök och ersätt i textfälten (alla, eller bara `field`) på flera bilder. Returnerar antalet ändrade bilder.
 pub fn replace_text(c: &mut Connection, ids: &[i64], field: Option<&str>, find: &str, with: &str, ignore_case: bool) -> Result<usize, String> {
     if find.is_empty() {
