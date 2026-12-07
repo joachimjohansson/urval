@@ -20,6 +20,7 @@ mod faces;
 #[cfg(feature = "faces")]
 use tauri_plugin_updater as _;
 mod folder_view;
+mod register;
 mod import_cards;
 mod import_commands;
 mod trash;
@@ -618,6 +619,7 @@ async fn activate_job(request_id: u32, app: tauri::AppHandle) -> Result<(), Stri
     });
     start_xmp_sync(dirs.clone(), gen, st.generation.clone(), st.xmp.clone());
     start_queue(dirs.clone(), gen, st.generation.clone(), st.queue_error.clone());
+    register::opened(&app.state::<register::RegisterState>(), dirs.clone());
     tauri::async_runtime::spawn_blocking(move || {
         for (folder, dir) in dirs.iter().enumerate() {
             if app.state::<AppState>().generation.load(Ordering::SeqCst) != gen { break; }
@@ -1583,9 +1585,12 @@ fn main() {
                     }
                 }
             }
+            // Efter ExifTool: bakgrundsläsningen använder det.
+            register::start(&app.state::<register::RegisterState>());
             Ok(())
         })
         .manage(AppState { job: Mutex::new(None), folder_open: Mutex::default(), previews, generation: Arc::default(), xmp: Arc::default(), meta_et: Mutex::new(None), queue_error: Arc::default(), live: Mutex::new(None), live_status: Arc::default(), sharp_left: Arc::default(), dng_stop: Default::default() })
+        .manage(register::RegisterState::default())
         .register_asynchronous_uri_scheme_protocol("fu", |ctx, req, responder| {
             let app = ctx.app_handle().clone();
             let st = app.state::<AppState>();
@@ -1609,6 +1614,8 @@ fn main() {
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run,
             duplicate_search::find_duplicates, duplicate_search::cancel_duplicates,
+            register::register_status, register::register_add_root, register::register_remove_root, register::register_set_sync, register::register_run,
+            register::register_snapshot_in, register::register_restore,
             #[cfg(feature = "faces")] faces::faces_status, #[cfg(feature = "faces")] faces::faces_set, #[cfg(feature = "faces")] faces::faces_people,
             #[cfg(feature = "faces")] faces::faces_crops, #[cfg(feature = "faces")] faces::faces_name, #[cfg(feature = "faces")] faces::faces_exclude,
             #[cfg(feature = "faces")] faces::faces_delete_all

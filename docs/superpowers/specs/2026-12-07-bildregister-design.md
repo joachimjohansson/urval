@@ -1,6 +1,6 @@
 # Bildregistret: design
 
-Status: godkänd 2026-12-07. Inget är byggt.
+Status: godkänd 2026-12-07. Etapp 1 byggd 2026-12-08, med inställningarna flyttade dit från etapp 3.
 
 ## Syfte
 

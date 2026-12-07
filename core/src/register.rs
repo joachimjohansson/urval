@@ -6,7 +6,7 @@ pub mod scan;
 
 use crate::exiftool::ExifTool;
 use crate::fields::TEXT_FIELDS;
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -145,7 +145,7 @@ impl Register {
     /// Slår ihop inlästa filer med registret. Returnerar antalet filer som ändrade något.
     pub fn apply(&mut self, seen: &[Seen]) -> Result<usize, String> {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-        let tx = self.c.transaction().map_err(text)?;
+        let tx = self.c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(text)?;
         // Kända platser först, så att en ny fil i samma par hittar sin partners aktuella `unit`.
         let (mut known, mut new) = (vec![], vec![]);
         for s in seen {
@@ -193,6 +193,9 @@ impl Register {
             }
             put_location(&tx, s, image, &s.fields)?;
             changes += 1;
+        }
+        if changes > 0 {
+            tx.execute(DIRTY, []).map_err(text)?;
         }
         tx.commit().map_err(text)?;
         Ok(changes)
@@ -327,7 +330,7 @@ impl Register {
             .prepare("SELECT path FROM location WHERE volume = ?1 AND missing = 0 AND path >= ?2 AND path < ?2 || char(1114111)")
             .and_then(|mut s| s.query_map([&volume, &prefix], |r| r.get(0))?.collect())
             .map_err(text)?;
-        let tx = self.c.transaction().map_err(text)?;
+        let tx = self.c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(text)?;
         for p in old {
             let gone = !present.contains(&p)
                 && (recursive || Path::new(&p).parent() == Some(Path::new(&top)))
@@ -335,6 +338,9 @@ impl Register {
             if gone {
                 rep.missing += tx.execute("UPDATE location SET missing = 1 WHERE volume = ?1 AND path = ?2", [&volume, &p]).map_err(text)?;
             }
+        }
+        if rep.missing > 0 {
+            tx.execute(DIRTY, []).map_err(text)?;
         }
         tx.commit().map_err(text)?;
         Ok(rep)
@@ -348,7 +354,18 @@ impl Register {
         self.c.query_row("SELECT value FROM setting WHERE key = 'sync'", [], |r| r.get::<_, String>(0)).optional().ok().flatten().map(PathBuf::from)
     }
 
+    /// Har något hänt sedan förra kopian, i registret eller i inställningarna?
+    pub fn needs_copy(&self) -> bool {
+        self.needs_copy_with(&settings())
+    }
+
+    pub fn needs_copy_with(&self, settings: &[(PathBuf, &str)]) -> bool {
+        let get = |key: &str| self.c.query_row("SELECT value FROM setting WHERE key = ?1", [key], |r| r.get::<_, String>(0)).optional().ok().flatten();
+        get("dirty").is_some() || get("copied-settings") != Some(fingerprint(settings))
+    }
+
     pub fn set_sync_dir(&mut self, dir: Option<&Path>) -> Result<(), String> {
+        self.c.execute(DIRTY, []).map_err(text)?;
         match dir {
             Some(d) => self.c.execute("INSERT OR REPLACE INTO setting (key, value) VALUES ('sync', ?1)", [d.to_string_lossy()]),
             None => self.c.execute("DELETE FROM setting WHERE key = 'sync'", []),
@@ -430,6 +447,8 @@ impl Register {
             std::fs::remove_file(old).ok();
             std::fs::remove_dir_all(old.with_file_name(format!("{}-inställningar", old.file_stem().unwrap_or_default().to_string_lossy()))).ok();
         }
+        self.c.execute("DELETE FROM setting WHERE key = 'dirty'", []).map_err(text)?;
+        self.c.execute("INSERT OR REPLACE INTO setting (key, value) VALUES ('copied-settings', ?1)", [fingerprint(settings)]).map_err(text)?;
         Ok(true)
     }
 
@@ -481,6 +500,27 @@ fn settings() -> Vec<(PathBuf, &'static str)> {
     ]
 }
 
+const DIRTY: &str = "INSERT OR REPLACE INTO setting (key, value) VALUES ('dirty', '1')";
+
+/// Inställningsfilernas namn, storlek och ändringstid.
+fn fingerprint(settings: &[(PathBuf, &str)]) -> String {
+    fn walk(p: &Path, out: &mut Vec<String>) {
+        if p.is_dir() {
+            for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+                walk(&e.path(), out);
+            }
+        } else if let Ok(m) = p.metadata() {
+            out.push(format!("{}|{}|{:?}", p.display(), m.len(), m.modified().ok()));
+        }
+    }
+    let mut out = vec![];
+    for (p, _) in settings {
+        walk(p, &mut out);
+    }
+    out.sort();
+    out.join("\n")
+}
+
 /// Kopierar en fil eller mapp om den finns. `keep_old`: en fil som skiljer sig sparas först undan.
 fn copy_tree(from: &Path, to: &Path, keep_old: bool) -> Result<(), String> {
     if from.is_dir() {
@@ -527,27 +567,49 @@ pub fn snapshots(from: &Path) -> Vec<PathBuf> {
     found.into_iter().map(|(_, p)| p).collect()
 }
 
-/// Lägger tillbaka en ögonblicksbild i ett tomt (eller saknat) register, och inställningarna som hörde till.
+/// Antalet bilder i en ögonblicksbild, utan att ändra den.
+pub fn snapshot_images(snapshot: &Path) -> Result<usize, String> {
+    let c = Connection::open_with_flags(snapshot, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(text)?;
+    c.query_row("SELECT count(*) FROM image", [], |r| r.get::<_, i64>(0)).map(|n| n as usize).map_err(text)
+}
+
+/// Ersätter registret med en ögonblicksbild, och lägger tillbaka inställningarna som hörde till.
 pub fn restore(local: &Path, snapshot: &Path) -> Result<usize, String> {
     restore_with(local, snapshot, &settings())
 }
 
 pub fn restore_with(local: &Path, snapshot: &Path, settings: &[(PathBuf, &str)]) -> Result<usize, String> {
-    if local.join(DB).is_file() && Register::open(local)?.images()? > 0 {
-        return Err("registret har redan innehåll och ersätts inte".into());
+    // Det som redan finns läggs åt sidan, och dess mappar följer med in i det återställda (de läses in på nytt).
+    let mut roots = vec![];
+    if local.join(DB).is_file() {
+        let now = Register::open(local)?;
+        roots = now.roots()?;
+        if now.images()? > 0 {
+            let aside = local.join("register-före-återställning.db");
+            std::fs::remove_file(&aside).ok();
+            now.c.execute("VACUUM INTO ?1", [aside.to_string_lossy()]).map_err(text)?;
+        }
     }
     std::fs::create_dir_all(local).map_err(|e| format!("{}: {e}", local.display()))?;
     let tmp = local.join("register.db.tmp");
     std::fs::copy(snapshot, &tmp).map_err(|e| format!("{}: {e}", snapshot.display()))?;
+    // En kvarliggande logg skulle spelas upp över den återställda filen: går den inte att ta bort avbryts allt.
     for extra in ["register.db-wal", "register.db-shm"] {
-        std::fs::remove_file(local.join(extra)).ok();
+        match std::fs::remove_file(local.join(extra)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("registret används, försök igen: {e}")),
+            _ => {}
+        }
     }
     replace(&tmp, &local.join(DB))?;
     let conf = snapshot.with_file_name(format!("{}-inställningar", snapshot.file_stem().unwrap_or_default().to_string_lossy()));
     for (to, name) in settings {
         copy_tree(&conf.join(name), to, true)?;
     }
-    Register::open(local)?.images()
+    let mut restored = Register::open(local)?;
+    for r in roots {
+        restored.add_root(&r.dir, r.recursive)?;
+    }
+    restored.images()
 }
 
 /// Bilden som en ny plats hör till: partnern i samma par, annars samma tid, kamera (serienummer) och

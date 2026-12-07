@@ -492,3 +492,10 @@ body.cinema #cine-bar {
 /* Appen ska inte kunna markeras blå som en webbsida. Det man kan vilja kopiera går fortfarande att markera. */
 body { user-select: none; }
 input, textarea, [contenteditable], #panel, dialog, #toast { user-select: text; }
+
+#register p { margin: 0; }
+#reg-roots { list-style: none; margin: 0; padding: 0; max-height: 30vh; overflow: auto; }
+#reg-roots li { display: flex; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }
+#reg-roots span { flex: 1; overflow-wrap: anywhere; }
+#register .row { justify-content: flex-start; flex-wrap: wrap; }
+#register form > .row:last-child { justify-content: flex-end; }

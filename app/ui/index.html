@@ -56,6 +56,7 @@
         <div class="menu-items">
           <button id="duplicates-open" disabled>Hitta dubbletter…</button>
           <button id="cams-open">Kameror…</button>
+          <button id="reg-open">Bildregistret…</button>
           <button id="live-open" aria-pressed="false" data-shortcut="live">Live…</button>
           <button id="settings-open" data-shortcut="settings">Inställningar…</button>
           <button id="update-check">Sök efter uppdatering…</button>
@@ -610,6 +611,21 @@
       <label class="check"><input type="checkbox" id="rep-case" checked> Strunta i versaler och gemener</label>
       <p class="muted" id="rep-status"></p>
       <div class="row"><span class="grow"></span><button type="button" id="rep-close">Stäng</button><button id="rep-run" class="primary">Ersätt</button></div>
+    </form>
+  </dialog>
+  <dialog id="register">
+    <form method="dialog">
+      <h2>Bildregistret</h2>
+      <p class="muted">En förteckning över metadatan i dina bilder. Den ligger utanför programmet och finns kvar vid avinstallation. Originalen kopieras inte och ändras aldrig.</p>
+      <p id="reg-count"></p>
+      <p class="muted">Mappar som öppnas i Urval läggs till av sig själva. Tas en mapp ur listan ligger det inlästa kvar.</p>
+      <ul id="reg-roots"></ul>
+      <div class="row"><button type="button" id="reg-add">Lägg till mapp med undermappar…</button></div>
+      <p id="reg-sync"></p>
+      <p class="muted">Välj en synkad mapp, till exempel i OneDrive. Kopian har metadata, personnamn och dina inställningar, men inga bilder, ansiktsdata eller lösenord.</p>
+      <div class="row"><button type="button" id="reg-sync-pick">Välj molnmapp…</button><button type="button" id="reg-sync-off">Sluta kopiera</button></div>
+      <p class="muted" id="reg-status" aria-live="polite"></p>
+      <div class="row"><button type="button" id="reg-run">Uppdatera nu</button><button>Stäng</button></div>
     </form>
   </dialog>
   <dialog id="cams">

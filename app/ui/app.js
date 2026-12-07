@@ -1124,6 +1124,65 @@ $('about-open').onclick = async (e) => {
   $('about-version').textContent = v ? `Version ${v}` : '';
   $('about-dlg').showModal();
 };
+// ---------- bildregistret ----------
+const regDialog = $('register');
+let regRoots = '', regTimer = 0;
+const regCall = (command, args) => invoke(command, args).then(renderRegister).catch((err) => { $('reg-status').textContent = String(err); });
+async function renderRegister() {
+  const s = await invoke('register_status').catch((err) => { $('reg-status').textContent = String(err); });
+  if (!s || !regDialog.open) return;
+  $('reg-count').textContent = `${s.images} ${s.images === 1 ? 'bild' : 'bilder'} i registret (${s.dir})`;
+  const roots = JSON.stringify(s.roots);
+  if (roots !== regRoots) { // bygg bara om vid ändring, annars tappar knapparna fokus
+    regRoots = roots;
+    $('reg-roots').replaceChildren(...s.roots.map((r) => {
+      const row = el('li', '');
+      row.append(el('span', '', r.dir));
+      if (r.recursive) row.append(el('span', 'muted', 'med undermappar'));
+      if (!r.connected) row.append(el('span', 'muted', 'inte inkopplad'));
+      const remove = el('button', '', 'Ta ur listan');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', `Ta ${r.dir} ur listan`);
+      remove.onclick = () => regCall('register_remove_root', { volume: r.volume, path: r.path });
+      row.append(remove);
+      return row;
+    }));
+  }
+  const copy = s.snapshot ? s.snapshot.split(/[\\/]/).pop().replace(/\.db$/, '') : '';
+  $('reg-sync').textContent = !s.sync ? 'Ingen kopia i molnet.' : copy ? `Kopia i ${s.sync}. Senast: ${copy}` : `Kopia i ${s.sync}. Ingen kopia skriven än.`;
+  $('reg-sync-off').hidden = !s.sync;
+  $('reg-status').textContent = s.running ? 'Läser mapparna…' : s.error ? `Allt gick inte att läsa eller kopiera: ${s.error}` : '';
+}
+$('reg-open').onclick = (e) => {
+  e.currentTarget.closest('details').open = false;
+  regRoots = '';
+  regDialog.showModal();
+  renderRegister();
+  regTimer = setInterval(renderRegister, 2000);
+};
+regDialog.onclose = () => clearInterval(regTimer);
+$('reg-run').onclick = () => regCall('register_run');
+$('reg-add').onclick = async () => {
+  const dir = await chooseFolder('Välj mapp till registret');
+  if (dir) regCall('register_add_root', { dir });
+};
+$('reg-sync-off').onclick = () => regCall('register_set_sync', { dir: null });
+$('reg-sync-pick').onclick = async () => {
+  const dir = await chooseFolder('Välj molnmapp för kopian');
+  if (!dir) return;
+  try {
+    const found = await invoke('register_snapshot_in', { dir });
+    const here = found && (await invoke('register_status')).images;
+    if (found && await confirm(`Mappen har redan en kopia: ${found.path.split(/[\\/]/).pop()}, med ${found.images} bilder. Registret på den här datorn har ${here}. Ersätta registret och inställningarna med kopian? Det nuvarande registret sparas undan men slås inte ihop med kopian.`)) {
+      const n = await invoke('register_restore', { snapshot: found.path });
+      toast(`Återställde ${n} bilder. Starta om Urval så att inställningarna läses in.`, 10000);
+    }
+  } catch (err) {
+    $('reg-status').textContent = String(err);
+    return;
+  }
+  regCall('register_set_sync', { dir });
+};
 $('about-update').onclick = () => { $('about-dlg').close(); checkUpdate(true); };
 const openHelp = () => { renderKeys(); $('help-dlg').showModal(); };
 $('help').onclick = openHelp;

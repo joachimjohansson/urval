@@ -1107,6 +1107,13 @@ Gjorda utan tangentbord och kortläsare: `cargo run --release --example bench --
 - Hittar och grupperar ansikten inom ett jobb; bekräftade namn skrivs i `PersonInImage`. Avtrycken ligger utanför jobbmappen.
 - Kvar: ansiktsrutor i XMP och igenkänning mellan jobb. Design: `docs/superpowers/specs/2026-12-07-ansiktsforslag-design.md`.
 
+### Status bildregistret, etapp 1 (2026-12-08, `core/` och `app/`)
+
+- En egen SQLite i `%USERPROFILE%\Urval-register` (`FU_REGISTER`) med metadatan från katalog, XMP-filer och inbäddat. Bildmapparna läses bara. Överskrivna värden sparas i en historik.
+- Öppnade mappar läggs till av sig själva; fler kan pekas ut med undermappar. Verktyg → Bildregistret.
+- Molnkopia i en vald synkmapp: daterad databas per dator (30 sparas), textfil med en JSON-rad per bild och inställningarna. Skrivs när något ändrats, högst var tionde minut, och vid start. Återställning ersätter registret (det gamla läggs åt sidan).
+- Kvar: etapp 2 (förhandsvisningar, sökvy, länkar till originalen) och etapp 3 (ansiktsdata). Design: `docs/superpowers/specs/2026-12-07-bildregister-design.md`.
+
 ## 11. Öppna frågor som påverkar prioriteringen
 
 1. **Licens (A1):** Ska appen kunna distribueras med stängd källkod, eller räcker privat bruk eller öppen källkod? Det avgör ExifTool eller Exiv2 och vilken FFmpeg-build som används.

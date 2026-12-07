@@ -390,7 +390,27 @@ fn restore_gives_back_the_same_rows() {
     assert_eq!(fs::read_to_string(cloud.join("Urval-register").join("DATOR.jsonl")).unwrap(), jsonl);
     assert_eq!(jsonl.lines().count(), 1);
     assert!(jsonl.contains("Någon"));
-    assert!(restore(&local, &found[0]).is_err(), "ett register med innehåll ersätts inte");
+}
+
+#[test]
+fn restore_sets_the_current_register_aside_and_keeps_its_folders() {
+    let t = tmp("aside");
+    let (local, cloud, photos) = (t.0.join("reg"), t.0.join("moln"), t.0.join("bilder"));
+    fs::create_dir_all(&photos).unwrap();
+    sample(&local).snapshot(&cloud, "DATOR", "2026-01-02").unwrap();
+    fs::remove_dir_all(&local).unwrap();
+    // En ny dator där en mapp hunnit läsas in före återställningen.
+    let mut r = Register::open(&local).unwrap();
+    r.apply(&[seen("B", r"\annan.jpg", &[("caption", "ny här")])]).unwrap();
+    r.add_root(&photos, true).unwrap();
+    drop(r);
+    restore(&local, &snapshots(&cloud)[0]).unwrap();
+    let r = Register::open(&local).unwrap();
+    assert!(r.image("A", r"\img.jpg").unwrap().is_some());
+    assert_eq!(r.roots().unwrap().len(), 1);
+    let aside = urval_core::rusqlite::Connection::open(local.join("register-före-återställning.db")).unwrap();
+    let caption: String = aside.query_row("SELECT caption FROM image", [], |r| r.get(0)).unwrap();
+    assert_eq!(caption, "ny här");
 }
 
 #[test]
@@ -409,6 +429,37 @@ fn empty_register_never_writes_and_thirty_snapshots_are_kept() {
     assert_eq!(names.len(), 31);
     assert_eq!(names[0], "DATOR-2026-01-31.db");
     assert!(names.contains(&"ANNAN-2020-01-01.db".to_string()) && !names.contains(&"DATOR-2026-01-01.db".to_string()));
+}
+
+#[test]
+fn restore_refuses_while_the_register_is_open_elsewhere() {
+    let t = tmp("inuse");
+    let (local, cloud) = (t.0.join("reg"), t.0.join("moln"));
+    sample(&local).snapshot(&cloud, "DATOR", "2026-01-02").unwrap();
+    assert_eq!(urval_core::register::snapshot_images(&snapshots(&cloud)[0]).unwrap(), 1);
+    let mut other = sample(&local);
+    other.apply(&[seen("B", r"\annan.jpg", &[("caption", "kvar")])]).unwrap();
+    assert!(restore(&local, &snapshots(&cloud)[0]).is_err());
+    drop(other);
+    assert_eq!(Register::open(&local).unwrap().images().unwrap(), 2);
+}
+
+#[test]
+fn a_copy_is_due_only_after_changes_to_images_or_settings() {
+    let t = tmp("due");
+    let (local, cloud, conf) = (t.0.join("reg"), t.0.join("moln"), t.0.join("conf"));
+    fs::create_dir_all(&conf).unwrap();
+    let set = [(conf.join("koder.txt"), "kodersättningar.txt")];
+    let mut r = sample(&local);
+    assert!(r.needs_copy_with(&set));
+    r.snapshot_with(&cloud, "DATOR", "2026-01-02", &set).unwrap();
+    r.apply(&[seen("A", r"\img.jpg", &[("caption", "b")])]).unwrap();
+    assert!(!r.needs_copy_with(&set), "oförändrat ska inte tränga ut äldre kopior");
+    fs::write(conf.join("koder.txt"), "a\tb").unwrap();
+    assert!(r.needs_copy_with(&set), "ändrade inställningar");
+    r.snapshot_with(&cloud, "DATOR", "2026-01-02", &set).unwrap();
+    r.apply(&[seen("A", r"\img.jpg", &[("caption", "c")])]).unwrap();
+    assert!(r.needs_copy_with(&set), "ändrad bild");
 }
 
 #[test]
