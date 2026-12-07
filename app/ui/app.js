@@ -333,7 +333,7 @@ async function toggleZoom() {
   if (mode !== 'loupe' || !p || isVideo(p) || two) return; // shortcut: ingen 100 % i jämförelsen
   zoomed = !zoomed;
   showRegion();
-  if (!zoomed) { show(); return; }
+  if (!zoomed) { fulls.clear(); show(); return; }
   await zoomIn({ x: 0.5, y: 0.5 });
 }
 
@@ -363,14 +363,44 @@ function showZoomFilename(photo) {
   label.hidden = !photo;
 }
 
+// 100 %-bilderna hämtas och avkodas även för grannarna, så att bildbytet inzoomat går direkt. Att göra en 100 %
+// av en DNG med JPEG XL-förhandsvisning tar över en sekund.
+const fulls = new Map();
+function loadFull(id, prio) {
+  let e = fulls.get(id);
+  if (!e) {
+    const blob = fetch(url('f', id, prio)).then((r) => r.blob());
+    const done = blob.then(async (b) => {
+      // Kärnan märker RAW-avkodade bilder (L2) med en JPEG-kommentar i början; se RAW_MARK i core/src/preview.rs.
+      const fromRaw = new TextDecoder('latin1').decode(await b.slice(0, 32).arrayBuffer()).includes('Urval L2 RAW');
+      const img = new Image();
+      img.src = URL.createObjectURL(b);
+      try { await img.decode(); } finally { URL.revokeObjectURL(img.src); } // bilden är avkodad; blobben behövs inte mer
+      return { img, fromRaw };
+    });
+    e = { blob, done };
+    done.catch(() => fulls.delete(id));
+    fulls.set(id, e);
+  }
+  return e;
+}
+// Nästa och föregående bild; fler skulle kosta runt 100 MB minne styck.
+function prefetchFull() {
+  const near = [view[cur + dir], view[cur - dir]].filter((n) => n && !isVideo(n));
+  const keep = new Set([view[cur].id, ...near.map((n) => n.id)]);
+  for (const id of fulls.keys()) if (!keep.has(id)) fulls.delete(id);
+  near.forEach((n) => loadFull(n.id, 1));
+  // Längre fram i bläddringsriktningen görs bara filen klar i cachen, så att man hinner före även när man bläddrar fort.
+  for (let k = 2; k <= AHEAD; k++) { const n = view[cur + dir * k]; if (n && !isVideo(n)) fetch(url('f', n.id, 1)).catch(() => {}); }
+}
+
 async function zoomIn(rel) {
   const p = view[cur];
   showZoomFilename(p);
   $('badge').textContent = RAW.test(p.name) ? 'Laddar full upplösning (RAW-avkodning kan ta några sekunder)…' : 'Laddar full upplösning…';
-  const img = new Image();
-  let fromRaw = false, preview = false;
+  let img, fromRaw = false, preview = false;
   try {
-    const full = fetch(url('f', p.id, 0)).then((r) => r.blob());
+    const { blob: full, done } = loadFull(p.id, 0);
     // RAW som behöver avkodas: dröjer full upplösning visas förhandsvisningen direkt i 100 %-storlek (oskarp) och byts
     // när den avkodade bilden är klar. Ligger den redan i cachen kommer den inom en bildruta och då hoppas det över.
     const hint = RAW.test(p.name) ? invoke('zoom_hint', { id: p.id }).catch(() => null) : Promise.resolve(null);
@@ -385,15 +415,12 @@ async function zoomIn(rel) {
         preview = true;
       }
     }
-    const blob = await full;
-    // Kärnan märker RAW-avkodade bilder (L2) med en JPEG-kommentar i början; se RAW_MARK i core/src/preview.rs.
-    fromRaw = new TextDecoder('latin1').decode(await blob.slice(0, 32).arrayBuffer()).includes('Urval L2 RAW');
-    img.src = URL.createObjectURL(blob);
-    try { await img.decode(); } finally { URL.revokeObjectURL(img.src); } // bilden är avkodad; blobben behövs inte mer
+    ({ img, fromRaw } = await done);
   } catch { if (zoomed) $('badge').textContent = 'Ingen förhandsvisning i full upplösning'; return; }
   if (!zoomed || view[cur]?.id !== p.id) return;
   // Har man dragit i förhandsvisningen under tiden behålls det stället.
   zoomBox(img, img.naturalWidth / devicePixelRatio, preview ? zoomCenter() : rel); // 100 % = en bildpunkt per skärmpunkt
+  prefetchFull();
   $('badge').textContent = `100 % · ${fromRaw ? `RAW-avkodad, ${settings.cameraLook ? 'kamerans färger' : 'neutrala färger'}` : RAW.test(p.name) ? 'Kamerans inbäddade JPEG' : p.pair?.length ? 'Kamerans JPEG' : 'Originalfil'} ${img.naturalWidth}×${img.naturalHeight}`;
 }
 
@@ -407,7 +434,7 @@ function setMode(m) {
   document.body.classList.toggle('expanded', m === 'loupe');
   $('to-grid').hidden = m !== 'loupe';
   showRegion();
-  if (m === 'grid') { pre.clear(); layout(); ensureVisible(); renderGrid(); grid.focus(); }
+  if (m === 'grid') { pre.clear(); fulls.clear(); layout(); ensureVisible(); renderGrid(); grid.focus(); }
   show();
   status();
 }
@@ -944,7 +971,7 @@ async function openJob(d, { resetView = false, keepPlace = false } = {}) {
     localStorage.setItem('recent-folders', JSON.stringify(recentFolders));
     renderRecentFolders();
   }
-  pre.clear();
+  pre.clear(); fulls.clear();
   metaCache.clear();
   lastPulled = 0;
   lastConflicts = 0;
@@ -1053,6 +1080,7 @@ $('settings').querySelector('form').onchange = async (e) => {
   if (el.id === 'camera-look') {
     localStorage.setItem('cameraLook', el.checked ? 'on' : 'off');
     await invoke('set_camera_look', { on: el.checked });
+    fulls.clear();
     if (zoomed) zoomIn(zoomCenter()); // 100 % laddas om med den nya inställningen
   }
 };
@@ -2054,7 +2082,7 @@ async function renApply(action) {
   try {
     const keep = view[cur]?.id;
     all = await invoke('rename_apply', { action, ...renArgs() });
-    pre.clear();
+    pre.clear(); fulls.clear();
     metaCache.clear();
     applyFilter();
     const i = view.findIndex((p) => p.id === keep);

@@ -30,6 +30,9 @@ struct State {
     order: BTreeMap<(Prio, u64), String>,
     tasks: HashMap<String, Queued>,
     running: HashSet<String>,
+    /// Hur många av de pågående som är bakgrundsjobb, och hur många det får vara.
+    background: usize,
+    max_background: usize,
     seq: u64,
     shutdown: bool,
 }
@@ -82,7 +85,9 @@ pub struct Scheduler {
 
 impl Scheduler {
     pub fn new(threads: usize) -> Self {
-        let shared = Arc::new(Shared { state: Mutex::new(State::default()), wake: Condvar::new(), idle: Condvar::new(), devices: Mutex::default() });
+        // Tre arbetare hålls lediga för det man tittar på, så att en analys i bakgrunden inte fördröjer bildbytet.
+        let state = State { max_background: threads.saturating_sub(3).max(1), ..State::default() };
+        let shared = Arc::new(Shared { state: Mutex::new(state), wake: Condvar::new(), idle: Condvar::new(), devices: Mutex::default() });
         let workers = (0..threads.max(1))
             .map(|_| {
                 let s = shared.clone();
@@ -170,9 +175,13 @@ fn worker(s: &Shared) {
                 if st.shutdown {
                     return;
                 }
-                if let Some((_, key)) = st.order.pop_first() {
+                // Kön är sorterad efter prioritet: står ett bakgrundsjobb först finns inget brådskare.
+                let full = st.background >= st.max_background;
+                if st.order.first_key_value().is_some_and(|((p, _), _)| !(full && *p >= P_BACKGROUND)) {
+                    let (_, key) = st.order.pop_first().unwrap();
                     let q = st.tasks.remove(&key).unwrap();
                     st.running.insert(key.clone());
+                    st.background += usize::from(q.prio >= P_BACKGROUND);
                     break (key, q);
                 }
                 st = s.wake.wait(st).unwrap();
@@ -180,10 +189,11 @@ fn worker(s: &Shared) {
         };
         let io = Io { lock: q.device.as_ref().map(|d| s.devices.lock().unwrap().entry(d.clone()).or_default().clone()) };
         // En uppgift som får panik får inte ta ner arbetaren eller lämna nyckeln som "körs" för alltid.
-        let job = q.job;
+        let (job, q_prio) = (q.job, q.prio);
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&io)));
         let mut st = s.state.lock().unwrap();
         st.running.remove(&key);
+        st.background -= usize::from(q_prio >= P_BACKGROUND);
         if st.order.is_empty() && st.running.is_empty() {
             s.idle.notify_all();
         }
@@ -194,6 +204,28 @@ fn worker(s: &Shared) {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    /// Bakgrundsjobb (analys) får inte ta alla arbetare: det man tittar på ska kunna börja direkt.
+    #[test]
+    fn background_jobs_leave_workers_for_the_viewer() {
+        let s = Scheduler::new(4);
+        let (release, wait) = mpsc::channel::<()>();
+        let wait = Arc::new(Mutex::new(wait));
+        let (started, seen) = mpsc::channel();
+        for i in 0..8 {
+            let (wait, started) = (wait.clone(), started.clone());
+            s.submit(&format!("bg{i}"), P_SHARPNESS, None, move |_| {
+                started.send("bakgrund").unwrap();
+                let _ = wait.lock().unwrap().recv();
+            });
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        s.submit("visad", P_VISIBLE, None, move |_| started.send("visad").unwrap());
+        let order: Vec<&str> = std::iter::from_fn(|| seen.recv_timeout(std::time::Duration::from_secs(1)).ok()).collect();
+        assert_eq!(order, ["bakgrund", "visad"], "en bakgrundsarbetare av fyra, och den visade går före");
+        drop(release);
+        s.wait_idle();
+    }
 
     /// En arbetare som hålls upptagen tills `release` skickas, så att kön kan byggas upp deterministiskt.
     fn blocked() -> (Scheduler, mpsc::Sender<()>, Arc<Mutex<Vec<String>>>) {

@@ -459,6 +459,8 @@ impl Previews {
         if raw {
             keep.insert(Self::task_key(current, Level::Full));
         }
+        // Grannarnas 100 %, som gränssnittet begär inzoomat, får ligga kvar i kön.
+        keep.extend(neighbors.iter().map(|i| Self::task_key(i, Level::Full)));
         self.sched.cancel_where(|k, p| p <= P_NEIGHBOR && !keep.contains(k));
         self.request(current, Level::Screen, P_VISIBLE, on_current);
         for n in neighbors {
