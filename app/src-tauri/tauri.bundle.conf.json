@@ -7,6 +7,6 @@
     "shortDescription": "Från fulla minneskort till ett färdigt urval",
     "longDescription": "Verifierad import från flera kort, snabb granskning, betyg och märkning med XMP, namnbyte och export.",
     "resources": { "resources/exiftool/": "exiftool/" },
-    "windows": { "nsis": { "installMode": "currentUser", "installerIcon": "icons/icon.ico", "sidebarImage": "installer/sidebar.bmp", "headerImage": "installer/header.bmp", "languages": ["Swedish"] } }
+    "windows": { "nsis": { "installMode": "currentUser", "installerIcon": "icons/icon.ico", "sidebarImage": "installer/sidebar.bmp", "headerImage": "installer/header.bmp", "installerHooks": "installer/hooks.nsh", "languages": ["English", "Swedish", "German", "French", "SpanishInternational", "Italian", "Greek"], "customLanguageFiles": { "Greek": "installer/Greek.nsh" } } }
   }
 }

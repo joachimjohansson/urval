@@ -2435,7 +2435,7 @@ async function renderQueue() {
     out.className = 'grow';
     if (shareLinks.has(k)) { out.value = shareLinks.get(k); out.hidden = false; }
     btn.onclick = async () => {
-      if (!confirm(`Alla som har länken kan se bilderna i ${dir || 'Min enhet'} i ${dest}. Skapa länken?`)) return;
+      if (!await confirm(`Alla som har länken kan se bilderna i ${dir || 'Min enhet'} i ${dest}. Skapa länken?`)) return;
       btn.disabled = true;
       try {
         out.value = await invoke('share_link', { dest, dir });
@@ -2577,7 +2577,7 @@ $('dst').addEventListener('close', async () => {
 });
 
 $('dst-remove').onclick = async () => {
-  if (!dstCurrent || !confirm(`Ta bort mottagaren ${dstCurrent} och dess sparade lösenord? Historiken över sändningar behålls.`)) return;
+  if (!dstCurrent || !await confirm(`Ta bort mottagaren ${dstCurrent} och dess sparade lösenord? Historiken över sändningar behålls.`)) return;
   try { await invoke('remove_destination', { name: dstCurrent }); } catch (e) { $('dst-msg').textContent = String(e); return; }
   await dstOpen('');
 };
@@ -2701,7 +2701,7 @@ $('sharp').onclick = async (e) => {
   e.currentTarget.blur();
   if (!all.length) return;
   const on = !sharpOn;
-  if (on && !confirm('Slå på skärpebedömning för jobbet? Bilderna bedöms i bakgrunden när inget annat behöver datorn. Bedömningen flaggar bara bilder att granska; den ändrar aldrig betyg, val eller avvisning.')) return;
+  if (on && !await confirm('Slå på skärpebedömning för jobbet? Bilderna bedöms i bakgrunden när inget annat behöver datorn. Bedömningen flaggar bara bilder att granska; den ändrar aldrig betyg, val eller avvisning.')) return;
   try { ({ enabled: sharpOn, left: sharpLeft } = await invoke('set_sharp', { on })); } catch (err) { toast(String(err)); }
   sharpShow();
 };

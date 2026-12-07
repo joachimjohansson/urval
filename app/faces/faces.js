@@ -28,17 +28,19 @@
   // En grupp känns igen på namnet, onamngivna på sitt första ansikte.
   const groupKey = (g) => g.person || key(g.faces[0]);
 
-  const status = button('Ansikten: av', async () => {
-    status.blur();
-    if (!all.length) return;
+  // Samma väg in från statusraden och Verktyg-menyn.
+  async function openFaces() {
+    if (!all.length) return toast('Öppna ett jobb med bilder först.');
     if (!state.enabled) {
-      if (!confirm('Slå på ansiktsförslag för jobbet? Det är bearbetning av biometriska uppgifter, avsedd för dina egna privata bilder. Avtrycken sparas bara på den här datorn, utanför jobbmappen. Inget namn skrivs förrän du namnger.')) return;
+      if (!await confirm('Slå på ansiktsförslag för jobbet? Det är bearbetning av biometriska uppgifter, avsedd för dina egna privata bilder. Avtrycken sparas bara på den här datorn, utanför jobbmappen. Inget namn skrivs förrän du namnger.')) return;
       try { await invoke('faces_set', { on: true }); } catch (err) { return fail(err); }
       await poll();
     }
     show();
-  }, { id: 'faces', className: 'link', title: 'Ansiktsförslag: personer i jobbet' });
+  }
+  const status = button('Ansikten: av', () => { status.blur(); openFaces(); }, { id: 'faces', className: 'link', title: 'Ansiktsförslag: personer i jobbet' });
   $('sharp').after(status);
+  $('settings-open').before(button('Ansiktsförslag…', openFaces, { id: 'faces-open' }));
 
   async function poll() {
     if (!all.length) return;
@@ -119,10 +121,10 @@
 
     const name = el('input', { value: g.person, placeholder: 'Namn', ariaLabel: 'Namn på personen' });
     // I en namngiven grupp ändrar namnfältet bara bekräftade ansikten; förslagen bekräftas för sig.
-    const save = () => {
+    const save = async () => {
       const value = name.value.trim();
       if (value === g.person) return;
-      if (!value && !confirm(`Ta bort namnet ${g.person} från gruppens bilder?`)) return;
+      if (!value && !await confirm(`Ta bort namnet ${g.person} från gruppens bilder?`)) return;
       change('faces_name', { faces: (g.person ? confirmed : g.faces).map(ref), name: value });
     };
     name.onkeydown = (e) => { if (e.key === 'Enter') save(); };
@@ -170,7 +172,7 @@
     el('legend', { textContent: 'Ansiktsdata' }),
     el('p', { className: 'muted', textContent: 'Avtryck och utsnitt sparas bara på den här datorn, utanför jobbmapparna. Radering gäller alla jobb. Namn som redan står i bilderna ligger kvar.' }),
     el('div', { className: 'row' }, button('Radera alla ansiktsdata', async () => {
-      if (!confirm('Radera alla ansiktsdata för alla jobb? Det går inte att ångra.')) return;
+      if (!await confirm('Radera alla ansiktsdata för alla jobb? Det går inte att ångra.')) return;
       try { await invoke('faces_delete_all'); } catch (err) { return fail(err); }
       toast('Ansiktsdata raderade.');
       poll();
