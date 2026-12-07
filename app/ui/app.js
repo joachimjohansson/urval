@@ -153,8 +153,10 @@ function paint(el, p, i) {
   el.children[1].replaceChildren(...lines.map((text) => Object.assign(document.createElement('span'), { textContent: text })));
   const b = el.lastChild;
   b.className = `badge ${p.color}`;
-  b.textContent = [isVideo(p) && `▶ ${fmtDur(p.duration_ms)}`, '★'.repeat(p.rating), p.flag === 'pick' && '⚑', p.conflicts?.length && '⚠ konflikt', p.sharp?.flagged && 'oskarp?'].filter(Boolean).join(' ');
-  b.title = p.sharp?.flagged ? `Skärpa att granska (${p.sharp.confidence} säkerhet): ${p.sharp.note}` : '';
+  const clash = (p.conflicts ?? []).map((f) => (FIELD_NAMES[f] ?? f).toLowerCase()).join(', ');
+  b.textContent = [isVideo(p) && `▶ ${fmtDur(p.duration_ms)}`, '★'.repeat(p.rating), p.flag === 'pick' && '⚑', clash && `⚠ olika ${clash}`, p.sharp?.flagged && 'oskarp?'].filter(Boolean).join(' ');
+  b.title = clash ? `Urval och bildens XMP-fil har olika värden för ${clash}. Markera bilden och välj i panelen till höger vilket värde som ska gälla.`
+    : p.sharp?.flagged ? `Skärpa att granska (${p.sharp.confidence} säkerhet): ${p.sharp.note}` : '';
 }
 
 function renderGrid() {
@@ -1485,6 +1487,8 @@ function openContextMenu(x, y) {
   const n = targets().length;
   if (!n || jobOpening) return;
   $('ctx-title').textContent = n === 1 ? '1 bild' : `${n} bilder`;
+  const clash = targets().some((p) => p.conflicts?.length);
+  for (const act of ['keep-ours', 'keep-theirs']) ctx.querySelector(`[data-act="${act}"]`).hidden = !clash;
   ctx.showPopover();
   const r = ctx.getBoundingClientRect();
   ctx.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 4))}px`;
@@ -1510,6 +1514,8 @@ const CTX = {
   send: () => { $('exp-open').click(); $('exp-target').focus(); },
   dng: () => $('dng-open').click(),
   rename: () => $('ren-open').click(),
+  'keep-ours': () => resolveSelected(false),
+  'keep-theirs': () => resolveSelected(true),
   move: async () => {
     const marked = targets();
     if (!marked.length || trashBusy || jobOpening) return;
@@ -1723,6 +1729,7 @@ async function renderPanel() {
     let list = [];
     try { list = (await invoke('conflicts')).filter((c) => c.id === p.id); } catch { /* visas igen vid nästa uppdatering */ }
     if (!current()) return;
+    if (list.length) box.append(el('p', 'muted', 'XMP-filen har ändrats utanför Urval, och samma fält har ändrats i Urval. Välj vilket värde som ska gälla: Urvals eget, eller det som står i filen.'));
     for (const c of list) {
       const d = el('div', 'conflict');
       const keep = el('button', '', 'Behåll Urvals'), take = el('button', '', 'Ta filens');
@@ -1755,6 +1762,17 @@ function renderMeta(m) {
   $('meta').replaceChildren(frag);
 }
 $('meta-filter').oninput = () => { const m = metaCache.get(edit?.p.id); if (m) renderMeta(m); };
+
+// Löser alla XMP-konflikter för de markerade bilderna på samma sätt: Urvals värden eller filens.
+async function resolveSelected(keepTheirs) {
+  if (jobOpening) return;
+  const ids = new Set(targets().filter((p) => p.conflicts?.length).map((p) => p.id));
+  let list = [];
+  try { list = (await invoke('conflicts')).filter((c) => ids.has(c.id)); } catch (e) { toast(`Konflikterna kunde inte läsas: ${e}`); return; }
+  try { for (const c of list) await invoke('resolve', { id: c.id, field: c.field, keepTheirs }); } catch (e) { toast(`Konflikten löstes inte: ${e}`); return; }
+  await refreshPhotos();
+  toast(`Löste ${list.length} konflikt${list.length === 1 ? '' : 'er'}: ${keepTheirs ? 'XMP-filens' : 'Urvals'} värden gäller.`);
+}
 
 async function resolveConflict(c, keepTheirs) {
   if (jobOpening) return;
