@@ -19,6 +19,11 @@ $json = [ordered]@{
     pub_date  = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
     platforms = [ordered]@{ 'windows-x86_64' = [ordered]@{ signature = (Get-Content -Raw -Encoding UTF8 $sig).Trim(); url = "https://github.com/$repo/releases/download/v$version/$name" } }
 } | ConvertTo-Json -Depth 5
+# Det egna bygget (package.ps1 -Faces) får aldrig publiceras.
+$app = Join-Path $tauri 'target\release\urval.exe'
+if ([Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($app)).Contains('URVAL-FACES-BUILD')) {
+    throw "$app är ett ansiktsbygge och får inte publiceras."
+}
 $latest = Join-Path $bundle 'latest.json'
 [IO.File]::WriteAllText($latest, $json, (New-Object Text.UTF8Encoding $false))
 if ($PSCmdlet.ShouldProcess("$repo v$version", 'skapa release med installationsprogram, signatur och latest.json')) {

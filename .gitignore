@@ -4,6 +4,7 @@ reports/
 graphify-out/
 .claude/settings.local.json
 app/src-tauri/resources/
+app/src-tauri/target-faces/
 
 .urval/
 *.onnx

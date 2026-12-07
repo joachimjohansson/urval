@@ -1,7 +1,8 @@
 ﻿# Bygger installationsprogrammet för Windows (NSIS) med ExifTool inbyggt.
 # ExifTool ligger inte i git: det kopieras från den lokala installationen (eller $env:FU_EXIFTOOL) vid varje bygge.
 # Spara som UTF-8 med BOM (Windows PowerShell 5.1).
-param([string] $SetVersion = '')
+# -Faces bygger det egna programmet med ansiktsförslag: egen mapp, samma version, ingen uppdatering, aldrig publicerat.
+param([string] $SetVersion = '', [switch] $Faces)
 $ErrorActionPreference = 'Stop'
 $app = $PSScriptRoot
 # Uppdateringarna signeras: nyckeln ligger i ~\.tauri och lösenordet i Windows Credential Manager (posten UrvalSigning,
@@ -35,9 +36,14 @@ try {
     $originalConfig = [IO.File]::ReadAllText($config)
     $version = [version]($originalConfig | ConvertFrom-Json).version
     $next = if ($SetVersion) { $SetVersion } else { '{0}.{1}.{2}' -f $version.Major, $version.Minor, ($version.Build + 1) }
-    $bundleDir = Join-Path $target 'release\bundle\nsis'
+    $out = $target
+    if ($Faces) {
+        $next = [string] $version
+        $out = Join-Path $tauri 'target-faces'
+    }
+    $bundleDir = Join-Path $out 'release\bundle\nsis'
     $installerName = "Urval_${next}_*-setup.exe"
-    if ((Test-Path -LiteralPath $bundleDir) -and (Get-ChildItem -LiteralPath $bundleDir -Filter $installerName -File)) {
+    if (-not $Faces -and (Test-Path -LiteralPath $bundleDir) -and (Get-ChildItem -LiteralPath $bundleDir -Filter $installerName -File)) {
         throw "Version $next finns redan. Kontrollera versionen i $config."
     }
 
@@ -51,6 +57,22 @@ try {
     Copy-Item -Recurse -Force (Join-Path (Split-Path $exe) '*') $res
     "ExifTool kopierat: {0} filer" -f @(Get-ChildItem $res -Recurse -File).Count
 
+    $extra = @()
+    if ($Faces) {
+        $source = if ($env:URVAL_FACE_MODELS) { $env:URVAL_FACE_MODELS } else { 'C:\dev\urval-modeller' }
+        $models = Join-Path $tauri 'resources\faces'
+        New-Item -ItemType Directory -Force $models | Out-Null
+        foreach ($m in @(
+            @('face_detection_yunet_2023mar.onnx', '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4'),
+            @('face_recognition_sface_2021dec.onnx', '0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79'))) {
+            $file = Join-Path $source $m[0]
+            if (-not (Test-Path -LiteralPath $file)) { throw "Modellen saknas: $file" }
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $m[1]) { throw "Fel innehåll i $file." }
+            Copy-Item -LiteralPath $file $models -Force
+        }
+        $extra = @('--features', 'faces', '--config', 'src-tauri/tauri.faces.conf.json')
+    }
+
     $keyFile = Join-Path $env:USERPROFILE '.tauri\urval.key'
     if (-not (Test-Path -LiteralPath $keyFile)) { throw "Signeringsnyckeln för uppdateringar saknas ($keyFile)." }
     $env:TAURI_SIGNING_PRIVATE_KEY = $keyFile
@@ -59,15 +81,23 @@ try {
     $override = Join-Path $target 'package-version.json'
     [IO.File]::WriteAllText($override, (@{ version = $next } | ConvertTo-Json -Compress))
     Push-Location $app
+    $oldTarget = $env:CARGO_TARGET_DIR
+    if ($Faces) { $env:CARGO_TARGET_DIR = $out }
     try {
         # Tauri skriver informationsrader till stderr; resultatet avgörs av slutkoden.
         $ErrorActionPreference = 'Continue'
-        npx --no-install tauri build --bundles nsis --config src-tauri/tauri.bundle.conf.json --config $override
+        npx --no-install tauri build --bundles nsis --config src-tauri/tauri.bundle.conf.json --config $override @extra
         if ($LASTEXITCODE -ne 0) { throw "tauri build misslyckades ($LASTEXITCODE)" }
-    } finally { Pop-Location; $ErrorActionPreference = 'Stop' }
+    } finally { Pop-Location; $env:CARGO_TARGET_DIR = $oldTarget; $ErrorActionPreference = 'Stop' }
 
     $built = Get-ChildItem -LiteralPath $bundleDir -Filter $installerName -File
     if (!$built) { throw "Installationsfilen för version $next hittades inte." }
+    if ($Faces) {
+        $own = Join-Path $bundleDir "Urval_${next}_x64-faces-setup.exe"
+        Move-Item -LiteralPath $built.FullName $own -Force
+        Get-Item -LiteralPath $own | Select-Object FullName, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }
+        return
+    }
     if (!(Test-Path -LiteralPath ($built.FullName + '.sig'))) { throw 'Signaturfilen (.sig) för uppdateringen skapades inte.' }
     $versionLine = [regex]'"version"\s*:\s*"[^"]+"'
     [IO.File]::WriteAllText($config, $versionLine.Replace($originalConfig, ('"version": "' + $next + '"'), 1))

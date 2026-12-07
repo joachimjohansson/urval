@@ -1531,9 +1531,17 @@ fn main() {
     urval_core::legacy::migrate_app_dirs();
     let cache = cache::Cache::new(cache::default_dir(), 20 << 30).expect("kunde inte skapa cachemappen");
     let previews = Previews::new(cache, sched::Scheduler::default_threads(), preview::SCREEN_EDGE);
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    // Det egna ansiktsbygget söker inga uppdateringar: den offentliga versionen skulle ersätta det.
+    #[cfg(not(feature = "faces"))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(feature = "faces")]
+    let builder = builder.on_page_load(|w, p| {
+        if w.label() == "main" && matches!(p.event(), tauri::webview::PageLoadEvent::Finished) {
+            let _ = w.eval(include_str!("../../faces/faces.js"));
+        }
+    });
+    builder
         .setup(|app| {
             // Windows standardläge tar inte hänsyn till ett aktivitetsfält till höger eller överst; lägg fönstret
             // mitt i arbetsytan (skärmen utan aktivitetsfält) och krymp det om det inte får plats.

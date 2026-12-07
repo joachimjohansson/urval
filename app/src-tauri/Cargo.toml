@@ -3,6 +3,10 @@ name = "urval"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+# Ansiktsförslag: bara i det egna bygget (package.ps1 -Faces), aldrig i en release.
+faces = ["urval-core/faces"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

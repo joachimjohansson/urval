@@ -11,7 +11,11 @@ name = "urval_core"
 name = "fu"
 path = "src/main.rs"
 
+[features]
+faces = ["dep:tract-onnx"]
+
 [dependencies]
+tract-onnx = { version = "0.23", optional = true }
 rusqlite = { version = "0.32", features = ["bundled"] }
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 kamadak-exif = "0.6"
