@@ -1,0 +1,335 @@
+En dubblettsökning pågår redan	duplicate_search.rs:17
+Öppna en bildmapp först	duplicate_search.rs:63
+Den öppna mappen har ändrats	duplicate_search.rs:79
+ID {id} finns inte i den öppna vyn	folder_view.rs:46
+{} är ingen mapp	folder_view.rs:64
+Bild {id} finns inte i den öppna vyn	folder_view.rs:134
+Öppna en enskild bildmapp för den här åtgärden	folder_view.rs:148
+En import pågår redan	import_commands.rs:44
+inget jobb öppet	main.rs:135
+okänt klipp	main.rs:220
+okänd åtgärd {action}	main.rs:356
+fyll i uppgifterna från tjänsten först	main.rs:405
+{p} loggar inte in i webbläsaren	main.rs:417
+ange ett lösenord för kameran först	main.rs:484
+{name} (ofullständig, väntar på ny sändning)	main.rs:499
+Mappöppningen avbröts	main.rs:555
+Mappen är inte färdigläst	main.rs:585
+skärpebedömningen startade inte: {e}	main.rs:618
+förhandsvisningarna	main.rs:677
+Disken för {what} ({}) har bara {:.1} GB ledigt. Förhandsvisningar och ändringar kan utebli eller bli långsamma tills du frigör utrymme.	main.rs:682
+okänd bild	main.rs:894
+okänd kamera	main.rs:941
+leveransmappen får inte ligga i jobbmappen	main.rs:1090
+urvalet innehåller inga filer för valt exportformat (välj Originalfiler för video)	main.rs:1108
+{name}: bilden är inte längre avvisad	trash.rs:67
+Bild {id} finns inte längre i katalogen	trash.rs:68
+Ogiltig sökväg: {name}	trash.rs:118
+{name}: filen ligger inte i bildmappen	trash.rs:122
+{name} finns fortfarande kvar i bildmappen	trash.rs:181
+{}: bilderna ligger redan i målmappen	trash.rs:218
+{name}: filen flyttades men katalogen kunde inte uppdateras ({e})	trash.rs:234
+{} finns redan i målmappen	trash.rs:252
+kopian fick fel storlek	trash.rs:270
+{} är inte inloggad hos Box; logga in under Mottagare	boxcom.rs:54
+Box-inloggningen gäller inte längre (den gäller 60 dagar utan användning); logga in igen under Mottagare	boxcom.rs:61
+den nya Box-inloggningen kunde inte sparas: {e}	boxcom.rs:69
+mappen {seg} gick inte att skapa	boxcom.rs:136
+mappen {dir} finns inte i Box än; skicka något dit först	boxcom.rs:160
+Box gav ingen länk; öppna delning kan vara avstängd för kontot	boxcom.rs:162
+{remote}: Box tar bara emot filer upp till 50 MB från Urval än	boxcom.rs:192
+{remote} finns redan i Box; välj omsändning för att ersätta den	boxcom.rs:210
+{from} finns inte	boxcom.rs:215
+mappen {dir} finns inte i Box	boxcom.rs:228
+{remote} finns inte i Box	boxcom.rs:236
+kodersättningar.txt	codes.rs:10
+Windows kunde inte flytta filerna till Papperskorgen (0x{:08X})	copy.rs:29
+Papperskorgen i Windows är inte tillgänglig	copy.rs:35
+kopian stämmer inte med kontrollsumman från importen	copy.rs:134
+kontrollsumman stämmer inte för {}	copy.rs:141
+katalogen i {} kunde inte flyttas till {CATALOG_DIR}; stäng äldre versioner av programmet och försök igen	db.rs:55
+okänt protokoll {}, välj {}	dest.rs:77
+{} behöver en adress som börjar med https://	dest.rs:83
+ (finns i {})	dest.rs:139
+konverteraren avbröts	dng.rs:153
+Adobe DNG Converter hittades inte (installera den eller sätt FU_DNG_CONVERTER)	dng.rs:160
+{rel}: originalet låg kvar bredvid {new_rel} och flyttades till {ORIGINALS}	dng.rs:259
+{rel}: {what} finns redan	dng.rs:264
+DNG-filen stämmer inte med originalet (storlek, kamera, tid: {a:?} mot {b:?})	dng.rs:290
+DNG-filen går inte att öppna: {e}	dng.rs:292
+originalet kunde inte flyttas till {ORIGINALS}: {e}	dng.rs:317
+{} är inte inloggad hos Dropbox; logga in under Mottagare	dropbox.rs:83
+Dropbox-inloggningen gäller inte längre; logga in igen under Mottagare	dropbox.rs:88
+Dropbox gav ingen åtkomsttoken	dropbox.rs:92
+Dropbox gav ingen länk	dropbox.rs:124
+Dubblettsökningen avbröts	duplicates.rs:42
+Filstorleken ändrades under sökningen	duplicates.rs:105
+ExifTool hittades inte (sätt FU_EXIFTOOL eller installera ExifTool)	exiftool.rs:40
+långsidan {max_edge} px är mindre än profilens minsta {} px	export.rs:158
+{}: formatet kan inte exporteras som JPEG än	export.rs:191
+ finns redan i leveransmappen	export.rs:214
+urvalet är tomt	export.rs:219
+urvalet har bara videoklipp ({}), som inte kan exporteras som JPEG; välj originalfiler	export.rs:219
+{}: RAW-avkodning är bara byggd för Windows än	export.rs:272
+färgerna kunde inte matchas	export.rs:304
+{}: originalet är bara {long} px, mindre än {max_edge}	export.rs:345
+{}: bilden har förstorats till {} × {} px	export.rs:361
+exporten kördes inte: {p}	export.rs:425
+exporten kördes inte: {}: {}	export.rs:428
+välj en bild för vattenmärket under Inställningar	export.rs:436
+metadata kan inte skrivas: {e}	export.rs:446
+{}: bara {long} px på långsidan, mottagaren kräver minst {} px	export.rs:471
+{p}: namnet går inte att spara lokalt	fetch.rs:49
+Upphovsrätt	fields.rs:32
+upphovsrätt	fields.rs:32
+Källa (Source)	fields.rs:42
+källa	fields.rs:42
+Sändningsreferens	fields.rs:45
+sändningsref	fields.rs:45
+Tilläggskategorier	fields.rs:47
+tilläggskategorier	fields.rs:47
+AI-träning (Data Mining)	fields.rs:54
+Förbjuden för AI-träning	fields.rs:59
+Förbjuden för träning av generativ AI	fields.rs:60
+Förbjuden utom för sökmotorer	fields.rs:61
+Förbjuden	fields.rs:62
+Tillåten	fields.rs:63
+rättelse	fields.rs:184
+bländare	fields.rs:186
+brännvidd	fields.rs:186
+okänd variabel {{{name}}}	fields.rs:198
+ saknas)	gdrive.rs:39
+{k} saknas i klientfilen	gdrive.rs:40
+{} är inte inloggad hos Google; logga in under Mottagare	gdrive.rs:81
+Google-inloggningen gäller inte längre; logga in igen under Mottagare ({})	gdrive.rs:90
+Google gav ingen åtkomsttoken	gdrive.rs:94
+uppladdningen gick inte att fortsätta	gdrive.rs:180
+mappen {dir} finns inte i Drive än; skicka något dit först	gdrive.rs:186
+länk	gdrive.rs:188
+Drive gav ingen länk	gdrive.rs:189
+{remote}: uppladdningen avbröts upprepade gånger	gdrive.rs:228
+spårloggen har inga punkter med tid (GPX med trkpt och time)	geo.rs:34
+metadatatråd	import.rs:331
+disken är full	import.rs:520
+källan är inte tillgänglig	import.rs:525
+källfilen ändrades eller försvann efter skanningen	import.rs:547
+{dest} finns redan i målmappen	import.rs:549
+källfilen ändrades under kopieringen	import.rs:582
+En annan import kan pågå till målmappen: {e}	import.rs:628
+För lite ledigt utrymme: importen behöver {:.1} GB, ledigt är {:.1} GB (--force för att ändå börja)	import.rs:667
+{n} filer finns bara i molnet och hoppades över; gör dem tillgängliga offline och importera igen	import.rs:680
+{rel}: finns redan i säkerhetskopian men innehållet stämmer inte; den rörs inte	import.rs:720
+okänt fält {k}	live.rs:80
+ange ett lösenord för kameran	live.rs:207
+port {} kan inte användas: {e}	live.rs:213
+vidaresändning: {e}	live.rs:266
+okänt fält {field} i stämpeln	live.rs:377
+{name} finns inte bland importerade filer	main.rs:60
+{f} måste vara ett tal	main.rs:81
+hoppar över {} som redan är skickade eller köade dit (--resend skickar igen)	main.rs:119
+köade {}	main.rs:126
+skickade {}, nya försök senare {}, misslyckade {}	main.rs:130
+nästa försök om {} s; kör `fu queue {} --run` då	main.rs:135
+köade om {}	main.rs:160
+{q} i kö, {f} misslyckade, {s} skickade	main.rs:171
+lösenord sparat	main.rs:181
+inget lösenord	main.rs:181
+lösenordet borttaget	main.rs:216
+lösenordet sparat i nyckelringen	main.rs:216
+klienthemligheten (Client secret) från Box:	main.rs:234
+webbläsaren öppnas för inloggning (väntar i fem minuter)…	main.rs:241
+litar på {}:{}	main.rs:263
+--port måste vara ett tal	main.rs:278
+--stamp <fält>=<mall>	main.rs:285
+inget lösenord för kameran; sätt det med: fu live <jobbmapp> --password (läser från stdin)	main.rs:295
+ofullständig: {name} (väntar på att kameran skickar om den)	main.rs:298
+vidaresänd: {queued} köade{}	main.rs:300
+, {waiting} väntar på uppgifter som profilen kräver	main.rs:300
+. Ange i kameran en av: {}	main.rs:303
+Passiva portar {}–{}. Windows kan fråga om brandväggen första gången. Ctrl+C avslutar.	main.rs:304
+Vidaresänder till {} ({}{}{})	main.rs:306
+, minst {} stjärnor	main.rs:306
+, fel: {e}	main.rs:312
+{} bilder, {} filer, {} problem, {} fel och {} varningar mot profilen	main.rs:330
+hoppar över {} videoklipp (kan inte exporteras som JPEG)	main.rs:332
+exporterade {}, varav {} RAW-avkodade, fel {} ({:.1} s)	main.rs:342
+slutförde	main.rs:356
+ångrade {} flyttar	main.rs:364
+--start måste vara ett tal	main.rs:368
+{} bild-enheter, {} flyttar, {} redan rätt namn, {} problem	main.rs:376
+bytte namn på {} filer	main.rs:382
+betyget måste vara ett tal	main.rs:400
+skapade {}, skrev {}, hämtade in {}, konflikter {}, fel {} ({:.1} s)	main.rs:413
+{} bilder, {threads} trådar: {} skapade, {} redan i cachen, {} fel, {secs:.1} s ({:.1} bilder/s med T+S)	main.rs:479
+{:<13} klara {:>5}  dubbletter {:>3}  fel {:>3}  kvar {:>5}  {}{}	main.rs:508
+{}  ({}, minst {} px, kräver: {})	main.rs:524
+{} filer i molnet, {} hämtade ({:.1} MB)	main.rs:540
+  fel: {e}	main.rs:542
+säkerhetskopia i {}: {} kopierade, {} fanns redan	main.rs:555
+kamera {cam} finns inte	main.rs:585
+{n} finns inte i jobbet	main.rs:595
+konverterade {}, {:.1} MB → {:.1} MB, hoppade över {}, fel {}	main.rs:600
+skärpebedömning: {}	main.rs:612
+på	main.rs:612
+bedömde {n} bilder	main.rs:616
+flaggade bland valda och ≥3 stjärnor: {} av {} ({}; målet är högst 5 %)	main.rs:626
+kunde inte bedömas: {}	main.rs:629
+tomt lösenord	main.rs:651
+kamerans lösenord sparat i nyckelringen	main.rs:654
+porten {port} för inloggningen är upptagen: {e}	oauth.rs:65
+Svaret hörde inte till den här inloggningen.	oauth.rs:104
+Du kan stänga fliken.	oauth.rs:108
+Urval är inloggat hos {}. Du kan stänga fliken.	oauth.rs:112
+{} är inte inloggad hos Microsoft; logga in under Mottagare	onedrive.rs:69
+OneDrive-inloggningen gäller inte längre; logga in igen under Mottagare	onedrive.rs:76
+Microsoft gav ingen åtkomsttoken	onedrive.rs:80
+den nya Microsoft-inloggningen kunde inte sparas: {e}	onedrive.rs:84
+mappen {dir} finns inte i OneDrive än; skicka något dit först	onedrive.rs:130
+Microsoft gav ingen länk; länkar för alla kan vara avstängda för kontot	onedrive.rs:133
+{remote}: OneDrive tar bara emot filer upp till 250 MB från Urval än	onedrive.rs:176
+{remote} finns redan i OneDrive; välj omsändning för att ersätta den	onedrive.rs:187
+mappen {dir} finns inte i OneDrive	onedrive.rs:204
+{remote} finns inte i OneDrive	onedrive.rs:216
+kunde inte avkoda bilden för social export (högst 100 megapixlar)	preview.rs:72
+kunde inte skala bilden	preview.rs:81
+kunde inte avkoda JPEG	preview.rs:91
+kunde inte skala bilden ({e})	preview.rs:122
+{}: formatet har ingen förhandsvisning än	preview.rs:156
+{}: LibRaw kunde inte läsa förhandsvisningen ({e})	preview.rs:182
+{}: RAW-förhandsvisning är bara byggd för Windows än	preview.rs:188
+{}: ingen JPEG XL-förhandsvisning ({e})	preview.rs:215
+{}: JPEG XL-förhandsvisning är bara byggd för Windows än	preview.rs:221
+profilen {}: okänt fält {k}	profile.rs:78
+CORRECTS {RÄTTELSE}. {bildtext}	profile.rs:92
+CORRECTION: {rättelse}. {instruktioner}	profile.rs:93
+{} saknas	profile.rs:107
+{} har fel form: {p}	profile.rs:121
+{} är {} byte; IPTC (IIM) tar {} och mottagare som läser IIM kapar resten: {}	profile.rs:130
+Kategori ska vara A (allmänt/nyheter), E (nöje), S (sport) eller I (övrigt)	profile.rs:235
+Upphovsrättsfältet ska inte innehålla ©-tecknet	profile.rs:237
+Gettys bildtextformel: STAD, LAND - MÅNAD DAG: Beskrivning. (Photo by Namn/Getty Images). Stäm av mot uppdragets instruktioner.	profile.rs:243
+Nyhetsbyrå (AP-stil)	profile.rs:255
+Allmän AP-stil: datumrad med stad i versaler, veckodag och datum, bildbyline (AP Photo/Namn). Justera efter byråns instruktioner.	profile.rs:256
+CORRECTS {RÄTTELSE} - {bildtext}	profile.rs:266
+okänt fält {field}	query.rs:198
+skriv vad som ska ersättas	query.rs:227
+okänt fält {f}	query.rs:230
+betyget måste vara 0–5	query.rs:274
+okänd färg	query.rs:277
+okänd flagga	query.rs:280
+{d}: kontrollsumman stämmer inte	query.rs:335
+förhandsgranskning	queue.rs:55
+filen i utkorgen saknas: {}	queue.rs:158
+{} finns redan på servern med rätt storlek, men innehållet kan inte verifieras; välj omsändning för att ersätta den	queue.rs:169
+{} finns redan på servern ({s} byte); välj omsändning för att ersätta den	queue.rs:172
+storleken på servern är {s} byte, väntade {}	queue.rs:197
+filen syns inte på servern efter sändningen	queue.rs:200
+löpnr	rename.rs:70
+okänt fält {{{other}}} (använd datum, tid, jobb, kund, projekt, kamera, original, löpnr)	rename.rs:71
+löpnr tar en bredd 1–9, t.ex. {löpnr:4}	rename.rs:75
+mallen är tom	rename.rs:85
+: tecknet {c:?} är inte tillåtet i filnamn	rename.rs:199
+: får inte börja med mellanslag eller sluta med punkt eller mellanslag	rename.rs:202
+: {base} är ett reserverat namn i Windows	rename.rs:206
+: sökvägen blir {full} tecken (högst {MAX_PATH} i Windows)	rename.rs:210
+importen är inte klar ({unfinished} filer kvar); avsluta den med fu import först	rename.rs:228
+ett tidigare namnbyte avbröts; återuppta eller rulla tillbaka det först	rename.rs:231
+{}: namnbyte stöder bara filer direkt i jobbmappen	rename.rs:252
+en annan bild i jobbet heter så redan	rename.rs:314
+filen finns redan i jobbmappen	rename.rs:314
+ finns varken under sitt gamla, tillfälliga eller nya namn	rename.rs:361
+ett namnbyte avbröts; återuppta eller rulla tillbaka det först (fu rename <jobb> --resume/--rollback)	rename.rs:427
+ett annat namnbyte pågår	rename.rs:431
+{} → tillfälligt namn: {e}	rename.rs:465
+{e}; tillbakarullningen misslyckades också: {e2} (kör fu rename <jobb> --rollback)	rename.rs:480
+namnbytet kördes inte: {p}	rename.rs:490
+det finns inget namnbyte att ångra	rename.rs:512
+ finns inte längre; namnbytet kan inte ångras säkert	rename.rs:516
+ångra: {label}	rename.rs:519
+bilden är för liten för att bedöma skärpan	sharp.rs:141
+för lite kontrast i bilden för att bedöma skärpan	sharp.rs:182
+låg	sharp.rs:196
+hög	sharp.rs:196
+skarp region finns	sharp.rs:198
+ingen skarp region; lång slutartid, kan vara avsiktligt	sharp.rs:199
+Bildinlägg	social.rs:30
+Urval bevarar bildförhållandet. 10 MB är gränsen för sidfoton via Meta API.	social.rs:31
+Flöde (annons)	social.rs:32
+Meta rekommenderar 4:5 för denna annonsplacering.	social.rs:33
+Flöde, stående	social.rs:34
+4:5 för bildinlägg. Filgränsen gäller Meta API.	social.rs:35
+Flöde, 3:4 (appen)	social.rs:36
+3:4 för publicering i Instagram-appen. Meta API använder andra proportioner.	social.rs:37
+Flöde, kvadratiskt	social.rs:38
+1:1 för bildinlägg. Filgränsen gäller Meta API.	social.rs:39
+Flöde, liggande	social.rs:40
+Liggande, nära 1,91:1. Filgränsen gäller Meta API.	social.rs:41
+Meta rekommenderar 9:16 för Stories via API.	social.rs:43
+Meta rekommenderar 9:16 för omslaget. Flödesvyn kan visa ett kvadratiskt utsnitt.	social.rs:45
+Bildinlägg, liggande	social.rs:46
+16:9 ryms inom X:s intervall för visning av en hel bild. Upp till fyra bilder per inlägg.	social.rs:47
+Bildinlägg, kvadratiskt	social.rs:48
+1:1 ryms inom X:s intervall för visning av en hel bild. Upp till fyra bilder per inlägg.	social.rs:49
+Bildinlägg, stående	social.rs:50
+3:4 ryms inom X:s intervall för visning av en hel bild. Upp till fyra bilder per inlägg.	social.rs:51
+Upp till fyra bilder per inlägg. Urval bevarar bildförhållandet.	social.rs:53
+Urval bevarar bildförhållandet. Filgränsen gäller vanliga bilagor.	social.rs:55
+Urval behåller upplösningen. Flickr tillåter bilder upp till 31,25 gånger så breda som höga.	social.rs:57
+LinkedIn rekommenderar 1080 px bredd. Upp till 20 bilder per inlägg.	social.rs:59
+Urval håller bilden under 8,3 megapixlar. Filgränsen kan variera mellan servrar.	social.rs:61
+Pinterest rekommenderar 2:3. Filgränsen gäller webben.	social.rs:63
+Bildinlägg (API)	social.rs:64
+Urval bevarar bildförhållandet. Filgränsen kommer från Reddits API.	social.rs:65
+9:16 enligt Snapchats specifikation för bildannonser.	social.rs:67
+Urvals 4:5-val ryms inom Threads API:s gränser för bildbredd och proportioner.	social.rs:69
+Fotoinlägg (API)	social.rs:70
+TikToks API-guide anger högst 1080p. Urval använder 1080 px på långsidan och bevarar proportionerna.	social.rs:71
+Urval bevarar proportionerna och håller bilden under Tumblrs pixelgränser.	social.rs:73
+WhatsApp rekommenderar en bild med hög kvalitet för Status. Urval bevarar proportionerna.	social.rs:75
+Community-inlägg	social.rs:76
+YouTube rekommenderar 1:1. Upp till tio bilder per inlägg.	social.rs:77
+Flickr tillåter inte bilder som är mer än 31,25 gånger så breda som höga	social.rs:112
+bilden ryms inte inom {} MB för {}	social.rs:128
+den här mottagartypen kan inte användas som källa för import (S3, WebDAV, Dropbox, Box och OneDrive)	transfer.rs:52
+{} kan inte ge delningslänkar (bara Google Drive, Dropbox, Box och OneDrive)	transfer.rs:81
+åtkomst nekad: {e}	transfer.rs:238
+serverns värdnyckel har ändrats (nu {fp}, tidigare {k}); kontrollera med serverns ägare innan du litar på den	transfer.rs:256
+okänd server; bekräfta värdnyckeln {fp}	transfer.rs:257
+inloggningen nekades för {}	transfer.rs:272
+SCP kan inte döpa om filer	transfer.rs:395
+S3 kan inte döpa om filer	transfer.rs:584
+svaret från S3 gick inte att läsa: {e}	transfer.rs:609
+mappen	transfer.rs:637
+{name} hittades inte (installera FFmpeg eller sätt FU_FFMPEG)	video.rs:33
+{}: inget videospår	video.rs:135
+JPEG XL kunde inte avkodas ({})	video.rs:185
+nere-höger	watermark.rs:21
+vattenmärke.json	watermark.rs:26
+vattenmärket {}: {e}	watermark.rs:53
+vattenmärket måste vara en PNG-fil: {e}	watermark.rs:56
+vattenmärket: {e}	watermark.rs:58
+vattenmärket: palettbilden kunde inte läsas	watermark.rs:66
+nere-vänster	watermark.rs:85
+uppe-höger	watermark.rs:86
+uppe-vänster	watermark.rs:87
+kunde inte läsa sidecar	xmp.rs:193
+{}: kunde inte läsas	xmp.rs:262
+ingen sådan konflikt	xmp.rs:472
+tomt svar från ExifTool	xmp.rs:498
+Ange en fullständig sökväg för målmappen	named.rs:77
+Målmappen får inte ligga i en Urval-katalog	named.rs:83
+{} är inte en mapp	named.rs:85
+Målmappen {} är inte tillgänglig	named.rs:90
+Välj minst en källa	named.rs:95
+Ange en fullständig sökväg för källan {}	named.rs:102
+{}: källan är inte tillgänglig	named.rs:107
+Källan {} får inte överlappa målmappen eller ligga i en Urval-katalog	named.rs:113
+Källmappen {} överlappar en annan källa	named.rs:119
+{}: {cloud} filer finns bara i molnet och hoppades över	named.rs:156
+Källan kunde inte läsas	named.rs:218
+Löpnumret är för stort	named.rs:291
+Filnamnet {base} finns redan. Ändra mallen eller lägg till {{löpnr:3}}.	named.rs:304
+Flera filer i importen skulle få namnet {dest}	named.rs:333
+För lite ledigt utrymme. Filerna behöver {:.2} GB och {:.2} GB är ledigt.	named.rs:348
+Ett namnbyte pågår i målmappen	named.rs:393
+Importen avbröts oväntat	named.rs:446
