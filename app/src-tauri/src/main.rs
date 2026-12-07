@@ -14,6 +14,11 @@ use std::sync::{Arc, Mutex};
 use tauri::{http::Response, Emitter, Manager, State};
 
 mod duplicate_search;
+#[cfg(feature = "faces")]
+mod faces;
+// Beroendet finns kvar (behörigheten i capabilities kräver det) men registreras inte i ansiktsbygget.
+#[cfg(feature = "faces")]
+use tauri_plugin_updater as _;
 mod folder_view;
 mod import_cards;
 mod import_commands;
@@ -588,6 +593,8 @@ async fn activate_job(request_id: u32, app: tauri::AppHandle) -> Result<(), Stri
         let gen = st.generation.fetch_add(1, Ordering::SeqCst) + 1;
         *st.live_status.lock().unwrap() = LiveStatus::default();
         stop_sharp(&st);
+        #[cfg(feature = "faces")]
+        faces::stop(&app);
         st.previews.sched.cancel_where(|_, priority| priority == sched::P_BACKGROUND);
         *st.xmp.lock().unwrap() = XmpStatus::default();
         *st.queue_error.lock().unwrap() = None;
@@ -616,6 +623,10 @@ async fn activate_job(request_id: u32, app: tauri::AppHandle) -> Result<(), Stri
             if app.state::<AppState>().generation.load(Ordering::SeqCst) != gen { break; }
             if let Err(e) = start_sharp(&app, folder, dir, gen) {
                 eprintln!("skärpebedömningen startade inte: {e}");
+            }
+            #[cfg(feature = "faces")]
+            if let Err(e) = faces::start(&app, folder, dir, gen) {
+                eprintln!("ansiktsanalysen startade inte: {e}");
             }
         }
     });
@@ -1541,6 +1552,8 @@ fn main() {
             let _ = w.eval(include_str!("../../faces/faces.js"));
         }
     });
+    #[cfg(feature = "faces")]
+    let builder = builder.manage(faces::FaceState::default());
     builder
         .setup(|app| {
             // Windows standardläge tar inte hänsyn till ett aktivitetsfält till höger eller överst; lägg fönstret
@@ -1594,7 +1607,10 @@ fn main() {
             open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, crash_report, crash_clear, open_issue_url, reveal_original, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run,
-            duplicate_search::find_duplicates, duplicate_search::cancel_duplicates
+            duplicate_search::find_duplicates, duplicate_search::cancel_duplicates,
+            #[cfg(feature = "faces")] faces::faces_status, #[cfg(feature = "faces")] faces::faces_set, #[cfg(feature = "faces")] faces::faces_people,
+            #[cfg(feature = "faces")] faces::faces_crops, #[cfg(feature = "faces")] faces::faces_name, #[cfg(feature = "faces")] faces::faces_exclude,
+            #[cfg(feature = "faces")] faces::faces_delete_all
         ])
         .run(tauri::generate_context!())
         .expect("kunde inte starta Urval");

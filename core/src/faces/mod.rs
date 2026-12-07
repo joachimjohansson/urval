@@ -124,6 +124,33 @@ impl Store {
         self.update("UPDATE face SET excluded = 1, person = '' WHERE id = ?1", ids, |id| vec![id.into()])
     }
 
+    /// Namnger ansiktena (tomt namn tar bort namnet, `exclude` tar dem ur förslagen) och skriver det i deras bilder.
+    /// Ett gammalt namn tas bort ur en bild bara om inget annat ansikte där har det.
+    pub fn rename(&self, catalog: &mut Connection, job: &Path, ids: &[i64], name: &str, exclude: bool) -> Result<(), String> {
+        let name = name.trim();
+        if name.contains([',', ';']) {
+            return Err("ett namn får inte innehålla komma eller semikolon".into());
+        }
+        let all = self.faces()?;
+        let photos = photos_by_content(catalog, job)?;
+        let (chosen, rest): (Vec<_>, Vec<_>) = all.iter().partition(|f| ids.contains(&f.id));
+        for face in chosen {
+            let Some(images) = photos.get(&face.content) else { continue };
+            let old = face.person.as_str();
+            if !old.is_empty() && old != name && !rest.iter().any(|f| f.content == face.content && f.person == old) {
+                crate::query::edit_persons(catalog, images, None, Some(old))?;
+            }
+            if !name.is_empty() {
+                crate::query::edit_persons(catalog, images, Some(name), None)?;
+            }
+        }
+        if exclude {
+            self.exclude(ids)
+        } else {
+            self.set_person(ids, name)
+        }
+    }
+
     fn update(&self, sql: &str, ids: &[i64], values: impl Fn(i64) -> Vec<rusqlite::types::Value>) -> Result<(), String> {
         let tx = self.0.unchecked_transaction().map_err(text)?;
         for &id in ids {
@@ -131,6 +158,18 @@ impl Store {
         }
         tx.commit().map_err(text)
     }
+}
+
+/// Innehåll → katalogens id för bilderna med det innehållet (parets huvudbild).
+pub fn photos_by_content(catalog: &Connection, job: &Path) -> Result<std::collections::HashMap<String, Vec<i64>>, String> {
+    let units = crate::query::units(catalog).map_err(text)?;
+    let mut out = std::collections::HashMap::<String, Vec<i64>>::new();
+    for item in crate::query::items(catalog, job).map_err(text)? {
+        if units.get(&item.id) == Some(&item.id) {
+            out.entry(item.content).or_default().push(item.id);
+        }
+    }
+    Ok(out)
 }
 
 fn dir() -> PathBuf {
@@ -325,6 +364,35 @@ mod tests {
         let f = s.faces().unwrap();
         assert!(f[0].excluded && f[0].person.is_empty());
         assert_eq!(files(&job.0).iter().filter(|p| !p.contains("catalog.db")).collect::<Vec<_>>(), before.iter().filter(|p| !p.contains("catalog.db")).collect::<Vec<_>>(), "inget nytt i jobbmappen");
+    }
+
+    #[test]
+    fn a_name_leaves_an_image_only_when_no_other_face_there_has_it() {
+        let (data, job) = (Temp::new("namn-data"), Temp::new("namn-jobb"));
+        let mut c = crate::db::open(&job.0).unwrap();
+        c.execute_batch(
+            "INSERT INTO source (id, volume, root, path) VALUES (1, 'local', 'k', 'k');
+             INSERT INTO camera (id, make, model, serial) VALUES (1, 'M', 'X', '1');
+             INSERT INTO file (id, source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, hash, dest_rel, persons)
+                 VALUES (1, 1, 'A.JPG', 'A.JPG', 1, 1, 'committed', 1, 0, 0, 'h1', 'A.JPG', 'Skriven för hand');",
+        )
+        .unwrap();
+        let s = Store::open_in(&data.0, &job.0).unwrap();
+        s.put("h1", &[found(0), found(1)]).unwrap();
+        let ids: Vec<i64> = s.faces().unwrap().iter().map(|f| f.id).collect();
+        let persons = |c: &Connection| c.query_row("SELECT persons FROM file WHERE id = 1", [], |r| r.get::<_, String>(0)).unwrap();
+
+        s.rename(&mut c, &job.0, &ids, "Anna", false).unwrap();
+        assert_eq!(persons(&c), "Skriven för hand, Anna");
+        s.rename(&mut c, &job.0, &ids[..1], "Bo", false).unwrap();
+        assert_eq!(persons(&c), "Skriven för hand, Anna, Bo", "det andra ansiktet heter fortfarande Anna");
+        s.rename(&mut c, &job.0, &ids[1..], "", true).unwrap();
+        assert_eq!(persons(&c), "Skriven för hand, Bo");
+        assert!(s.rename(&mut c, &job.0, &ids[..1], "Ek, Eva", false).is_err());
+        assert_eq!(persons(&c), "Skriven för hand, Bo");
+        s.rename(&mut c, &job.0, &ids[..1], "", false).unwrap();
+        assert_eq!(persons(&c), "Skriven för hand");
+        assert!(s.faces().unwrap().iter().all(|f| f.person.is_empty()));
     }
 
     fn files(d: &Path) -> Vec<String> {

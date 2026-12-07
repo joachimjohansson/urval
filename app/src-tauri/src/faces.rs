@@ -1,0 +1,210 @@
+//! Ansiktsförslag i appen: köar analysen, grupperar över jobbets mappar och skriver bekräftade namn.
+//! Byggs bara med `--features faces`. Gränssnittet ligger i ../faces/faces.js.
+use crate::AppState;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::{Emitter, Manager, State};
+use urval_core::faces::{self, Models, Store};
+use urval_core::{db, sched};
+
+#[derive(Default)]
+pub struct FaceState {
+    models: Mutex<Option<Result<Arc<Models>, String>>>,
+    left: AtomicUsize,
+    /// Hålls när avtryck sparas eller raderas, så att en pågående analys inte kan skriva efter en radering.
+    write: Mutex<()>,
+}
+
+#[derive(Serialize)]
+pub struct Status {
+    enabled: bool,
+    left: usize,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct FaceDto {
+    folder: usize,
+    id: i64,
+    /// Bildens id i rutnätet.
+    photo: i64,
+    confirmed: bool,
+}
+
+#[derive(Serialize)]
+pub struct Person {
+    person: String,
+    faces: Vec<FaceDto>,
+}
+
+/// Modellerna läses in en gång: ur installationen, annars ur URVAL_FACE_MODELS (utvecklingsbygge).
+fn models(app: &tauri::AppHandle) -> Result<Arc<Models>, String> {
+    let st = app.state::<FaceState>();
+    let mut slot = st.models.lock().unwrap();
+    slot.get_or_insert_with(|| {
+        let bundled = app.path().resource_dir().ok().map(|d| d.join("faces")).filter(|d| d.is_dir());
+        let dir = bundled.or_else(|| std::env::var_os("URVAL_FACE_MODELS").map(PathBuf::from)).ok_or("ansiktsmodellerna saknas")?;
+        Models::load(&dir).map(Arc::new)
+    })
+    .clone()
+}
+
+/// Köar mappens oanalyserade bilder med lägsta prioritet, om funktionen är på för mappen.
+pub fn start(app: &tauri::AppHandle, folder: usize, dir: &Path, gen: u64) -> Result<(), String> {
+    let store = Store::open(dir)?;
+    if !store.enabled() {
+        return Ok(());
+    }
+    let models = models(app)?;
+    let catalog = db::open(dir).map_err(|e| e.to_string())?;
+    let todo = store.pending(&catalog, dir)?;
+    let device = urval_core::volume::identity(dir).0;
+    let st = app.state::<AppState>();
+    // Synka köläggningen med mappbytet, efter filsystemanropen.
+    let _job = st.job.lock().unwrap();
+    if st.generation.load(Ordering::SeqCst) != gen {
+        return Ok(());
+    }
+    for (content, path) in todo {
+        let (app2, dir2, models) = (app.clone(), dir.to_path_buf(), models.clone());
+        let queued = st.previews.sched.submit(&format!("faces:{gen}:{folder}:{content}"), sched::P_SHARPNESS, Some(&device), move |io| {
+            if app2.state::<AppState>().generation.load(Ordering::SeqCst) != gen {
+                return;
+            }
+            // En trasig bild sparas som analyserad utan ansikten, så att den inte prövas om och om igen.
+            let found = models.analyze(&path, io).unwrap_or_else(|e| {
+                eprintln!("ansikten: {}: {e}", path.display());
+                vec![]
+            });
+            let faces = app2.state::<FaceState>();
+            {
+                let _write = faces.write.lock().unwrap();
+                // Avstängt eller raderat under analysen: spara inget.
+                if let Err(e) = Store::open(&dir2).and_then(|s| if s.enabled() { s.put(&content, &found) } else { Ok(()) }) {
+                    eprintln!("{e}");
+                }
+            }
+            let _ = faces.left.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n.saturating_sub(1)));
+            let _ = app2.emit("faces-progress", faces.left.load(Ordering::SeqCst));
+        });
+        if queued {
+            app.state::<FaceState>().left.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    Ok(())
+}
+
+pub fn stop(app: &tauri::AppHandle) {
+    app.state::<AppState>().previews.sched.cancel_where(|k, _| k.starts_with("faces:"));
+    // Även bilder som just nu analyseras räknas bort; deras nedräkning stannar på noll.
+    app.state::<FaceState>().left.store(0, Ordering::SeqCst);
+}
+
+fn dirs(st: &AppState) -> Result<Vec<PathBuf>, String> {
+    let g = st.job.lock().unwrap();
+    Ok(g.as_ref().ok_or("inget jobb öppet")?.view.folders.iter().map(|f| f.dir.clone()).collect())
+}
+
+#[tauri::command(async)]
+pub fn faces_status(st: State<AppState>, faces: State<FaceState>) -> Result<Status, String> {
+    let dirs = dirs(&st)?;
+    let enabled = !dirs.is_empty() && dirs.iter().all(|d| Store::open(d).is_ok_and(|s| s.enabled()));
+    let error = faces.models.try_lock().ok().and_then(|m| m.as_ref().and_then(|r| r.as_ref().err().cloned()));
+    Ok(Status { enabled, left: faces.left.load(Ordering::SeqCst), error })
+}
+
+#[tauri::command(async)]
+pub fn faces_set(on: bool, app: tauri::AppHandle) -> Result<(), String> {
+    let st = app.state::<AppState>();
+    let dirs = dirs(&st)?;
+    if on {
+        models(&app)?;
+    }
+    for d in &dirs {
+        Store::open(d)?.set_enabled(on)?;
+    }
+    if on {
+        let gen = st.generation.load(Ordering::SeqCst);
+        for (folder, dir) in dirs.iter().enumerate() {
+            start(&app, folder, dir, gen)?;
+        }
+    } else {
+        stop(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn faces_people(st: State<AppState>) -> Result<Vec<Person>, String> {
+    let g = st.job.lock().unwrap();
+    let job = g.as_ref().ok_or("inget jobb öppet")?;
+    // Ansiktenas id är egna per mapp; i grupperingen får de löpnummer.
+    let (mut all, mut refs) = (vec![], vec![]);
+    for (folder, f) in job.view.folders.iter().enumerate() {
+        let photos = faces::photos_by_content(&f.conn, &f.dir)?;
+        for mut face in Store::open(&f.dir)?.faces()? {
+            // Bilder som tagits bort ur jobbet visas inte.
+            let Some(photo) = photos.get(&face.content).and_then(|l| job.view.global_image(folder, l[0])) else { continue };
+            refs.push(FaceDto { folder, id: face.id, photo, confirmed: !face.person.is_empty() });
+            face.id = all.len() as i64;
+            all.push(face);
+        }
+    }
+    let mut refs: Vec<Option<FaceDto>> = refs.into_iter().map(Some).collect();
+    Ok(faces::group(&all)
+        .into_iter()
+        .map(|g| Person { person: g.person, faces: g.ids.iter().filter_map(|&i| refs[i as usize].take()).collect() })
+        .collect())
+}
+
+#[tauri::command(async)]
+pub fn faces_crops(faces: Vec<(usize, i64)>, st: State<AppState>) -> Result<Vec<Vec<u8>>, String> {
+    let dirs = dirs(&st)?;
+    let mut stores = HashMap::new();
+    faces
+        .into_iter()
+        .map(|(folder, id)| {
+            if !stores.contains_key(&folder) {
+                stores.insert(folder, Store::open(dirs.get(folder).ok_or("okänd mapp")?)?);
+            }
+            stores[&folder].crop(id)
+        })
+        .collect()
+}
+
+fn rename(st: &AppState, faces: Vec<(usize, i64)>, name: &str, exclude: bool) -> Result<(), String> {
+    let mut by_folder = HashMap::<usize, Vec<i64>>::new();
+    for (folder, id) in faces {
+        by_folder.entry(folder).or_default().push(id);
+    }
+    let mut g = st.job.lock().unwrap();
+    let job = g.as_mut().ok_or("inget jobb öppet")?;
+    for (folder, ids) in by_folder {
+        let f = job.view.folders.get_mut(folder).ok_or("okänd mapp")?;
+        Store::open(&f.dir)?.rename(&mut f.conn, &f.dir, &ids, name, exclude)?;
+    }
+    Ok(())
+}
+
+/// Tomt namn tar bort namnet.
+#[tauri::command(async)]
+pub fn faces_name(faces: Vec<(usize, i64)>, name: String, st: State<AppState>) -> Result<(), String> {
+    rename(&st, faces, &name, false)
+}
+
+#[tauri::command(async)]
+pub fn faces_exclude(faces: Vec<(usize, i64)>, st: State<AppState>) -> Result<(), String> {
+    rename(&st, faces, "", true)
+}
+
+/// Raderar alla avtryck för alla jobb. Namn som redan står i bildernas metadata rörs inte.
+#[tauri::command(async)]
+pub fn faces_delete_all(app: tauri::AppHandle) -> Result<(), String> {
+    stop(&app);
+    let state = app.state::<FaceState>();
+    let _write = state.write.lock().unwrap();
+    faces::delete_all()
+}
