@@ -1,0 +1,96 @@
+# Ansiktsförslag i Urval
+
+Datum: 2026-12-07. Status: väntar på godkännande.
+
+## Varför
+
+Du vill senare kunna plocka fram bilder på en viss person, från en plats eller ett tillfälle. Själva registret får gärna vara ett annat program, men uppgifterna ska in i bilderna så nära efter fotograferingen som möjligt, alltså i Urval.
+
+## Mål
+
+- Namnge en person en gång och få namnet på alla bilder i jobbet där hen syns.
+- Skriva namn, ansiktets plats i bilden och tillfälle i filernas metadata i standardfält, så att andra program kan bygga registret.
+- Allt körs lokalt. Inga bilder eller ansiktsdata lämnar datorn.
+
+## Inte mål
+
+- Inget sökbart register över alla jobb och diskar i Urval.
+- Ingen helautomatisk märkning. Urval föreslår, du bekräftar. Inget namn skrivs utan att du sagt ja.
+- Ingen bedömning av ålder, kön, uttryck eller slutna ögon.
+
+Detta misslyckas om fel namn hamnar i filer utan att du märkt det, eller om bläddringen blir långsammare.
+
+## Sätt att bygga det
+
+| Väg | Innebär | Nackdel |
+|---|---|---|
+| A. Utan ansiktsanalys | Fält för tillfälle och snabb namngivning på markerade bilder | Du letar själv upp vem som är var |
+| **B. Ansiktsförslag (vald)** | A, plus att Urval hittar ansikten, grupperar lika och låter dig namnge gruppen | Större bygge, felgrupper måste kunna rättas, biometriska data |
+| C. Hela registret i Urval | B, plus sökning över alla jobb | I praktiken ett nytt program |
+
+Du valde B den 2026-12-07.
+
+## Så fungerar det
+
+1. Du slår på **Ansikten** för ett jobb (avstängt från början, som skärpebedömningen).
+2. Urval går igenom bilderna i bakgrunden med lägsta prioritet. RAW och JPEG från samma tagning analyseras en gång.
+3. Du öppnar **Personer i jobbet**:
+
+```text
+[ansikte] 42 bilder   Namn: ________      [Visa bilderna]
+[ansikte] 17 bilder   Namn: Anna Berg ?   [Ja] [Nej]
+[ansikte]  3 bilder   [Hoppa över]
+```
+
+4. När du namnger en grupp skrivs namnet och ansiktsrutan in i gruppens bilder.
+5. **Visa bilderna** filtrerar rutnätet till gruppen. Där kan du ta bort en felaktig träff eller flytta den till en annan person. Två grupper kan slås ihop.
+
+En person som du namngett tidigare föreslås med frågetecken i nya jobb tills du svarat.
+
+Tillfälle blir ett vanligt textfält bland nyhetsfälten, och kan fyllas i för många bilder på en gång. Plats finns redan (platsfält och GPS med ortnamn).
+
+## Vad som skrivs i filerna
+
+| Uppgift | Fält |
+|---|---|
+| Namn | `XMP-iptcExt:PersonInImage` (finns redan i Urval) |
+| Ansiktets plats | `XMP-mwg-rs:RegionInfo` (nytt) |
+| Tillfälle | `XMP-iptcExt:Event` (nytt) |
+
+Samma regler som för övrig metadata: sidecar för RAW, även inbäddat i JPEG, HEIC, TIFF och DNG, och original-RAW ändras aldrig. Ansiktsrutor som ett annat program redan skrivit bevaras. Vid export följer namnen med; ansiktsrutorna utelämnas när bilden beskärs. Exporter för sociala medier tar bort all metadata, som i dag.
+
+Ansiktsavtrycken (talserierna som jämförs) skrivs aldrig i bildfiler.
+
+## Var uppgifterna sparas och hur de raderas
+
+- Per jobb, i `.urval/catalog.db`: ansiktenas rutor, avtryck och bekräftade namn.
+- Mellan jobb, i en fil i din användarprofil: namn och några avtryck per namngiven person. Det är det som gör att personen känns igen nästa gång.
+- Inställningar får **Glöm person** och **Radera alla ansiktsdata**. Det som redan står i bildfilerna rörs inte av det.
+
+Ansiktsavtryck är biometriska uppgifter enligt GDPR. Fotograferar du andra i yrket är det du som ansvarar för att du får behandla dem.
+
+## Teknik (mitt val)
+
+- Hitta ansikten: YuNet (MIT). Jämföra: SFace (Apache 2.0). Licenserna kontrollerade 2026-12-07 på sidorna för opencv_zoo.
+- Körs i Rust. Först provas `tract` (ren Rust, inga extra DLL-filer). Klarar den inte modellerna används ONNX Runtime.
+- Analysen görs på förhandsvisningen (2560 px). Mycket små ansikten, till exempel i publik, hoppas över.
+
+## Ordning
+
+1. **Prov:** kör båda modellerna på ett av dina riktiga jobb och mät hur bra grupperna blir och hur lång tid det tar. Är grupperna för dåliga stannar vi här och väljer bättre modell eller väg A.
+2. Fältet Tillfälle. Kan släppas för sig.
+3. Hitta, gruppera och namnge inom ett jobb; namnen skrivs i `PersonInImage`.
+4. Ansiktsrutor i XMP. Testas mot Lightroom och digiKam, särskilt med roterade bilder.
+5. Igenkänning mellan jobb och radering av ansiktsdata.
+
+`docs/SPEC.md` listar i dag ansiktsigenkänning som utanför omfattningen. Det ändras när det här godkänts.
+
+## Lämnat till byggandet
+
+Tabellernas utformning, tröskelvärdet för "samma person" (kalibreras i provet), grupperingsmetod och minsta ansiktsstorlek.
+
+## Mina antaganden att kontrollera
+
+- Namnen läggs inte också bland nyckelorden. Det görs bara om provet med Lightroom visar att det behövs.
+- Igenkänning mellan jobb ingår.
+- Video analyseras inte.
