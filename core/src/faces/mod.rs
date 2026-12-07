@@ -11,7 +11,8 @@ pub struct Store(Connection);
 #[derive(Clone, Default)]
 pub struct Face {
     pub id: i64,
-    pub content: String,
+    /// Bildens nyckel i jobbet, se `images`.
+    pub image: String,
     pub quality: f32,
     pub yaw: f32,
     pub embedding: Vec<f32>,
@@ -52,8 +53,8 @@ impl Store {
         c.execute_batch(
             "PRAGMA secure_delete = ON;
              CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS done (content TEXT PRIMARY KEY);
-             CREATE TABLE IF NOT EXISTS face (id INTEGER PRIMARY KEY, content TEXT NOT NULL, x REAL, y REAL, w REAL, h REAL,
+             CREATE TABLE IF NOT EXISTS done (image TEXT PRIMARY KEY);
+             CREATE TABLE IF NOT EXISTS face (id INTEGER PRIMARY KEY, image TEXT NOT NULL, x REAL, y REAL, w REAL, h REAL,
                  quality REAL NOT NULL, yaw REAL NOT NULL, embedding BLOB NOT NULL, crop BLOB NOT NULL,
                  person TEXT NOT NULL DEFAULT '', excluded INTEGER NOT NULL DEFAULT 0);",
         )
@@ -69,29 +70,29 @@ impl Store {
         self.0.execute("INSERT OR REPLACE INTO setting (key, value) VALUES ('enabled', ?1)", [if on { "on" } else { "off" }]).map(|_| ()).map_err(text)
     }
 
-    /// Bilder som inte analyserats: (innehåll, sökväg). Ett par RAW+JPEG räknas en gång, video och sidofiler inte alls.
+    /// Bilder som inte analyserats: (bildens nyckel, sökväg). Ett par RAW+JPEG räknas en gång, video och sidofiler inte alls.
     pub fn pending(&self, catalog: &Connection, job: &Path) -> Result<Vec<(String, PathBuf)>, String> {
-        let units = crate::query::units(catalog).map_err(text)?;
-        let mut done: std::collections::HashSet<String> =
-            self.0.prepare("SELECT content FROM done").and_then(|mut s| s.query_map([], |r| r.get(0))?.collect()).map_err(text)?;
-        Ok(crate::query::items(catalog, job)
-            .map_err(text)?
+        let done: std::collections::HashSet<String> =
+            self.0.prepare("SELECT image FROM done").and_then(|mut s| s.query_map([], |r| r.get(0))?.collect()).map_err(text)?;
+        let rows = images(catalog, job)?;
+        // Är någon fil i paret analyserad räknas hela paret som klart.
+        let seen: std::collections::HashSet<i64> = rows.iter().filter(|r| done.contains(&r.key)).map(|r| r.lead).collect();
+        Ok(rows
             .into_iter()
-            .filter(|i| units.get(&i.id) == Some(&i.id) && !i.path.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
-            .filter(|i| done.insert(i.content.clone()))
-            .map(|i| (i.content, i.path))
+            .filter(|r| r.id == r.lead && !seen.contains(&r.lead) && !r.path.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
+            .map(|r| (r.key, r.path))
             .collect())
     }
 
     /// Sparar en bilds ansikten. En redan analyserad bild rörs inte, så att namn aldrig skrivs över.
-    pub fn put(&self, content: &str, found: &[Found]) -> Result<(), String> {
+    pub fn put(&self, image: &str, found: &[Found]) -> Result<(), String> {
         let tx = self.0.unchecked_transaction().map_err(text)?;
-        if tx.execute("INSERT OR IGNORE INTO done (content) VALUES (?1)", [content]).map_err(text)? > 0 {
+        if tx.execute("INSERT OR IGNORE INTO done (image) VALUES (?1)", [image]).map_err(text)? > 0 {
             for f in found {
                 let blob: Vec<u8> = f.embedding.iter().flat_map(|x| x.to_le_bytes()).collect();
                 tx.execute(
-                    "INSERT INTO face (content, x, y, w, h, quality, yaw, embedding, crop) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                    rusqlite::params![content, f.rect[0], f.rect[1], f.rect[2], f.rect[3], f.quality, f.yaw, blob, f.crop],
+                    "INSERT INTO face (image, x, y, w, h, quality, yaw, embedding, crop) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    rusqlite::params![image, f.rect[0], f.rect[1], f.rect[2], f.rect[3], f.quality, f.yaw, blob, f.crop],
                 )
                 .map_err(text)?;
             }
@@ -100,12 +101,12 @@ impl Store {
     }
 
     pub fn faces(&self) -> Result<Vec<Face>, String> {
-        let mut s = self.0.prepare("SELECT id, content, quality, yaw, embedding, person, excluded FROM face ORDER BY id").map_err(text)?;
+        let mut s = self.0.prepare("SELECT id, image, quality, yaw, embedding, person, excluded FROM face ORDER BY id").map_err(text)?;
         let rows = s
             .query_map([], |r| {
                 let blob: Vec<u8> = r.get(4)?;
                 let embedding = blob.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
-                Ok(Face { id: r.get(0)?, content: r.get(1)?, quality: r.get(2)?, yaw: r.get(3)?, embedding, person: r.get(5)?, excluded: r.get(6)? })
+                Ok(Face { id: r.get(0)?, image: r.get(1)?, quality: r.get(2)?, yaw: r.get(3)?, embedding, person: r.get(5)?, excluded: r.get(6)? })
             })
             .map_err(text)?;
         rows.collect::<rusqlite::Result<_>>().map_err(text)
@@ -132,12 +133,12 @@ impl Store {
             return Err("ett namn får inte innehålla komma eller semikolon".into());
         }
         let all = self.faces()?;
-        let photos = photos_by_content(catalog, job)?;
+        let photos = photos(catalog, job)?;
         let (chosen, rest): (Vec<_>, Vec<_>) = all.iter().partition(|f| ids.contains(&f.id));
         for face in chosen {
-            let Some(images) = photos.get(&face.content) else { continue };
+            let Some(images) = photos.get(&face.image).map(std::slice::from_ref) else { continue };
             let old = face.person.as_str();
-            if !old.is_empty() && old != name && !rest.iter().any(|f| f.content == face.content && f.person == old) {
+            if !old.is_empty() && old != name && !rest.iter().any(|f| f.image == face.image && f.person == old) {
                 crate::query::edit_persons(catalog, images, None, Some(old))?;
             }
             if !name.is_empty() {
@@ -160,16 +161,33 @@ impl Store {
     }
 }
 
-/// Innehåll → katalogens id för bilderna med det innehållet (parets huvudbild).
-pub fn photos_by_content(catalog: &Connection, job: &Path) -> Result<std::collections::HashMap<String, Vec<i64>>, String> {
+struct Image {
+    id: i64,
+    /// Filen som visas för paret.
+    lead: i64,
+    key: String,
+    path: PathBuf,
+}
+
+/// Jobbets bildfiler. Nyckeln är katalogradens id och tagningstid: kontrollsumman duger inte, för den ändras när
+/// metadata bäddas in i filen. Tiden skyddar mot att ett återanvänt id ärver en annan bilds ansikten.
+fn images(catalog: &Connection, job: &Path) -> Result<Vec<Image>, String> {
     let units = crate::query::units(catalog).map_err(text)?;
-    let mut out = std::collections::HashMap::<String, Vec<i64>>::new();
-    for item in crate::query::items(catalog, job).map_err(text)? {
-        if units.get(&item.id) == Some(&item.id) {
-            out.entry(item.content).or_default().push(item.id);
+    let mut s = catalog.prepare("SELECT id, capture_ns, dest_rel FROM file WHERE state = 'committed' ORDER BY capture_ns, id").map_err(text)?;
+    let rows = s.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?))).map_err(text)?;
+    let mut out = vec![];
+    for row in rows {
+        let (id, time, rel) = row.map_err(text)?;
+        if let Some(&lead) = units.get(&id) {
+            out.push(Image { id, lead, key: format!("{id}:{time}"), path: job.join(rel) });
         }
     }
     Ok(out)
+}
+
+/// Bildens nyckel → katalogens id för den fil som visas.
+pub fn photos(catalog: &Connection, job: &Path) -> Result<std::collections::HashMap<String, i64>, String> {
+    Ok(images(catalog, job)?.into_iter().map(|r| (r.key, r.lead)).collect())
 }
 
 fn dir() -> PathBuf {
@@ -275,7 +293,7 @@ mod tests {
     }
 
     fn face(id: i64, axis: usize, quality: f32, person: &str) -> Face {
-        Face { id, content: format!("h{id}"), quality, yaw: 0.5, embedding: near(axis, id as usize % 60), person: person.into(), excluded: false }
+        Face { id, image: format!("h{id}"), quality, yaw: 0.5, embedding: near(axis, id as usize % 60), person: person.into(), excluded: false }
     }
 
     fn found(axis: usize) -> Found {
@@ -325,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn store_lives_outside_job_and_follows_content() {
+    fn store_lives_outside_job_and_follows_the_image() {
         let (data, job) = (Temp::new("data"), Temp::new("job"));
         let c = crate::db::open(&job.0).unwrap();
         c.execute_batch(
@@ -346,20 +364,36 @@ mod tests {
         assert!(!s.enabled());
         s.set_enabled(true).unwrap();
         assert!(s.enabled());
-        assert_eq!(s.pending(&c, &job.0).unwrap(), [("h1".to_string(), job.0.join("A.JPG"))], "bara parets huvudbild");
-        s.put("h1", &[found(0)]).unwrap();
+        assert_eq!(s.pending(&c, &job.0).unwrap(), [("2:0".to_string(), job.0.join("A.JPG"))], "bara parets huvudbild");
+        s.put("2:0", &[found(0)]).unwrap();
         let id = s.faces().unwrap()[0].id;
         s.set_person(&[id], " Anna ").unwrap();
-        s.put("h1", &[found(1)]).unwrap(); // redan analyserad: namnet får inte försvinna
-        c.execute("UPDATE file SET name = 'C.JPG', dest_rel = 'C.JPG' WHERE id = 2", []).unwrap();
+        s.put("2:0", &[found(1)]).unwrap(); // redan analyserad: namnet får inte försvinna
+        c.execute("UPDATE file SET name = 'C.JPG', dest_rel = 'C.JPG', hash = 'ny', size = 9 WHERE id = 2", []).unwrap();
         drop(s);
 
         let s = Store::open_in(&data.0, &job.0).unwrap();
         let f = s.faces().unwrap();
-        assert_eq!((f.len(), f[0].content.as_str(), f[0].person.as_str()), (1, "h1", "Anna"));
+        assert_eq!((f.len(), f[0].image.as_str(), f[0].person.as_str()), (1, "2:0", "Anna"));
         assert_eq!(f[0].embedding, near(0, 0));
         assert_eq!(s.crop(id).unwrap(), [1, 2, 3]);
-        assert!(!s.pending(&c, &job.0).unwrap().iter().any(|(h, _)| h == "h1"));
+        assert!(s.pending(&c, &job.0).unwrap().iter().all(|(k, _)| k != "2:0"));
+        // En JPEG som kommer efter att RAW-filen analyserats: paret analyseras inte en gång till.
+        c.execute(
+            "INSERT INTO file (id, source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, hash, dest_rel)
+             VALUES (6, 1, 'D.CR3', 'D.CR3', 1, 1, 'committed', 1, 5000000000, 0, 'r', 'D.CR3')",
+            [],
+        )
+        .unwrap();
+        s.put("6:5000000000", &[]).unwrap();
+        c.execute(
+            "INSERT INTO file (id, source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, hash, dest_rel)
+             VALUES (7, 1, 'D.JPG', 'D.JPG', 1, 1, 'committed', 1, 5000000000, 0, 'j', 'D.JPG')",
+            [],
+        )
+        .unwrap();
+        assert!(s.pending(&c, &job.0).unwrap().iter().all(|(_, p)| !p.ends_with("D.JPG")));
+        assert_eq!(photos(&c, &job.0).unwrap()["6:5000000000"], 7);
         s.exclude(&[id]).unwrap();
         let f = s.faces().unwrap();
         assert!(f[0].excluded && f[0].person.is_empty());
@@ -378,7 +412,7 @@ mod tests {
         )
         .unwrap();
         let s = Store::open_in(&data.0, &job.0).unwrap();
-        s.put("h1", &[found(0), found(1)]).unwrap();
+        s.put("1:0", &[found(0), found(1)]).unwrap();
         let ids: Vec<i64> = s.faces().unwrap().iter().map(|f| f.id).collect();
         let persons = |c: &Connection| c.query_row("SELECT persons FROM file WHERE id = 1", [], |r| r.get::<_, String>(0)).unwrap();
 

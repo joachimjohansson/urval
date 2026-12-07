@@ -68,9 +68,9 @@ pub fn start(app: &tauri::AppHandle, folder: usize, dir: &Path, gen: u64) -> Res
     if st.generation.load(Ordering::SeqCst) != gen {
         return Ok(());
     }
-    for (content, path) in todo {
+    for (image, path) in todo {
         let (app2, dir2, models) = (app.clone(), dir.to_path_buf(), models.clone());
-        let queued = st.previews.sched.submit(&format!("faces:{gen}:{folder}:{content}"), sched::P_SHARPNESS, Some(&device), move |io| {
+        let queued = st.previews.sched.submit(&format!("faces:{gen}:{folder}:{image}"), sched::P_SHARPNESS, Some(&device), move |io| {
             if app2.state::<AppState>().generation.load(Ordering::SeqCst) != gen {
                 return;
             }
@@ -83,7 +83,7 @@ pub fn start(app: &tauri::AppHandle, folder: usize, dir: &Path, gen: u64) -> Res
             {
                 let _write = faces.write.lock().unwrap();
                 // Avstängt eller raderat under analysen: spara inget.
-                if let Err(e) = Store::open(&dir2).and_then(|s| if s.enabled() { s.put(&content, &found) } else { Ok(()) }) {
+                if let Err(e) = Store::open(&dir2).and_then(|s| if s.enabled() { s.put(&image, &found) } else { Ok(()) }) {
                     eprintln!("{e}");
                 }
             }
@@ -144,10 +144,10 @@ pub fn faces_people(st: State<AppState>) -> Result<Vec<Person>, String> {
     // Ansiktenas id är egna per mapp; i grupperingen får de löpnummer.
     let (mut all, mut refs) = (vec![], vec![]);
     for (folder, f) in job.view.folders.iter().enumerate() {
-        let photos = faces::photos_by_content(&f.conn, &f.dir)?;
+        let photos = faces::photos(&f.conn, &f.dir)?;
         for mut face in Store::open(&f.dir)?.faces()? {
             // Bilder som tagits bort ur jobbet visas inte.
-            let Some(photo) = photos.get(&face.content).and_then(|l| job.view.global_image(folder, l[0])) else { continue };
+            let Some(photo) = photos.get(&face.image).and_then(|&id| job.view.global_image(folder, id)) else { continue };
             refs.push(FaceDto { folder, id: face.id, photo, confirmed: !face.person.is_empty() });
             face.id = all.len() as i64;
             all.push(face);

@@ -172,3 +172,29 @@ fn persons_are_added_and_removed_without_touching_others() {
     }
     assert_eq!(persons(&c).0, "Anna A");
 }
+
+#[cfg(feature = "faces")]
+#[test]
+fn faces_stay_with_their_image_after_the_name_is_written_into_the_file() {
+    use urval_core::faces::{self, Found, Store};
+    let Some(w) = job("ansikten") else { return };
+    let data = w.t.0.join("ansiktsdata");
+    std::env::set_var("FU_FACES_DIR", &data);
+    let mut c = urval_core::db::open(&w.job).unwrap();
+    let store = Store::open(&w.job).unwrap();
+    let todo = store.pending(&c, &w.job).unwrap();
+    assert_eq!(todo.len(), 2);
+    let found = Found { rect: [0.0; 4], quality: 12.0, yaw: 0.5, embedding: vec![1.0], crop: vec![1] };
+    store.put(&todo[0].0, &[found]).unwrap();
+    store.put(&todo[1].0, &[]).unwrap();
+    let id = store.faces().unwrap()[0].id;
+    store.rename(&mut c, &w.job, &[id], "Anna", false).unwrap();
+    let hash = |c: &urval_core::rusqlite::Connection| c.query_row("SELECT group_concat(hash) FROM file", [], |r| r.get::<_, String>(0)).unwrap();
+    let before = hash(&c);
+    w.ok(&["xmp", j(&w.job)]);
+    assert_ne!(hash(&c), before, "förutsättningen: namnet bäddas in och filen ändras");
+
+    assert!(store.pending(&c, &w.job).unwrap().is_empty(), "bilden får inte analyseras om");
+    let key = store.faces().unwrap()[0].image.clone();
+    assert!(faces::photos(&c, &w.job).unwrap().contains_key(&key), "ansiktet har tappat sin bild");
+}
