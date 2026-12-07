@@ -165,3 +165,125 @@ fn renamed_in_urval_keeps_identity_by_original_name() {
     r.apply(&[s]).unwrap();
     assert_eq!(r.images().unwrap(), 1);
 }
+
+// ---------- läsning av mappar ----------
+use std::collections::HashMap;
+use std::path::Path;
+use urval_core::exiftool::{self, ExifTool};
+use urval_core::register::scan;
+
+fn jpeg(path: &Path, k: u8) {
+    let rgb: Vec<u8> = (0..64 * 48 * 3).map(|i| (i as u8).wrapping_mul(k + 1)).collect();
+    fs::write(path, urval_core::preview::encode_rgb(&rgb, 64, 48, 90).unwrap()).unwrap();
+}
+
+fn et() -> Option<ExifTool> {
+    if exiftool::find().is_none() {
+        eprintln!("ExifTool saknas, testet hoppas över");
+        return None;
+    }
+    Some(ExifTool::start().unwrap())
+}
+
+fn tag(et: &mut ExifTool, args: &[&str], file: &Path) {
+    let mut a: Vec<String> = ["-overwrite_original", "-charset", "iptc=UTF8"].iter().map(|s| s.to_string()).collect();
+    a.extend(args.iter().map(|s| s.to_string()));
+    a.push(file.to_string_lossy().into_owned());
+    et.run(&a).unwrap();
+}
+
+/// Namn, storlek och tid för allt i mappen, även dolda mappar.
+fn snapshot_of(dir: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
+    let mut out = vec![];
+    for e in fs::read_dir(dir).unwrap().flatten() {
+        let m = e.metadata().unwrap();
+        out.push((e.path(), m.len(), m.modified().unwrap()));
+    }
+    out.sort();
+    out
+}
+
+fn get<'a>(l: &'a scan::Listing, name: &str) -> &'a Seen {
+    l.seen.iter().find(|s| s.name == name).unwrap()
+}
+
+#[test]
+fn scan_reads_embedded_and_sidecar_and_leaves_folder_untouched() {
+    let Some(mut et) = et() else { return };
+    let t = tmp("scan");
+    jpeg(&t.0.join("a.jpg"), 1);
+    jpeg(&t.0.join("b.jpg"), 2);
+    tag(&mut et, &["-IPTC:CodedCharacterSet=UTF8", "-IPTC:Keywords=åre"], &t.0.join("a.jpg"));
+    tag(&mut et, &["-XMP-dc:Description=från sidofilen", "-XMP-xmp:Rating=-1"], &t.0.join("b.jpg.xmp"));
+    let before = snapshot_of(&t.0);
+    let l = scan::folder(&t.0, &mut et, &HashMap::new()).unwrap();
+    assert_eq!(snapshot_of(&t.0), before);
+    assert_eq!(l.seen.len(), 2);
+    let a = get(&l, "a.jpg");
+    assert_eq!((a.fields["keywords"].as_str(), a.source, a.authoritative), ("åre", Source::Embedded, false));
+    let b = get(&l, "b.jpg");
+    assert_eq!((b.fields["caption"].as_str(), b.fields["flag"].as_str(), b.source), ("från sidofilen", "reject", Source::Sidecar));
+}
+
+#[test]
+fn scan_reads_catalog_values_and_pick_and_keeps_embedded() {
+    let Some(mut et) = et() else { return };
+    let t = tmp("catalog");
+    jpeg(&t.0.join("a.jpg"), 1);
+    tag(&mut et, &["-IPTC:CodedCharacterSet=UTF8", "-IPTC:City=Visby"], &t.0.join("a.jpg"));
+    urval_core::import::adopt_local(&t.0).unwrap();
+    let mut c = urval_core::db::open(&t.0).unwrap();
+    let id: i64 = c.query_row("SELECT id FROM file", [], |r| r.get(0)).unwrap();
+    urval_core::query::set_text(&mut c, &[id], "caption", "i katalogen").unwrap();
+    urval_core::query::set_marks(&mut c, &[id], Some(4), None, Some("pick")).unwrap();
+    drop(c);
+    let l = scan::folder(&t.0, &mut et, &HashMap::new()).unwrap();
+    let a = get(&l, "a.jpg");
+    assert_eq!(a.source, Source::Catalog);
+    assert!(a.authoritative);
+    assert_eq!((a.fields["caption"].as_str(), a.fields["flag"].as_str(), a.fields["rating"].as_str(), a.fields["city"].as_str()), ("i katalogen", "pick", "4", "Visby"));
+}
+
+#[test]
+fn unchanged_files_are_not_reread() {
+    let Some(mut et) = et() else { return };
+    let t = tmp("unchanged");
+    jpeg(&t.0.join("a.jpg"), 1);
+    tag(&mut et, &["-XMP-dc:Description=x"], &t.0.join("a.jpg"));
+    let first = scan::folder(&t.0, &mut et, &HashMap::new()).unwrap();
+    let mut known: HashMap<String, Seen> = first.seen.iter().map(|s| (s.path.clone(), s.clone())).collect();
+    // Ett påhittat sparat värde syns bara om filen inte lästs om.
+    known.values_mut().next().unwrap().fields.insert("caption".into(), "sparat".into());
+    let second = scan::folder(&t.0, &mut et, &known).unwrap();
+    assert_eq!(second.seen[0].fields["caption"], "sparat");
+}
+
+#[test]
+fn scan_lists_subfolders_but_not_hidden_ones() {
+    let Some(mut et) = et() else { return };
+    let t = tmp("subfolders");
+    for d in ["dag2", ".urval"] {
+        fs::create_dir_all(t.0.join(d)).unwrap();
+    }
+    let l = scan::folder(&t.0, &mut et, &HashMap::new()).unwrap();
+    assert_eq!(l.subfolders, vec![t.0.join("dag2")]);
+}
+
+#[test]
+fn clearing_a_field_in_urval_reaches_the_scan() {
+    let Some(mut et) = et() else { return };
+    let t = tmp("clear");
+    jpeg(&t.0.join("a.jpg"), 1);
+    urval_core::import::adopt_local(&t.0).unwrap();
+    let mut c = urval_core::db::open(&t.0).unwrap();
+    let id: i64 = c.query_row("SELECT id FROM file", [], |r| r.get(0)).unwrap();
+    urval_core::query::set_text(&mut c, &[id], "caption", "först").unwrap();
+    urval_core::xmp::sync(&mut c, &t.0, &mut et).unwrap();
+    let first = scan::folder(&t.0, &mut et, &HashMap::new()).unwrap();
+    assert_eq!(first.seen[0].fields["caption"], "först");
+    urval_core::query::set_text(&mut c, &[id], "caption", "").unwrap();
+    urval_core::xmp::sync(&mut c, &t.0, &mut et).unwrap();
+    let known: HashMap<String, Seen> = first.seen.iter().map(|s| (s.path.clone(), s.clone())).collect();
+    let second = scan::folder(&t.0, &mut et, &known).unwrap();
+    assert_eq!((second.seen[0].fields["caption"].as_str(), second.seen[0].authoritative), ("", true));
+}

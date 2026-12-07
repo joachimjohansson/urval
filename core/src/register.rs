@@ -2,6 +2,8 @@
 //! (docs/superpowers/specs/2026-12-07-bildregister-design.md). Bildfilerna är facit; registret ska aldrig tappa
 //! något som skrivits in: en äldre kopia fyller bara luckor, en försvunnen katalog tömmer ingenting, och det
 //! som skrivs över sparas i `history`.
+pub mod scan;
+
 use crate::fields::TEXT_FIELDS;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
