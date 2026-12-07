@@ -42,7 +42,7 @@
           <button id="menu-grid">Visa rutnätet</button>
           <button id="menu-preview" data-shortcut="preview" data-label="Förstora förhandsvisningen">Förstora förhandsvisningen</button>
           <button id="menu-info" data-shortcut="grid-info">Visa bildinfo</button>
-          <button id="menu-left" data-shortcut="panel-left" data-label="Mappar och filter">Mappar och filter</button>
+          <button id="menu-left" data-shortcut="panel-left" data-label="Mappar">Mappar</button>
           <button id="menu-right" data-shortcut="panel-right" data-label="Förhandsvisning och metadata">Förhandsvisning och metadata</button>
           <button id="panel-toggle" aria-pressed="false" data-shortcut="meta">Metadata</button>
           <button id="menu-keywords" data-shortcut="keywords">Nyckelord</button>
@@ -75,8 +75,8 @@
       <button id="mark-reject" aria-pressed="false" disabled data-shortcut="reject" data-label="Växla avvisad flagga">Avvisa</button>
     </div>
     <div id="side-toggles" class="group">
-      <button id="toggle-left" class="icon" aria-pressed="true" data-shortcut="panel-left" data-label="Visa eller dölj mappar och filter" aria-label="Visa eller dölj mappar och filter"><svg class="ic"><use href="#i-side-l"/></svg></button>
-      <button id="toggle-right" class="icon" aria-pressed="true" data-shortcut="panel-right" data-label="Visa eller dölj förhandsvisning och metadata" aria-label="Visa eller dölj förhandsvisning och metadata"><svg class="ic"><use href="#i-side-r"/></svg></button>
+      <button id="toggle-left" class="icon" aria-pressed="true" data-shortcut="panel-left" data-label="Visa eller dölj mappar och filter" title="Mappar ( [ )" aria-label="Visa eller dölj mappar och filter"><svg class="ic"><use href="#i-side-l"/></svg></button>
+      <button id="toggle-right" class="icon" aria-pressed="true" data-shortcut="panel-right" data-label="Visa eller dölj förhandsvisning och metadata" title="Förhandsvisning och metadata ( ] )" aria-label="Visa eller dölj förhandsvisning och metadata"><svg class="ic"><use href="#i-side-r"/></svg></button>
     </div>
   </header>
   <nav id="crumbs" aria-label="Sökväg" hidden></nav>
@@ -88,10 +88,7 @@
     <button id="folder-cancel" type="button">Avbryt</button>
   </div>
 
-  <div id="body">
-    <aside id="left" aria-label="Mappar och filter">
-      <section id="tree-pane"><h2 class="pane-title">Mappar</h2><div id="tree" role="tree" aria-label="Mappar"></div></section>
-      <section id="filter-pane"><h2 class="pane-title">Filter</h2>
+  <div id="filter-row">
     <nav id="filterbar" aria-label="Filter" title="Filtren visar bara bilder som matchar; de ändrar inga bilder. Inget valt i en grupp = alla.">
     <span class="fb-group first" role="group" aria-label="Flagga">
       <button data-f="flag" data-v="pick" aria-pressed="false" title="Valda" aria-label="Valda"><svg class="ic"><use href="#i-flag"/></svg></button>
@@ -112,7 +109,11 @@
       <button data-f="sharp" data-v="flagged" aria-pressed="false" title="Skärpebedömningen har flaggat bilden">Oskarp?</button><button data-f="sharp" data-v="ok" aria-pressed="false" title="Bedömd och inte flaggad">Skarp</button>
     </span>
   </nav>
-      </section>
+  </div>
+
+  <div id="body">
+    <aside id="left" aria-label="Mappar">
+      <section id="tree-pane"><h2 class="pane-title">Mappar</h2><div id="tree" role="tree" aria-label="Mappar"></div></section>
     </aside>
     <main>
       <div id="grid" tabindex="-1"><div id="spacer"></div></div>
@@ -401,7 +402,7 @@
       <div class="row">
         <button type="button" id="dst-remove">Ta bort</button>
         <span class="grow"></span>
-        <button value="cancel">Stäng</button>
+        <button value="cancel" formnovalidate>Stäng</button>
         <button type="button" id="dst-save">Spara</button>
       </div>
     </form>

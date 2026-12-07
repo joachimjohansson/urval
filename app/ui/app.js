@@ -35,8 +35,10 @@ function toast(msg, ms = 4000) {
 
 // Fel som annars bara skulle synas i konsolen (t.ex. i en async-knapp) visas för användaren.
 // ResizeObserver-varningen är ofarlig (webbläsaren skjuter bara upp en mätning) och visas inte.
-window.addEventListener('error', (e) => /ResizeObserver loop/.test(e.message) || toast(`Fel i gränssnittet: ${e.message} (rad ${e.lineno})`));
-window.addEventListener('unhandledrejection', (e) => toast(`Fel i gränssnittet: ${e.reason?.message ?? e.reason}`));
+// Användaren får ett vanligt ord och vad som hjälper; tekniken hamnar i konsolen.
+const UNEXPECTED = 'Något gick fel. Försök igen, och starta om programmet om det händer på nytt.';
+window.addEventListener('error', (e) => { if (/ResizeObserver loop/.test(e.message)) return; console.error(e.message, `rad ${e.lineno}`); toast(UNEXPECTED); });
+window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); toast(UNEXPECTED); });
 
 function status() {
   const p = view[cur];
