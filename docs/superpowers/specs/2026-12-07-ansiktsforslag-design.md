@@ -74,7 +74,7 @@ Ansiktsavtrycken (talserierna som jämförs) skrivs aldrig i bildfiler.
 ## Var uppgifterna sparas och hur de raderas
 
 - Aldrig i jobbmappen, så att avtryck inte följer med säkerhetskopior, molnsynk eller mappar du lämnar ifrån dig.
-- Per jobb, en egen fil i `%LOCALAPPDATA%§Urval§faces§`: rutor, avtryck och bekräftade namn.
+- Per jobb, en egen fil i `%LOCALAPPDATA%\Urval\faces\`: rutor, avtryck och bekräftade namn.
 - Mellan jobb (bara om påslaget), en fil i samma mapp: namn och några avtryck per namngiven person.
 - Radering tar bort hela filen respektive skriver över borttagna rader (`secure_delete`), så att avtryck inte ligger kvar i databasen.
 - Inställningar får **Glöm person** och **Radera alla ansiktsdata**. Det som redan står i bildfilerna rörs inte av det.
