@@ -23,6 +23,7 @@
           <button id="browse" data-shortcut="open">Öppna mapp…</button>
           <button id="import-open" data-shortcut="import">Importera…</button>
           <button id="exp-open" data-shortcut="export" data-label="Exportera och leverera">Exportera…</button>
+          <button id="lr-open" disabled data-label="Öppna alla bilder utom de avvisade i Lightroom">Öppna i Lightroom</button>
           <div class="menu-heading">Senaste mappar</div>
           <div id="recent-folders"></div>
         </div>
@@ -159,6 +160,8 @@
     </div>
   </div>
 
+  <div id="cine-bar" role="status" aria-label="Bildens märkning"></div>
+
   <footer id="status">
     <span id="count">Inget jobb öppet</span>
     <span id="current"></span>
@@ -223,6 +226,7 @@
     <button data-act="keep-theirs" role="menuitem" hidden>Lös konflikt: ta XMP-filens värden</button>
     <hr>
     <button data-act="reveal" role="menuitem">Visa original</button>
+    <button data-act="lightroom" role="menuitem">Öppna i Lightroom</button>
     <button data-act="export" role="menuitem">Exportera…</button>
     <button data-act="backup" role="menuitem">Säkerhetskopiera original…</button>
     <button data-act="social" role="menuitem">Sociala medier…</button>

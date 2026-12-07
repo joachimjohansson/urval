@@ -446,3 +446,20 @@ dialog h2 { font-size: 18px; }
 body.expanded #filter-row { display: none; }
 @media (max-width: 900px) { #filterbar .fb-group::before { display: none; } }
 #tree-pane { flex: 1 1 auto; }
+
+/* Ren helskärm (F, andra steget): bara bilden och en rad med märkningen. I visar metadatan över bilden. */
+#cine-bar { display: none; }
+body.cinema #bar, body.cinema #crumbs, body.cinema #filter-row, body.cinema #left, body.cinema #split, body.cinema #status, body.cinema #body > main { display: none; }
+body.cinema #right { width: 100%; border: 0; }
+body.cinema #preview { flex: 1 1 auto; }
+body.cinema #cine-bar { display: flex; gap: 16px; align-items: center; position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; max-width: calc(100vw - 32px); padding: 7px 16px; border-radius: 999px; background: var(--badge-bg); color: var(--badge-text); font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#cine-bar .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+#cine-bar .stars, #cine-bar .pick { color: var(--star); }
+#cine-bar .reject { color: #ff7b72; }
+#cine-bar .warn { color: var(--yellow); }
+#cine-bar .count { opacity: .7; }
+#cine-bar .dot.red { color: #ff6b63; } #cine-bar .dot.yellow { color: #f2c744; } #cine-bar .dot.green { color: #4cc766; } #cine-bar .dot.blue { color: #5aa2ff; } #cine-bar .dot.purple { color: #b184f0; }
+body.cinema #panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(360px, 90vw); z-index: 5; overflow-y: auto; background: color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter: blur(14px); border-left: 1px solid var(--line); }
+body.cinema #loupe #badge { bottom: 64px; }
+body.cinema.hide-right.expanded #panel { display: block; }
+body.cinema, body.cinema #preview, body.cinema #loupe { background: #000; }

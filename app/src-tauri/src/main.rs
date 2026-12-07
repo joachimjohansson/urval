@@ -1382,6 +1382,35 @@ async fn dng_convert(ids: Vec<i64>, preview_full: Option<bool>, lossy: Option<bo
     .map_err(|e| e.to_string())?
 }
 
+/// Lightroom Classic på de vanliga platserna; None om det inte hittas.
+fn find_lightroom() -> Option<PathBuf> {
+    ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"].iter()
+        .filter_map(|v| std::env::var_os(v))
+        .map(|base| PathBuf::from(base).join("Adobe").join("Adobe Lightroom Classic").join("Lightroom.exe"))
+        .find(|p| p.is_file())
+}
+
+/// Öppnar bilderna i Lightroom Classic (som läser märkning och betyg ur XMP-filerna vid importen).
+/// Felet "NO_LIGHTROOM" betyder att programmet inte hittades och att användaren ska peka ut det.
+#[tauri::command]
+fn open_in_lightroom(ids: Vec<i64>, exe: Option<String>, st: State<AppState>) -> Result<usize, String> {
+    let exe = exe.filter(|e| !e.trim().is_empty()).map(PathBuf::from).or_else(find_lightroom).filter(|p| p.is_file()).ok_or("NO_LIGHTROOM")?;
+    let paths: Vec<PathBuf> = {
+        let guard = st.job.lock().unwrap();
+        let job = guard.as_ref().ok_or("ingen mapp är öppen")?;
+        ids.iter().filter_map(|id| job.items.get(id).map(|i| i.path.clone())).filter(|p| p.exists()).collect()
+    };
+    if paths.is_empty() {
+        return Err("det finns inga bilder att öppna".into());
+    }
+    // Windows tillåter ungefär 32 000 tecken på kommandoraden.
+    if paths.iter().map(|p| p.as_os_str().len() + 3).sum::<usize>() > 30_000 {
+        return Err("för många bilder för en gång; markera färre".into());
+    }
+    std::process::Command::new(&exe).args(&paths).spawn().map_err(|e| format!("Lightroom kunde inte startas: {e}"))?;
+    Ok(paths.len())
+}
+
 /// Visar bildens originalfil i Utforskaren, markerad.
 #[tauri::command]
 fn reveal_original(id: i64, st: State<AppState>) -> Result<(), String> {
@@ -1553,7 +1582,7 @@ fn main() {
                 responder.respond(resp);
             }));
         })
-        .invoke_handler(tauri::generate_handler![fill_dimensions, low_disk, list_dirs, move_images,
+        .invoke_handler(tauri::generate_handler![fill_dimensions, low_disk, list_dirs, move_images, open_in_lightroom,
             open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, crash_report, crash_clear, open_issue_url, reveal_original, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run,

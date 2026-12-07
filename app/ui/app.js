@@ -56,6 +56,8 @@ function status() {
   }
   $('select-all').disabled = jobOpening || mode !== 'grid' || !view.length;
   $('trash-open').disabled = jobOpening || trashBusy || !all.some((photo) => photo.flag === 'reject');
+  if (document.body.classList.contains('cinema')) cineBar();
+  $('lr-open').disabled = jobOpening || !all.some((photo) => photo.flag !== 'reject');
   $('duplicates-open').disabled = jobOpening || duplicateBusy || !all.length;
   $('menu-preview').disabled = jobOpening || !view.length || mode === 'loupe';
   $('menu-grid').disabled = mode === 'grid';
@@ -464,7 +466,7 @@ const ACTIONS = [
   { id: 'first', group: 'Bläddra och visa', label: 'Första bilden', keys: ['Home'], run: (e) => move(-cur, e.shiftKey) },
   { id: 'last', group: 'Bläddra och visa', label: 'Sista bilden', keys: ['End'], run: (e) => move(view.length - 1 - cur, e.shiftKey) },
   { id: 'preview', group: 'Bläddra och visa', label: 'Förstora förhandsvisningen (två markerade: jämför dem)', keys: ['Space', 'Ctrl+R'], when: 'grid', run: openPreview },
-  { id: 'close', group: 'Bläddra och visa', label: 'Tillbaka (ur 100 %, sedan till rutnätet)', keys: ['Escape'], when: 'loupe', run: () => (zoomed ? toggleZoom() : setMode('grid')) },
+  { id: 'close', group: 'Bläddra och visa', label: 'Tillbaka (ur 100 %, sedan till rutnätet)', keys: ['Escape'], when: 'loupe', run: () => (zoomed ? toggleZoom() : cinema ? exitCinema() : setMode('grid')) },
   { id: 'zoom', group: 'Bläddra och visa', label: '100 % av och på (dra med musen för att flytta)', keys: ['Z', '*'], when: 'loupe', run: () => toggleZoom() },
   { id: 'zoomin', group: 'Bläddra och visa', label: 'Zooma in till 100 %', keys: ['+'], when: 'loupe', run: () => zoomed || toggleZoom() },
   { id: 'zoomout', group: 'Bläddra och visa', label: 'Zooma ut', keys: ['-'], when: 'loupe', run: () => zoomed && toggleZoom() },
@@ -621,9 +623,48 @@ function recordKey(a, cell) {
 }
 $('keys-reset').onclick = () => { localStorage.removeItem('keys'); KEYS = keymap(); updateShortcutLabels(); renderKeys(); toast('Standardkommandona är återställda.'); };
 
+// F växlar i tre steg: vanligt fönster, helskärm, och "ren" helskärm med bara bilden och en rad med märkningen.
+// I i det rena läget visar eller döljer panelen med metadata över bilden.
+const COLOR_NAMES = { red: 'röd', yellow: 'gul', green: 'grön', blue: 'blå', purple: 'lila' };
+let cinema = null; // { mode, panel } från före det rena läget
 async function toggleFullscreen() {
   const w = window.__TAURI__.window?.getCurrentWindow?.();
-  if (w) await w.setFullscreen(!(await w.isFullscreen()));
+  if (!w) return;
+  if (cinema) { exitCinema(); await w.setFullscreen(false); }
+  else if (await w.isFullscreen()) enterCinema();
+  else await w.setFullscreen(true);
+}
+function enterCinema() {
+  if (cinema || !view.length || jobOpening) return;
+  cinema = { mode, panel: panelOpen };
+  if (panelOpen) togglePanel();
+  if (mode !== 'loupe') setMode('loupe');
+  document.body.classList.add('cinema');
+  cineBar();
+  layout();
+}
+function exitCinema() {
+  if (!cinema) return;
+  const was = cinema;
+  cinema = null;
+  document.body.classList.remove('cinema');
+  if (was.panel && !panelOpen) togglePanel();
+  if (was.mode !== 'loupe') setMode(was.mode);
+  layout();
+}
+function cineBar() {
+  const p = view[cur], bar = $('cine-bar');
+  if (!p) { bar.replaceChildren(); return; }
+  const part = (text, cls = '') => el('span', cls, text);
+  bar.replaceChildren(...[
+    part(p.name, 'name'),
+    p.rating ? part('★'.repeat(p.rating), 'stars') : null,
+    p.color ? part(`● ${COLOR_NAMES[p.color] ?? p.color}`, `dot ${p.color}`) : null,
+    p.flag === 'pick' ? part('⚑ vald', 'pick') : p.flag === 'reject' ? part('✕ avvisad', 'reject') : null,
+    p.conflicts?.length ? part('⚠ konflikt', 'warn') : null,
+    p.sharp?.flagged ? part('oskarp?', 'warn') : null,
+    part(`${cur + 1} / ${view.length}`, 'count'),
+  ].filter(Boolean));
 }
 
 // ---------- två bilder (som Photo Mechanics 2-up) ----------
@@ -1507,6 +1548,7 @@ const CTX = {
   pick: () => mark({ flag: 'pick' }),
   reject: () => mark({ flag: 'reject' }),
   unflag: () => mark({ flag: '' }),
+  lightroom: () => openInLightroom(targets().map((p) => p.id)),
   reveal: () => invoke('reveal_original', { id: targets()[0].id }).catch((err) => toast(String(err))),
   export: () => $('exp-open').click(),
   backup: () => openExportAs('', '', 'original'),
@@ -1773,6 +1815,30 @@ async function resolveSelected(keepTheirs) {
   await refreshPhotos();
   toast(`Löste ${list.length} konflikt${list.length === 1 ? '' : 'er'}: ${keepTheirs ? 'XMP-filens' : 'Urvals'} värden gäller.`);
 }
+
+// Lightroom läser märkning och betyg ur XMP-filerna, så vänta tills Urval hunnit skriva dem innan bilderna öppnas.
+async function openInLightroom(ids) {
+  if (!ids.length || jobOpening) return;
+  toast('Öppnar i Lightroom …');
+  for (let i = 0; i < 20; i++) {
+    const s = await invoke('xmp_status').catch(() => null);
+    if (!s?.pending) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const n = await invoke('open_in_lightroom', { ids, exe: localStorage.getItem('lightroom') });
+      toast(`Skickade ${n} ${n === 1 ? 'bild' : 'bilder'} till Lightroom.`);
+      return;
+    } catch (e) {
+      if (String(e) !== 'NO_LIGHTROOM') { toast(String(e)); return; }
+      const exe = await window.__TAURI__.dialog.open({ title: 'Välj Lightroom.exe', filters: [{ name: 'Program', extensions: ['exe'] }] });
+      if (!exe) return;
+      localStorage.setItem('lightroom', exe);
+    }
+  }
+}
+$('lr-open').onclick = () => { $('lr-open').closest('details').open = false; openInLightroom(all.filter((p) => p.flag !== 'reject').map((p) => p.id)); };
 
 async function resolveConflict(c, keepTheirs) {
   if (jobOpening) return;
