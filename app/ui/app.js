@@ -932,7 +932,7 @@ async function openJob(d, { resetView = false, keepPlace = false } = {}) {
   }
   edit = null;
   invoke('low_disk').then((m) => m.length && toast(m.join(' '), 15000)).catch(() => {});
-  invoke('cloud_only').then((n) => n && toast(`${n} fil${n > 1 ? 'er' : ''} i mappen finns bara i molnet och visas inte. Välj "Behåll alltid på den här enheten" i OneDrive och öppna mappen igen.`)).catch(() => {});
+  invoke('cloud_only').then((n) => n && toast(`${n} ${n > 1 ? 'filer' : 'fil'} i mappen finns bara i molnet och visas inte. Välj "Behåll alltid på den här enheten" i OneDrive och öppna mappen igen.`)).catch(() => {});
   $('dir').value = d;
   $('dir').title = d;
   renderCrumbs(d);
@@ -1461,7 +1461,7 @@ window.__TAURI__.event.listen('duplicate-progress', ({ payload: { done, total } 
 
 $('trash-open').onclick = () => {
   const ids = all.filter((photo) => photo.flag === 'reject').map((photo) => photo.id);
-  openTrash(ids, `Flytta ${ids.length} avvisad${ids.length === 1 ? ' bild' : 'e bilder'} till Papperskorgen i Windows? Det gäller hela den öppna mappen, inklusive undermappar och bilder som döljs av filtret.`);
+  openTrash(ids, `Flytta ${ids.length} ${ids.length === 1 ? 'avvisad bild' : 'avvisade bilder'} till Papperskorgen i Windows? Det gäller hela den öppna mappen, inklusive undermappar och bilder som döljs av filtret.`);
 };
 
 /// Flyttar de avvisade bilderna bland `ids` till Papperskorgen efter en bekräftelse med `question`.
@@ -1826,7 +1826,7 @@ async function resolveSelected(keepTheirs) {
   try { list = (await invoke('conflicts')).filter((c) => ids.has(c.id)); } catch (e) { toast(`Konflikterna kunde inte läsas: ${e}`); return; }
   try { for (const c of list) await invoke('resolve', { id: c.id, field: c.field, keepTheirs }); } catch (e) { toast(`Konflikten löstes inte: ${e}`); return; }
   await refreshPhotos();
-  toast(`Löste ${list.length} konflikt${list.length === 1 ? '' : 'er'}: ${keepTheirs ? 'XMP-filens' : 'Urvals'} värden gäller.`);
+  toast(`Löste ${list.length} ${list.length === 1 ? 'konflikt' : 'konflikter'}: ${keepTheirs ? 'XMP-filens' : 'Urvals'} värden gäller.`);
 }
 
 // Lightroom läser märkning och betyg ur XMP-filerna, så vänta tills Urval hunnit skriva dem innan bilderna öppnas.
@@ -1900,7 +1900,7 @@ setInterval(async () => {
   try { s = await invoke('xmp_status'); } catch { return; }
   const b = $('xmp');
   b.className = `link${s.error ? ' err' : s.conflicts ? ' warn' : ''}`;
-  b.textContent = s.error ? 'XMP: fel' : s.conflicts ? `XMP: ${s.conflicts} konflikt${s.conflicts > 1 ? 'er' : ''}` : s.pending ? `XMP: ${s.pending} väntar` : 'XMP: sparat';
+  b.textContent = s.error ? 'XMP: fel' : s.conflicts ? `XMP: ${s.conflicts} ${s.conflicts > 1 ? 'konflikter' : 'konflikt'}` : s.pending ? `XMP: ${s.pending} väntar` : 'XMP: sparat';
   b.title = s.error ?? '';
   if (s.pulled !== lastPulled || s.conflicts !== lastConflicts) {
     lastPulled = s.pulled;
@@ -2141,7 +2141,7 @@ async function expPreview() {
   $('exp-run').disabled = !expOk || expBusy;
   const check = $('exp-profile').value ? ` Kontroll mot mottagaren: ${errors ? `${errors} fel` : 'inga fel'}${warns ? `, ${warns} varningar` : ''}.` : '';
   const skipped = p.skipped ? ` ${p.skipped} är redan skickade dit och hoppas över.` : '';
-  $('exp-summary').textContent = p.files ? `${p.photos} bild${p.photos === 1 ? '' : 'er'}, ${p.files} fil${p.files === 1 ? '' : 'er'}.${check}${skipped}` : skipped.trim();
+  $('exp-summary').textContent = p.files ? `${p.photos} ${p.photos === 1 ? 'bild' : 'bilder'}, ${p.files} ${p.files === 1 ? 'fil' : 'filer'}.${check}${skipped}` : skipped.trim();
   const items = [
     ...p.problems.map((x) => el('li', '', x)),
     ...p.issues.filter((i) => i.error).map((i) => el('li', '', `${i.file}: ${i.message}`)),
@@ -2261,7 +2261,7 @@ $('dng-open').onclick = async (e) => {
   $('dng-how').textContent = `${settings.dngLossy ? 'förlustig komprimering' : 'förlustfritt'}, förhandsvisning ${settings.dngPreview === 'full' ? 'i full storlek' : 'mellanstor'}`;
   if (!n) return toast('Inga RAW-filer att konvertera bland bilderna som visas (DNG-filer hoppas över).');
   // Förlustfri DNG blev 51–102 % av originalet i provet (Fuji runt 60 %, Canon runt 85 %); en grov uppskattning.
-  $('dng-summary').textContent = `${n} RAW-fil${n > 1 ? 'er' : ''} bland ${sel.size > 1 ? 'de markerade' : 'bilderna som visas'}, totalt ${mb(bytes)}. Okomprimerade RAW (t.ex. Fuji) blir ofta 35–50 % mindre; redan komprimerade (CR3, NEF) kan bli större.`;
+  $('dng-summary').textContent = `${n} ${n > 1 ? 'RAW-filer' : 'RAW-fil'} bland ${sel.size > 1 ? 'de markerade' : 'bilderna som visas'}, totalt ${mb(bytes)}. Okomprimerade RAW (t.ex. Fuji) blir ofta 35–50 % mindre; redan komprimerade (CR3, NEF) kan bli större.`;
   $('dng-run').hidden = true; $('dng-problems').replaceChildren(); $('dng-saved').textContent = ''; $('dng-status').textContent = '';
   $('dng-go').hidden = false; $('dng-go').disabled = false; $('dng-stop').hidden = true; $('dng-close').textContent = 'Avbryt'; $('dng-close').hidden = false;
   $('dng').showModal();

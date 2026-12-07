@@ -13,7 +13,7 @@ for f in sorted(glob.glob(os.path.join(root, 'tr', '*.py'))):
         sv = row[0]
         count += 1
         for l, t in zip(LANGS, row[1:]):
-            if t and t != sv:
+            if t and (t != sv or '{0}' in sv):
                 tr[l][sv] = t
         # mallar: samma platshållare i alla språk
         for l, t in zip(LANGS, row[1:]):
