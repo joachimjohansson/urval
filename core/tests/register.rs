@@ -408,9 +408,20 @@ fn restore_sets_the_current_register_aside_and_keeps_its_folders() {
     let r = Register::open(&local).unwrap();
     assert!(r.image("A", r"\img.jpg").unwrap().is_some());
     assert_eq!(r.roots().unwrap().len(), 1);
-    let aside = urval_core::rusqlite::Connection::open(local.join("register-före-återställning.db")).unwrap();
-    let caption: String = aside.query_row("SELECT caption FROM image", [], |r| r.get(0)).unwrap();
-    assert_eq!(caption, "ny här");
+    drop(r);
+    restore(&local, &snapshots(&cloud)[0]).unwrap();
+    // Varje återställning lägger undan sin egen fil: den första försvinner inte vid nästa.
+    let captions: Vec<String> = fs::read_dir(&local)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("register-före-återställning"))
+        .map(|e| {
+            let c = urval_core::rusqlite::Connection::open(e.path()).unwrap();
+            c.query_row("SELECT group_concat(caption) FROM image", [], |r| r.get(0)).unwrap()
+        })
+        .collect();
+    assert_eq!(captions.len(), 2);
+    assert!(captions.iter().any(|c| c == "ny här"));
 }
 
 #[test]

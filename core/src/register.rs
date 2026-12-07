@@ -585,8 +585,8 @@ pub fn restore_with(local: &Path, snapshot: &Path, settings: &[(PathBuf, &str)])
         let now = Register::open(local)?;
         roots = now.roots()?;
         if now.images()? > 0 {
-            let aside = local.join("register-före-återställning.db");
-            std::fs::remove_file(&aside).ok();
+            let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+            let aside = local.join(format!("register-före-återställning-{ns}.db"));
             now.c.execute("VACUUM INTO ?1", [aside.to_string_lossy()]).map_err(text)?;
         }
     }
