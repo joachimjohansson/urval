@@ -1101,6 +1101,12 @@ Gjorda utan tangentbord och kortläsare: `cargo run --release --example bench --
 
 ---
 
+### Status ansiktsförslag (2026-12-07, `core/` och `app/`)
+
+- Bakom Cargo-flaggan `faces`, avstängd i alla releaser. Eget bygge med `app/package.ps1 -Faces`, laddas aldrig upp.
+- Hittar och grupperar ansikten inom ett jobb; bekräftade namn skrivs i `PersonInImage`. Avtrycken ligger utanför jobbmappen.
+- Kvar: ansiktsrutor i XMP och igenkänning mellan jobb. Design: `docs/superpowers/specs/2026-12-07-ansiktsforslag-design.md`.
+
 ## 11. Öppna frågor som påverkar prioriteringen
 
 1. **Licens (A1):** Ska appen kunna distribueras med stängd källkod, eller räcker privat bruk eller öppen källkod? Det avgör ExifTool eller Exiv2 och vilken FFmpeg-build som används.
