@@ -1,0 +1,768 @@
+0 h Urval
+1 h Arkiv
+2 h Öppna mapp…
+3 h Importera…
+4 h Exportera…
+5 h Öppna i Lightroom
+6 h Senaste mappar
+7 h Avsluta
+8 h Bild
+9 h Markera alla
+10 h Byt namn…
+11 h Konvertera till DNG…
+12 h Flytta avvisade till Papperskorgen…
+13 h Visa
+14 h Visa rutnätet
+15 h Förstora förhandsvisningen
+16 h Visa bildinfo
+17 h Mappar
+18 h Förhandsvisning och metadata
+19 h Metadata
+20 h Nyckelord
+21 h Verktyg
+22 h Hitta dubbletter…
+23 h Kameror…
+24 h Live…
+25 h Inställningar…
+26 h Sök efter uppdatering…
+27 h Om Urval…
+28 h Sortera
+29 h Tid
+30 h Tid, nyast först
+31 h Namn
+32 h Betyg, högst först
+33 h Kamera
+34 h Filter av
+35 h ◀ Rutnät
+36 h Välj
+37 h Avvisa
+38 h Öppnar mappen…
+39 h Avbryt
+40 h Bilder
+41 h Video
+42 h Oskarp?
+43 h Skarp
+44 h Ingen bildmapp öppen
+45 h Öppna en bildmapp eller importera bilder från ett minneskort.
+46 h Inga bilder matchar filtret.
+47 h Visa alla bilder
+48 h Bildtext
+49 h Kreatör
+50 h Upphovsrätt
+51 h Nyhetsfält (IPTC)
+52 h Ett värde med { } är en mall som fylls i per bild, t.ex.
+53 h {STAD}, {land} – {datum:MMMM D}
+54 h . Variabler: fältens namn (
+55 h ), {plats}, {datum:…}, {ap_datum}, {fil}, {kamera}, {serienummer}, {iso}, {bländare}, {slutartid}, {brännvidd}, {objektiv}. Versaler ger versalt värde. Kodersättningar skrivs
+56 h \kod\
+57 h Spara
+58 h Förkasta ändringar
+59 h GPS…
+60 h Filens metadata
+61 h Inget jobb öppet
+62 h XMP
+63 h Sändning
+64 h Live
+65 h Skärpa: av
+66 h Hjälp
+67 h Importera bilder
+68 h Källa
+69 h Lägg till mapp…
+70 h Välj ett minneskort eller lägg till en mapp.
+71 h Jobbnamn
+72 h Namngivningsmall
+73 h Målmapp
+74 h Välj mapp…
+75 h Ange hela sökvägen för att skapa en ny mapp.
+76 h Stäng
+77 h Öppna målmappen
+78 h Importera
+79 h Ta bort flagga
+80 h Lös konflikt: behåll Urvals värden
+81 h Lös konflikt: ta XMP-filens värden
+82 h Visa original
+83 h Säkerhetskopiera original…
+84 h Sociala medier…
+85 h Skicka till mottagare…
+86 h Konvertera RAW till DNG…
+87 h Flytta till mapp…
+88 h Flytta till Papperskorgen…
+89 h Hitta dubbletter
+90 h Söker bland bilder i den öppna mappen och dess undermappar.
+91 h Sökmetod
+92 h Exakt lika
+93 h Samma EXIF, olika filstorlek
+94 h Visuellt lika
+95 h Visa fler grupper
+96 h Visa alla träffar i rutnätet
+97 h Sök
+98 h Radera avvisade bilder
+99 h Flytta till Papperskorgen i Windows
+100 h Live från kameran
+101 h Port
+102 h Användare i kameran
+103 h Lösenord i kameran
+104 h Stämpla på varje mottagen bild (bara tomma fält, mallar går bra)
+105 h Vidaresänd
+106 h Skicka vidare automatiskt
+107 h Till
+108 h Bara valda (T)
+109 h Minst betyg
+110 h Inget krav
+111 h Bara med bildtext
+112 h Mottagarprofil
+113 h Bara bilder som tagits emot live skickas vidare, och var och en bara en gång. En bild som profilen inte godkänner än (t.ex. saknad rubrik) väntar tills uppgifterna är ifyllda.
+114 h Starta
+115 h Byt namn
+116 h Ett namnbyte avbröts
+117 h Slutför det eller rulla tillbaka det innan du gör något nytt. Inga filer har gått förlorade.
+118 h Slutför
+119 h Rulla tillbaka
+120 h Mall
+121 h Första nummer
+122 h Kund, projekt och datum
+123 h Kund
+124 h Projekt
+125 h Kända kunder (komma emellan)
+126 h Känn igen kunden i originalnamnet
+127 h Filändelse
+128 h Behåll
+129 h gemener (.cr2)
+130 h VERSALER (.CR2)
+131 h Börja om numreringen för varje dag och kund
+132 h Avgränsare
+133 h Datumformat
+134 h Siffror
+135 h kund
+136 h projekt
+137 h jobb
+138 h datum
+139 h Bygg mallen
+140 h Fält: {kund} {projekt} {datum} {datum:YYMMDD} {datum:DD MMMM YYYY} {tid} {jobb} {kamera} {original} {löpnr:4}. Numren följer jobbets ordning. RAW och JPEG från samma tagning får samma nummer, och XMP-filerna följer med.
+141 h Ångra senaste namnbyte
+142 h Sändningar
+143 h Mottagare…
+144 h Försök igen nu
+145 h Mottagare
+146 h Protokoll
+147 h SFTP
+148 h FTPS (FTP med TLS)
+149 h FTP (okrypterat)
+150 h SCP
+151 h S3 (AWS, R2, B2, Wasabi)
+152 h WebDAV (Nextcloud, ownCloud)
+153 h Google Drive
+154 h Dropbox
+155 h Box
+156 h OneDrive
+157 h Server
+158 h Bucket
+159 h Region
+160 h Användare
+161 h Lösenord
+162 h Katalog på servern
+163 h Nyckel
+164 h Klienthemlighet (Client secret)
+165 h Logga in…
+166 h Ingen
+167 h Privat nyckel (SSH)
+168 h Eget rotcertifikat
+169 h Samtidiga överföringar
+170 h Tillfälligt namn (.part) tills filen är hel
+171 h FTP i aktivt läge
+172 h Lösenordet sparas i Windows Autentiseringshanteraren, aldrig i filer eller loggar. Stäng av tillfälligt namn bara om servern inte tillåter namnbyte. Katalogen får innehålla {jobb}, {datum:YYYY-MM-DD} och andra mallvariabler.
+173 h Ta bort
+174 h Exportera
+175 h Leverera till
+176 h Mapp på datorn
+177 h Leveransmapp
+178 h Skicka igen det som redan skickats (ersätter filerna på servern)
+179 h Ingen profil
+180 h Rättelse vid omsändning
+181 h Snabbinställning för sociala medier
+182 h Egen export
+183 h Vilka bilder
+184 h Markerade
+185 h Alla som visas
+186 h Format
+187 h JPEG
+188 h Originalfiler
+189 h Långsida
+190 h Full storlek
+191 h 3000 px
+192 h 2048 px
+193 h 1600 px
+194 h 1080 px
+195 h Kvalitet
+196 h Vattenmärke
+197 h JPEG: en fil per bild i sRGB, med EXIF och med bildtext, nyckelord, kreatör och upphovsrätt som IPTC och XMP. För RAW används kamerans inbäddade bild om den är stor nog, annars avkodas RAW-filen (neutral tolkning, inte kamerans bildstil). Originalfiler: kopior med texten inbäddad, RAW med XMP-fil. Originalen i jobbet ändras aldrig och inget skrivs över.
+198 h Urval avslutades oväntat
+199 h Förra gången hände ett fel. Rapporten nedan skickas som ett ärende på GitHub (öppnas i webbläsaren, där du trycker på Skicka själv). Mappnamn och bildnamn kan förekomma i texten; läs igenom den först.
+200 h Vad gjorde du när det hände? (valfritt)
+201 h Skicka som ärende på GitHub
+202 h Ny version
+203 h Senare
+204 h Installera
+205 h Konvertera till DNG
+206 h Adobe DNG Converter,
+207 h (ändras under Inställningar). Varje DNG-fil kontrolleras mot originalet innan den används, och märkningen följer med. Originalen flyttas till mappen RAW-original i jobbet och tas inte bort.
+208 h Stoppa
+209 h Konvertera
+210 h Ett program för att gallra bilder: bläddra, betygsätt, färgmärk och flagga, och lämna vidare till Lightroom, export eller mottagare. Märkningen sparas i XMP-filer bredvid bilderna.
+211 h Katalogerna ligger i en dold mapp .urval i varje bildmapp. Inga bilder ändras eller kopieras utan att du ber om det.
+212 h Så fungerar Urval
+213 h Öppna en mapp.
+214 h Skriv sökvägen och tryck Enter, eller klicka på Välj mapp. Bilderna visas där de ligger; inget kopieras.
+215 h Gallra.
+216 h Markera en bild så visas den till höger. Flagga den eller sätt betyg och färg; Mellanslag förstorar förhandsvisningen.
+217 h Lämna vidare.
+218 h Filtrera fram de valda och använd Exportera, Byt namn eller Till DNG. Märkningen skrivs också till XMP, så Lightroom ser den.
+219 h Kortkommandon
+220 h Klicka på Ändra och tryck den nya tangenten.
+221 h Märkningen gäller de markerade bilderna, eller bilden som visas. RAW och JPEG från samma bild märks tillsammans.
+222 h Återställ standard
+223 h Inställningar
+224 h Utseende
+225 h Mörkt
+226 h Ljust
+227 h Följ Windows
+228 h RAW
+229 h Kamerans färger för RAW
+230 h RAW-filer som avkodas, i 100 % och vid JPEG-export, får samma färger som förhandsvisningen: kamerans bildstil, filmsimulering eller Lightrooms justering i en DNG. Avbockad ger LibRaws neutrala tolkning.
+231 h DNG
+232 h Förhandsvisning i full storlek
+233 h Mellanstor förhandsvisning
+234 h Full storlek gör att 100 % visas direkt utan RAW-avkodning; filerna blir 1–4 % större.
+235 h Förlustig komprimering
+236 h Ger betydligt mindre filer men kastar information för gott (8 bitar, ingen full RAW-data). Lämpligt för arkivbilder, inte för bilder som ska redigeras. Originalen flyttas alltid till RAW-original och tas aldrig bort.
+237 h Kodersättningar
+238 h Skriv
+239 h i en text, t.ex.
+240 h , så byts den mot kodens text när den sparas. En kod per rad: koden, en tabb eller =, och texten. Photo Mechanics kodfiler kan läsas in som de är.
+241 h Läs in fil…
+242 h Spara koderna
+243 h En PNG-bild, gärna med genomskinlig bakgrund. Den läggs på JPEG-bilderna när Vattenmärke är ibockat i exporten, eller i en mottagarprofil.
+244 h Välj PNG…
+245 h Ingen bild vald
+246 h Placering
+247 h Nere till höger
+248 h Nere till vänster
+249 h Uppe till höger
+250 h Uppe till vänster
+251 h Mitten
+252 h Bredd
+253 h Täckning
+254 h GPS från spårlogg
+255 h Bilderna får position från en GPX-fil (från telefon, klocka eller GPS-loggare) efter tagningstiden. Kamerornas klockkorrigering räknas in.
+256 h Välj GPX-fil…
+257 h Ingen fil vald
+258 h Kamerans tidszon UTC
+259 h Högst
+260 h min från spåret
+261 h De markerade bilderna
+262 h Alla bilder som visas
+263 h Fyll i tomma fält för stad, region och land
+264 h Ortnamn på
+265 h engelska (Gothenburg, Sweden)
+266 h svenska (Göteborg, Sverige)
+267 h Ortnamnen hämtas från OpenStreetMap: bildernas ungefärliga position skickas dit, en gång per kilometer.
+268 h Lägg till position
+269 h Sök och ersätt
+270 h Ersätt med
+271 h I fältet
+272 h Alla textfält
+273 h Strunta i versaler och gemener
+274 h Ersätt
+275 h Kameror och klockor
+276 h Korrigeringen ändrar bara ordningen i jobbet. Originalfilerna rörs inte.
+277 h Korrigering (s)
+278 h Använd
+279 a Programmenyer
+280 a Exportera och leverera
+281 a Öppna alla bilder utom de avvisade i Lightroom
+282 a Sökväg till bildmapp
+283 a Mapp med bilder
+284 a Läs om mappen
+285 a Sök och sortera
+286 a Sök namn, kamera, text
+287 a Ta bort alla filter och sökningen
+288 a Tillbaka till rutnätet
+289 a Växla vald flagga
+290 a Växla avvisad flagga
+291 a Visa eller dölj mappar och filter
+292 a Mappar ( [ )
+293 a Visa eller dölj förhandsvisning och metadata
+294 a Förhandsvisning och metadata ( ] )
+295 a Sökväg
+296 a Läser in bilder från mappen
+297 a Filter
+298 a Filtren visar bara bilder som matchar; de ändrar inga bilder. Inget valt i en grupp = alla.
+299 a Flagga
+300 a Valda
+301 a Utan flagga
+302 a Avvisade
+303 a Betyg
+304 a Jämförelse för betyg
+305 a 1 stjärna
+306 a 2 stjärnor
+307 a 3 stjärnor
+308 a 4 stjärnor
+309 a 5 stjärnor
+310 a Färg
+311 a Röd
+312 a Gul
+313 a Grön
+314 a Blå
+315 a Lila
+316 a Ingen färg
+317 a Typ
+318 a Skärpa
+319 a Skärpebedömningen har flaggat bilden
+320 a Bedömd och inte flaggad
+321 a Ändra bredden på förhandsvisningen
+322 a Förhandsvisning
+323 a Redigera metadata
+324 a bröllop, kyrka
+325 a © 2026 Namn
+326 a Position från en spårlogg (GPX) och ortnamn
+327 a Filtrera, t.ex. ISO eller Lens
+328 a Filtrera metadata
+329 a Bildens märkning
+330 a Miniatyrstorlek
+331 a XMP-status
+332 a Uppladdning: kö och historik
+333 a Live: ta emot från kameran
+334 a Skärpebedömning: klicka för att slå på eller av
+335 a Hjälp och alla kortkommandon
+336 a Tillgängliga minneskort
+337 a Målmappens namn
+338 a D:\\Bilder\\Jobb
+339 a Förhandsvisning av filnamn
+340 a Kopierade och verifierade filer
+341 a Importproblem
+342 a Jämförda filer
+343 a Träffgrupper
+344 a Behandlade bilder
+345 a Privat, GHP
+346 a ftp.exempel.se
+347 a t.ex. eu-north-1, auto för R2
+348 a standard
+349 a /inkommande/{jobb}
+350 a tom = lösenord; lösenordet ovan låser upp nyckeln
+351 a PEM-fil, bara för servrar med egen CA
+352 a t.ex. D:\Leverans\Andersson
+353 a tomt = ingen rättelse, t.ex. spelling of name
+354 a Bilden och placeringen väljs under Inställningar
+355 a 10=Zlatan Ibrahimović MFF=Malmö FF
+356 d Adress
+357 d Adress till mappen
+358 d Åtkomstnyckel (Access key ID)
+359 d Hemlig nyckel (Secret)
+360 d Lösenord eller applösenord
+361 d Mapp (prefix) i bucketen
+362 d Mapp under adressen
+363 d Mapp i Min enhet
+364 d Mapp i Dropbox
+365 d Mapp i Box
+366 d Mapp i OneDrive
+367 d Klientfil från Google (JSON)
+368 d Appnyckel (App key)
+369 d Klient-id (Client ID)
+370 d Program-id (Application ID)
+371 j Windows
+372 j Något gick fel. Försök igen, och starta om programmet om det händer på nytt.
+373 j rad {0}
+374 j  · {0} markerad{1}
+375 j {0} av {1} bilder{2}
+376 j Öppnar mappen… Mappar med många bilder och undermappar kan ta en stund.
+377 j Den öppnade mappen innehåller inga bilder som kan visas.
+378 j {0}px
+379 j Ingen information på miniatyrerna
+380 j Filnamn på miniatyrerna
+381 j Filnamn och detaljer på miniatyrerna
+382 j badge {0}
+383 j ⚠ olika {0}
+384 j oskarp?
+385 j Urval och bildens XMP-fil har olika värden för {0}. Markera bilden och välj i panelen till höger vilket värde som ska gälla.
+386 j Skärpa att granska ({0} säkerhet): {1}
+387 j translate({0}px, {1}px)
+388 j Ingen förhandsvisning för den här filen
+389 j Video · {0} · Mellanslag förstorar och spelar
+390 j Skärpa att granska ({0} säkerhet): {1}. Streckad ruta = skarpaste regionen.
+391 j Video · {0} · {1}
+392 j Klippet kan inte spelas upp ({0})
+393 j {0} kan inte spelas direkt – skapar uppspelningskopia …
+394 j Uppspelningskopia (H.264) · {0} · originalet är {1}
+395 j Ingen uppspelning: {0}
+396 j tidsgräns
+397 j play: {0}
+398 j Laddar full upplösning (RAW-avkodning kan ta några sekunder)…
+399 j Laddar full upplösning…
+400 j Förhandsvisning · avkodar RAW för 100 % …
+401 j Urval L2 RAW
+402 j Ingen förhandsvisning i full upplösning
+403 j RAW-avkodad, {0}
+404 j Märkningen sparades inte: {0}
+405 j röd
+406 j grön
+407 j blå
+408 j Bläddra och visa
+409 j Nästa bild (Skift utökar markeringen)
+410 j ArrowRight
+411 j Föregående bild
+412 j ArrowLeft
+413 j Raden under
+414 j ArrowDown
+415 j Raden över
+416 j ArrowUp
+417 j Första bilden
+418 j Home
+419 j Sista bilden
+420 j End
+421 j Förstora förhandsvisningen (två markerade: jämför dem)
+422 j Space
+423 j Ctrl+R
+424 j Tillbaka (ur 100 %, sedan till rutnätet)
+425 j Escape
+426 j 100 % av och på (dra med musen för att flytta)
+427 j Zooma in till 100 %
+428 j Zooma ut
+429 j Jämför två bilder, ovanför varandra
+430 j Jämför två bilder, bredvid varandra
+431 j En bild
+432 j Byt aktiv bild i jämförelsen
+433 j Tab
+434 j Byt plats på bilderna i jämförelsen
+435 j Spela eller pausa video
+436 j Helskärm av och på
+437 j Märkning
+438 j Välj av och på (tagga)
+439 j Ta bort valet
+440 j Avvisa av och på
+441 j rate{0}
+442 j Ta bort betyget
+443 j Alt+{0}
+444 j color{0}
+445 j Färg {0}
+446 j Ctrl+{0}
+447 j Ta bort färgen
+448 j Ctrl+0
+449 j Markera
+450 j Markera alla visade bilder
+451 j Ctrl+A
+452 j Avmarkera alla
+453 j Ctrl+D
+454 j Invertera markeringen
+455 j Ctrl+Shift+O
+456 j Markera valda
+457 j Ctrl+T
+458 j Lägg till bilden i markeringen
+459 j Ta bort bilden ur markeringen
+460 j Flytta avvisade bilder till Papperskorgen
+461 j Delete
+462 j sel-color{0}
+463 j Markera färg {0}
+464 j Ctrl+Shift+{0}
+465 j sel-rate{0}
+466 j Markera {0} {1}
+467 j Alt+Shift+{0}
+468 j Markera alla med betyg
+469 j Alt+Shift+6
+470 j Markera alla utan betyg
+471 j Alt+Shift+0
+472 j Information på miniatyrerna: filnamn, mer, ingen
+473 j Visa alla (filter av)
+474 j Visa bara de markerade
+475 j Shift+F2
+476 j Visa valda
+477 j Visa ej valda
+478 j Shift+I
+479 j Ctrl+K
+480 j Ctrl+M
+481 j Enter
+482 j Exportera och skicka
+483 j Ctrl+E
+484 j Ctrl+Shift+E
+485 j Ctrl+U
+486 j Ctrl+Alt+X
+487 j Öppna mapp
+488 j Ctrl+O
+489 j Ctrl+I
+490 j Ctrl+Shift+I
+491 j Ctrl+Alt+I
+492 j Ctrl+F
+493 j Sök och ersätt i texterna
+494 j Ctrl+Shift+F
+495 j Ctrl+Alt+G
+496 j Ctrl+Alt+C
+497 j Ctrl+,
+498 j Avsluta Urval
+499 j Ctrl+Q
+500 j Hjälp och kortkommandon
+501 j Ctrl
+502 j Alt
+503 j Shift
+504 j INPUT
+505 j SELECT
+506 j TEXTAREA
+507 j BUTTON
+508 j SUMMARY
+509 j VIDEO
+510 j Control
+511 j Meta
+512 j Shift+
+513 j Ändra
+514 j Tryck tangenten … (Esc avbryter, Backsteg tar bort)
+515 j Backspace
+516 j {0} gällde {1}; där är den borttagen.
+517 j Standardkommandona är återställda.
+518 j dot {0}
+519 j ⚑ vald
+520 j ✕ avvisad
+521 j ⚠ konflikt
+522 j two {0}
+523 j Jämförelse
+524 j Inga senaste mappar
+525 j hide-{0}
+526 j toggle-{0}
+527 j menu-{0}
+528 j Mappen kunde inte öppnas. Välj en annan mapp eller försök igen under Arkiv › Senaste mappar.
+529 j {0} fil{1} i mappen finns bara i molnet och visas inte. Välj "Behåll alltid på den här enheten" i OneDrive och öppna mappen igen.
+530 j cameraLook
+531 j dngPreview
+532 j dngLossy
+533 j settings-{0}
+534 j Vänta tills pågående arbete är klart innan du avslutar.
+535 j Version {0}
+536 j Välj mapp med bilder
+537 j Ta bort {0}
+538 j Välj en källa.
+539 j Ange en målmapp.
+540 j Ange en namngivningsmall.
+541 j Kontrollerar filer och filnamn…
+542 j Källan innehåller inga filer att importera.
+543 j Importen kan inte starta.
+544 j Välj källa att importera från
+545 j Välj målmapp för importen
+546 j Kopierar och verifierar…
+547 j {0} importerade
+548 j {0} redan kopierade eller dubbletter
+549 j {0} med fel
+550 j {0} kvar
+551 j Import klar. {0}.
+552 j Importen är klar, men målmappen kunde inte öppnas.
+553 j Importen kunde inte slutföras.
+554 j Kopierar och verifierar {0} av {1} filer…{2}
+555 j Jämför filernas innehåll byte för byte.
+556 j Jämför EXIF-uppgifter från fotograferingen när filerna har olika storlek.
+557 j Jämför hur bilderna ser ut. Granska träffarna sida vid sida i rutnätet.
+558 j Visa i rutnätet
+559 j Visa grupp {0} i rutnätet
+560 j Grupp {0} · {1} bilder
+561 j + {0} filer
+562 j Avbryter sökningen…
+563 j Kunde inte avbryta: {0}
+564 j Söker efter dubbletter…
+565 j Inga träffar
+566 j  · {0} {1} inte jämföras
+567 j Sökningen misslyckades: {0}
+568 j Sökningen avbröts.
+569 j Flytta {0} avvisad{1} till Papperskorgen i Windows? Det gäller hela den öppna mappen, inklusive undermappar och bilder som döljs av filtret.
+570 j Flyttar avvisade bilder till Papperskorgen i Windows…
+571 j Flyttade till Papperskorgen i Windows: {0}.
+572 j Det gick inte att flytta bilderna: {0}
+573 j Kontrollerar filerna och uppdaterar rutnätet…
+574 j Behandlat {0} av {1} bilder. Filerna kontrolleras innan resultatet visas.
+575 j {0} bilder
+576 j [data-act="{0}"]
+577 j Flytta {0} till mapp
+578 j Flyttar …
+579 j Flyttade {0} {1} till {2}.
+580 j Flytta bilder
+581 j de {0} markerade bilderna
+582 j Flytta {0} till Papperskorgen i Windows? De markeras som avvisade och flyttas med tillhörande RAW/JPEG och sidofiler. Du kan återställa dem från Papperskorgen.
+583 j ContextMenu
+584 j Färgetikett
+585 j Nyhetsfälten kunde inte läsas: {0}
+586 j Metadata sparas. Vänta tills det är klart.
+587 j Spara eller förkasta metadataändringarna först.
+588 j Olika värden, lämna tomt för att behålla
+589 j {0} markerade bilder
+590 j Ingen bild
+591 j Sparar …
+592 j Osparade ändringar för {0}
+593 j Gäller {0} bilder
+594 j XMP-filen har ändrats utanför Urval, och samma fält har ändrats i Urval. Välj vilket värde som ska gälla: Urvals eget, eller det som står i filen.
+595 j Behåll Urvals
+596 j Ta filens
+597 j Konflikt: {0}
+598 j Urval: {0}
+599 j XMP-filen: {0}
+600 j Läser metadata…
+601 j Kunde inte läsa metadata: {0}
+602 j Konflikterna kunde inte läsas: {0}
+603 j Konflikten löstes inte: {0}
+604 j Löste {0} konflikt{1}: {2} värden gäller.
+605 j Öppnar i Lightroom …
+606 j Skickade {0} {1} till Lightroom.
+607 j NO_LIGHTROOM
+608 j Välj Lightroom.exe
+609 j Program
+610 j Ändringar återstår att spara: {0}
+611 j Metadata sparad för {0}.
+612 j link{0}
+613 j XMP: fel
+614 j XMP: {0} konflikt{1}
+615 j XMP: {0} väntar
+616 j XMP: sparat
+617 j Korrigering för {0} i sekunder
+618 j Okänd kamera
+619 j Korrigeringen sparades inte: {0}
+620 j {kund}
+621 j {projekt}
+622 j {jobb}
+623 j {datum:{0}}
+624 j {löpnr:{0}}
+625 j Exempel: 
+626 j och sidofilen {0}
+627 j , {0} heter redan så
+628 j  (visar de första {0})
+629 j {0} bilder, {1} filer får nytt namn{2}{3}.
+630 j Öppna ett jobb först
+631 j Byter namn…
+632 j Arbetar…
+633 j Namnbytet är klart
+634 j Namnbytet är ångrat
+635 j Det avbrutna namnbytet är slutfört
+636 j Det avbrutna namnbytet är tillbakarullat
+637 j Namnbytet: {0}
+638 j Skicka{0} till {1}
+639 j Exportera{0}
+640 j Skicka till {0}
+641 j {0} × {1} px, centrerad beskärning
+642 j Långsida högst {0} px, hela bilden
+643 j Full storlek, hela bilden
+644 j , högst {0} MB per bild
+645 j JPEG i sRGB. {0}{1}. Metadata tas bort. {2}
+646 j {0} fel
+647 j , {0} varningar
+648 j  Kontroll mot mottagaren: {0}{1}.
+649 j  {0} är redan skickade dit och hoppas över.
+650 j {0} bild{1}, {2} fil{3}.{4}{5}
+651 j  Minst {0} px på långsidan.
+652 j {0} px
+653 j {0}Urval {1}, {2}
+
+
+654 j Krasch i Urval {0}
+655 j {0}
+… (avkortad)
+656 j Kunde inte öppna webbläsaren: {0}
+657 j Uppdatering finns inte i den här versionen.
+658 j Kunde inte söka efter uppdatering: {0}
+659 j Du har den senaste versionen.
+660 j Version {0} finns (du har {1}).{2}
+661 j Version {0} finns. Stäng dialogen och sök igen.
+662 j Vänta tills konverteringen, exporten eller mappöppningen är klar.
+663 j Hämtar …
+664 j Started
+665 j Progress
+666 j  av {0}
+667 j Hämtar … {0}{1}
+668 j Finished
+669 j Installerar; Urval startar om …
+670 j Uppdateringen misslyckades: {0}
+671 j {0} GB
+672 j {0} MB
+673 j Sparat: {0} ({1} → {2}, {3} % mindre)
+674 j Blev större: {0} ({1} → {2}, {3} % större)
+675 j {0}, förhandsvisning {1}
+676 j Inga RAW-filer att konvertera bland bilderna som visas (DNG-filer hoppas över).
+677 j {0} RAW-fil{1} bland {2}, totalt {3}. Okomprimerade RAW (t.ex. Fuji) blir ofta 35–50 % mindre; redan komprimerade (CR3, NEF) kan bli större.
+678 j , {0} kvar (stoppad)
+679 j , {0} med problem
+680 j Klart: {0} konverterade{1}{2}. Originalen ligger i RAW-original.
+681 j Stoppar när omgången som pågår är klar …
+682 j {0} av {1}: {2}
+683 j Det finns inga bilder att exportera i den här vyn.
+684 j En export pågår redan.
+685 j Aktiv bild (1)
+686 j Markerade ({0})
+687 j Alla som visas ({0})
+688 j Snabbinställningarna kunde inte läsas: {0}
+689 j Profiler eller mottagare kunde inte läsas: {0}
+690 j Exporterar {0} av {1} …
+691 j {0} filer köade till {1}. Sändningen fortsätter i bakgrunden; följ den under Sändning i statusraden.
+692 j Sändningen förbereddes inte: {0}
+693 j {0} RAW-avkodade
+694 j Klart: {0} filer exporterade{1}.
+695 j Exporten avbröts: {0}
+696 j i kö
+697 j sv-SE
+698 j Sändning: {0} fel
+699 j Sändning: {0} kvar
+700 j Sändning: fel
+701 j Sändning: {0} skickade
+702 j {0} kvar, {1} med fel, {2} skickade.
+703 j Inget har skickats från det här jobbet.
+704 j Lita på servern
+705 j {0}: bekräfta serverns värdnyckel
+706 j Jämför fingeravtrycket med det serverns ägare har gett dig innan du litar på det.
+707 j Delningslänk…
+708 j Alla som har länken kan se bilderna i {0} i {1}. Skapa länken?
+709 j Länken är kopierad.
+710 j Status
+711 j Var / fel
+712 j nytt försök {0}
+713 j sparat – lämna tomt för att behålla
+714 j Google
+715 j C:\Users\…\Downloads\client_secret_….json
+716 j Ange klientfilen du laddade ner från Google Cloud Console.
+717 j från appens sida hos Dropbox
+718 j Ange appnyckeln. Omdirigeringen http://localhost:53682/callback ska vara registrerad hos Dropbox.
+719 j från appens Configuration hos Box
+720 j Ange klient-id och klienthemlighet. Omdirigeringen http://localhost:53682/callback ska vara registrerad hos Box.
+721 j Microsoft
+722 j från appregistreringen i Microsoft Entra
+723 j Ange program-id (Application ID). Appen ska vara registrerad som mobil- och skrivbordsprogram med omdirigeringen http://localhost:53682/callback.
+724 j Logga in hos {0}…
+725 j Inloggad. Logga in igen bara om inloggningen har gått ut.
+726 j Inte inloggad än. {0}
+727 j Ny mottagare…
+728 j Logga in i webbläsaren som öppnades och kom sedan tillbaka hit…
+729 j Ta bort mottagaren {0} och dess sparade lösenord? Historiken över sändningar behålls.
+730 j Fotograf
+731 j Credit
+732 j Stad
+733 j Land
+734 j stamp_{0}
+735 j  · {0} vidaresända
+736 j  · {0} väntar på uppgifter
+737 j Live: {0} mottagna{1}{2}
+738 j Live: fel
+739 j Senast: {0}
+740 j krävs
+741 j Mottagarens standard
+742 j Ställ in kamerans FTP-överföring på server {0}, port {1}, passivt läge, användare {2}. Passiva portar {3}. Windows kan fråga om brandväggen första gången.{4}
+743 j {0} kvar · 
+744 j Skärpa: {0}{1} att granska
+745 j Slå på skärpebedömning för jobbet? Bilderna bedöms i bakgrunden när inget annat behöver datorn. Bedömningen flaggar bara bilder att granska; den ändrar aldrig betyg, val eller avvisning.
+746 j Rapport sparad: {0}
+747 j Kodfil (t.ex. från Photo Mechanic)
+748 j Text
+749 j Inläst; spara för att använda koderna.
+750 j {0} koder sparade.
+751 j PNG
+752 j input[name=rep-scope][value={0}]
+753 j Ändrat i {0} {1}.
+754 j Ingen träff.
+755 j input[name=gps-scope][value={0}]
+756 j gpsLang
+757 j Spårlogg
+758 j GPX
+759 j Välj en GPX-fil först.
+760 j , {0} låg utanför spåret (kontrollera tidszonen)
+761 j {0} {1} fick position{2}.
+762 j {0} Hämtar ortnamn …
+763 j  Fel: {0}
+764 j  Ortnamn ifyllda på {0}.{1}

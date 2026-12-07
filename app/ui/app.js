@@ -1187,7 +1187,7 @@ async function previewImport(args, version) {
     const plan = await invoke('import_preview', args);
     if (version !== importPreviewVersion || !importDialog.open) return;
     $('import-preview').textContent = plan.files
-      ? `${plan.files.toLocaleString('sv-SE')} ${plan.files === 1 ? 'fil' : 'filer'} · ${mb(plan.bytes)}`
+      ? `${plan.files.toLocaleString(window.__lang === 'sv' ? 'sv-SE' : window.__lang || 'sv-SE')} ${plan.files === 1 ? 'fil' : 'filer'} · ${mb(plan.bytes)}`
       : 'Källan innehåller inga filer att importera.';
     $('import-examples').replaceChildren(...plan.examples.map((name) => el('li', '', name)));
     $('import-examples').hidden = plan.examples.length === 0;
@@ -2374,7 +2374,7 @@ $('exp-run').onclick = async () => {
 
 // ---------- uppladdning (steg 9) ----------
 const STATE_NAMES = { queued: 'i kö', sending: 'skickas', sent: 'skickad', failed: 'fel' };
-const clock = (ms) => new Date(ms).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' });
+const clock = (ms) => new Date(ms).toLocaleString(window.__lang === 'sv' ? 'sv-SE' : window.__lang || 'sv-SE', { dateStyle: 'short', timeStyle: 'short' });
 
 async function queuePoll() {
   if (!all.length) return;
@@ -2918,3 +2918,12 @@ $('gps').querySelector('form').onsubmit = async (e) => {
   run.disabled = false;
 };
 
+
+// ---------- språk ----------
+{
+  const sel = document.getElementById('lang-select');
+  if (sel && window.__langs) {
+    for (const [code, name] of window.__langs) sel.add(new Option(name, code, false, code === window.__lang));
+    sel.addEventListener('change', () => window.setLang(sel.value));
+  }
+}

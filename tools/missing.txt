@@ -1,0 +1,330 @@
+0	Urval
+1	{STAD}, {land} – {datum:MMMM D}
+2	\kod\
+3	XMP
+4	Live
+5	SFTP
+6	SCP
+7	S3 (AWS, R2, B2, Wasabi)
+8	WebDAV (Nextcloud, ownCloud)
+9	Google Drive
+10	Dropbox
+11	Box
+12	OneDrive
+13	Bucket
+14	Region
+15	JPEG
+16	3000 px
+17	2048 px
+18	1600 px
+19	1080 px
+20	RAW
+21	DNG
+22	D:\\Bilder\\Jobb
+23	/inkommande/{jobb}
+24	10=Zlatan Ibrahimović MFF=Malmö FF
+25	Windows
+26	rad {0}
+27	{0}px
+28	badge {0}
+29	translate({0}px, {1}px)
+30	tidsgräns
+31	play: {0}
+32	Urval L2 RAW
+33	ArrowRight
+34	ArrowLeft
+35	ArrowDown
+36	ArrowUp
+37	Home
+38	End
+39	Space
+40	Ctrl+R
+41	Escape
+42	Tab
+43	rate{0}
+44	Alt+{0}
+45	color{0}
+46	Ctrl+{0}
+47	Ctrl+0
+48	Ctrl+A
+49	Ctrl+D
+50	Ctrl+Shift+O
+51	Ctrl+T
+52	Delete
+53	sel-color{0}
+54	Ctrl+Shift+{0}
+55	sel-rate{0}
+56	Alt+Shift+{0}
+57	Alt+Shift+6
+58	Alt+Shift+0
+59	Shift+F2
+60	Shift+I
+61	Ctrl+K
+62	Ctrl+M
+63	Enter
+64	Ctrl+E
+65	Ctrl+Shift+E
+66	Ctrl+U
+67	Ctrl+Alt+X
+68	Ctrl+O
+69	Ctrl+I
+70	Ctrl+Shift+I
+71	Ctrl+Alt+I
+72	Ctrl+F
+73	Ctrl+Shift+F
+74	Ctrl+Alt+G
+75	Ctrl+Alt+C
+76	Ctrl+,
+77	Ctrl+Q
+78	Ctrl
+79	Alt
+80	Shift
+81	INPUT
+82	SELECT
+83	TEXTAREA
+84	BUTTON
+85	SUMMARY
+86	VIDEO
+87	Control
+88	Meta
+89	Shift+
+90	Backspace
+91	dot {0}
+92	two {0}
+93	hide-{0}
+94	toggle-{0}
+95	menu-{0}
+96	cameraLook
+97	dngPreview
+98	dngLossy
+99	settings-{0}
+100	Välj en källa.
+101	Ange en målmapp.
+102	Ange en namngivningsmall.
+103	Kontrollerar filer och filnamn…
+104	Källan innehåller inga filer att importera.
+105	Importen kan inte starta.
+106	Välj källa att importera från
+107	Välj målmapp för importen
+108	Kopierar och verifierar…
+109	{0} importerade
+110	{0} redan kopierade eller dubbletter
+111	{0} med fel
+112	{0} kvar
+113	Import klar. {0}.
+114	Importen är klar, men målmappen kunde inte öppnas.
+115	Importen kunde inte slutföras.
+116	Kopierar och verifierar {0} av {1} filer…{2}
+117	Jämför filernas innehåll byte för byte.
+118	Jämför EXIF-uppgifter från fotograferingen när filerna har olika storlek.
+119	Jämför hur bilderna ser ut. Granska träffarna sida vid sida i rutnätet.
+120	Visa i rutnätet
+121	Visa grupp {0} i rutnätet
+122	Grupp {0} · {1} bilder
+123	+ {0} filer
+124	Avbryter sökningen…
+125	Kunde inte avbryta: {0}
+126	Söker efter dubbletter…
+127	Inga träffar
+128	 · {0} {1} inte jämföras
+129	Sökningen misslyckades: {0}
+130	Sökningen avbröts.
+131	Flytta {0} avvisad{1} till Papperskorgen i Windows? Det gäller hela den öppna mappen, inklusive undermappar och bilder som döljs av filtret.
+132	Flyttar avvisade bilder till Papperskorgen i Windows…
+133	Flyttade till Papperskorgen i Windows: {0}.
+134	Det gick inte att flytta bilderna: {0}
+135	Kontrollerar filerna och uppdaterar rutnätet…
+136	Behandlat {0} av {1} bilder. Filerna kontrolleras innan resultatet visas.
+137	{0} bilder
+138	[data-act="{0}"]
+139	Flytta {0} till mapp
+140	Flyttar …
+141	Flyttade {0} {1} till {2}.
+142	Flytta bilder
+143	de {0} markerade bilderna
+144	Flytta {0} till Papperskorgen i Windows? De markeras som avvisade och flyttas med tillhörande RAW/JPEG och sidofiler. Du kan återställa dem från Papperskorgen.
+145	ContextMenu
+146	Färgetikett
+147	Nyhetsfälten kunde inte läsas: {0}
+148	Metadata sparas. Vänta tills det är klart.
+149	Spara eller förkasta metadataändringarna först.
+150	Olika värden, lämna tomt för att behålla
+151	{0} markerade bilder
+152	Ingen bild
+153	Sparar …
+154	Osparade ändringar för {0}
+155	Gäller {0} bilder
+156	XMP-filen har ändrats utanför Urval, och samma fält har ändrats i Urval. Välj vilket värde som ska gälla: Urvals eget, eller det som står i filen.
+157	Behåll Urvals
+158	Ta filens
+159	Konflikt: {0}
+160	Urval: {0}
+161	XMP-filen: {0}
+162	Läser metadata…
+163	Kunde inte läsa metadata: {0}
+164	Konflikterna kunde inte läsas: {0}
+165	Konflikten löstes inte: {0}
+166	Löste {0} konflikt{1}: {2} värden gäller.
+167	Öppnar i Lightroom …
+168	Skickade {0} {1} till Lightroom.
+169	NO_LIGHTROOM
+170	Välj Lightroom.exe
+171	Program
+172	Ändringar återstår att spara: {0}
+173	Metadata sparad för {0}.
+174	link{0}
+175	XMP: fel
+176	XMP: {0} konflikt{1}
+177	XMP: {0} väntar
+178	XMP: sparat
+179	Korrigering för {0} i sekunder
+180	Okänd kamera
+181	Korrigeringen sparades inte: {0}
+182	{kund}
+183	{projekt}
+184	{jobb}
+185	{datum:{0}}
+186	{löpnr:{0}}
+187	Exempel: 
+188	och sidofilen {0}
+189	, {0} heter redan så
+190	 (visar de första {0})
+191	{0} bilder, {1} filer får nytt namn{2}{3}.
+192	Öppna ett jobb först
+193	Byter namn…
+194	Arbetar…
+195	Namnbytet är klart
+196	Namnbytet är ångrat
+197	Det avbrutna namnbytet är slutfört
+198	Det avbrutna namnbytet är tillbakarullat
+199	Namnbytet: {0}
+200	Skicka{0} till {1}
+201	Exportera{0}
+202	Skicka till {0}
+203	{0} × {1} px, centrerad beskärning
+204	Långsida högst {0} px, hela bilden
+205	Full storlek, hela bilden
+206	, högst {0} MB per bild
+207	JPEG i sRGB. {0}{1}. Metadata tas bort. {2}
+208	{0} fel
+209	, {0} varningar
+210	 Kontroll mot mottagaren: {0}{1}.
+211	 {0} är redan skickade dit och hoppas över.
+212	{0} bild{1}, {2} fil{3}.{4}{5}
+213	 Minst {0} px på långsidan.
+214	{0} px
+215	{0}Urval {1}, {2}
+
+
+216	Krasch i Urval {0}
+217	{0}
+… (avkortad)
+218	Kunde inte öppna webbläsaren: {0}
+219	Uppdatering finns inte i den här versionen.
+220	Kunde inte söka efter uppdatering: {0}
+221	Du har den senaste versionen.
+222	Version {0} finns (du har {1}).{2}
+223	Version {0} finns. Stäng dialogen och sök igen.
+224	Vänta tills konverteringen, exporten eller mappöppningen är klar.
+225	Hämtar …
+226	Started
+227	Progress
+228	 av {0}
+229	Hämtar … {0}{1}
+230	Finished
+231	Installerar; Urval startar om …
+232	Uppdateringen misslyckades: {0}
+233	{0} GB
+234	{0} MB
+235	Sparat: {0} ({1} → {2}, {3} % mindre)
+236	Blev större: {0} ({1} → {2}, {3} % större)
+237	{0}, förhandsvisning {1}
+238	Inga RAW-filer att konvertera bland bilderna som visas (DNG-filer hoppas över).
+239	{0} RAW-fil{1} bland {2}, totalt {3}. Okomprimerade RAW (t.ex. Fuji) blir ofta 35–50 % mindre; redan komprimerade (CR3, NEF) kan bli större.
+240	, {0} kvar (stoppad)
+241	, {0} med problem
+242	Klart: {0} konverterade{1}{2}. Originalen ligger i RAW-original.
+243	Stoppar när omgången som pågår är klar …
+244	{0} av {1}: {2}
+245	Det finns inga bilder att exportera i den här vyn.
+246	En export pågår redan.
+247	Aktiv bild (1)
+248	Markerade ({0})
+249	Alla som visas ({0})
+250	Snabbinställningarna kunde inte läsas: {0}
+251	Profiler eller mottagare kunde inte läsas: {0}
+252	Exporterar {0} av {1} …
+253	{0} filer köade till {1}. Sändningen fortsätter i bakgrunden; följ den under Sändning i statusraden.
+254	Sändningen förbereddes inte: {0}
+255	{0} RAW-avkodade
+256	Klart: {0} filer exporterade{1}.
+257	Exporten avbröts: {0}
+258	i kö
+259	sv-SE
+260	Sändning: {0} fel
+261	Sändning: {0} kvar
+262	Sändning: fel
+263	Sändning: {0} skickade
+264	{0} kvar, {1} med fel, {2} skickade.
+265	Inget har skickats från det här jobbet.
+266	Lita på servern
+267	{0}: bekräfta serverns värdnyckel
+268	Jämför fingeravtrycket med det serverns ägare har gett dig innan du litar på det.
+269	Delningslänk…
+270	Alla som har länken kan se bilderna i {0} i {1}. Skapa länken?
+271	Länken är kopierad.
+272	Status
+273	Var / fel
+274	nytt försök {0}
+275	sparat – lämna tomt för att behålla
+276	Google
+277	C:\Users\…\Downloads\client_secret_….json
+278	Ange klientfilen du laddade ner från Google Cloud Console.
+279	från appens sida hos Dropbox
+280	Ange appnyckeln. Omdirigeringen http://localhost:53682/callback ska vara registrerad hos Dropbox.
+281	från appens Configuration hos Box
+282	Ange klient-id och klienthemlighet. Omdirigeringen http://localhost:53682/callback ska vara registrerad hos Box.
+283	Microsoft
+284	från appregistreringen i Microsoft Entra
+285	Ange program-id (Application ID). Appen ska vara registrerad som mobil- och skrivbordsprogram med omdirigeringen http://localhost:53682/callback.
+286	Logga in hos {0}…
+287	Inloggad. Logga in igen bara om inloggningen har gått ut.
+288	Inte inloggad än. {0}
+289	Ny mottagare…
+290	Logga in i webbläsaren som öppnades och kom sedan tillbaka hit…
+291	Ta bort mottagaren {0} och dess sparade lösenord? Historiken över sändningar behålls.
+292	Fotograf
+293	Credit
+294	Stad
+295	Land
+296	stamp_{0}
+297	 · {0} vidaresända
+298	 · {0} väntar på uppgifter
+299	Live: {0} mottagna{1}{2}
+300	Live: fel
+301	Senast: {0}
+302	krävs
+303	Mottagarens standard
+304	Ställ in kamerans FTP-överföring på server {0}, port {1}, passivt läge, användare {2}. Passiva portar {3}. Windows kan fråga om brandväggen första gången.{4}
+305	{0} kvar · 
+306	Skärpa: {0}{1} att granska
+307	Slå på skärpebedömning för jobbet? Bilderna bedöms i bakgrunden när inget annat behöver datorn. Bedömningen flaggar bara bilder att granska; den ändrar aldrig betyg, val eller avvisning.
+308	Rapport sparad: {0}
+309	Kodfil (t.ex. från Photo Mechanic)
+310	Text
+311	Inläst; spara för att använda koderna.
+312	{0} koder sparade.
+313	PNG
+314	input[name=rep-scope][value={0}]
+315	Ändrat i {0} {1}.
+316	Ingen träff.
+317	input[name=gps-scope][value={0}]
+318	gpsLang
+319	Spårlogg
+320	GPX
+321	Välj en GPX-fil först.
+322	, {0} låg utanför spåret (kontrollera tidszonen)
+323	{0} {1} fick position{2}.
+324	{0} Hämtar ortnamn …
+325	 Fel: {0}
+326	 Ortnamn ifyllda på {0}.{1}

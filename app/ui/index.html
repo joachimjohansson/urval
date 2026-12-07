@@ -538,6 +538,10 @@
     <form method="dialog">
       <h2>Inställningar</h2>
       <fieldset>
+        <legend>Språk</legend>
+        <select id="lang-select" aria-label="Språk"></select>
+      </fieldset>
+      <fieldset>
         <legend>Utseende</legend>
         <label class="check"><input type="radio" name="theme" value="dark"> Mörkt</label>
         <label class="check"><input type="radio" name="theme" value="light"> Ljust</label>
@@ -617,6 +621,7 @@
     </form>
   </dialog>
   <div id="toast" role="status" hidden></div>
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
