@@ -89,4 +89,6 @@ T = [
 ("Appnyckel (App key)", "App key", "App-Schlüssel (App key)", "Clé d'application (App key)", "Clave de aplicación (App key)", "Chiave dell'app (App key)", "Κλειδί εφαρμογής (App key)"),
 ("Klient-id (Client ID)", "Client ID", "Client-ID (Client ID)", "ID client (Client ID)", "ID de cliente (Client ID)", "ID client (Client ID)", "Αναγνωριστικό πελάτη (Client ID)"),
 ("Program-id (Application ID)", "Application ID", "Anwendungs-ID (Application ID)", "ID d'application (Application ID)", "ID de aplicación (Application ID)", "ID applicazione (Application ID)", "Αναγνωριστικό εφαρμογής (Application ID)"),
+("Enter sparar", "Enter saves", "Enter speichert", "Entrée enregistre", "Intro guarda", "Invio salva", "Το Enter αποθηκεύει"),
+("Markera bilderna som texten ska sparas på.", "Select the images the text should be saved to.", "Markieren Sie die Bilder, auf denen der Text gespeichert werden soll.", "Sélectionnez les images sur lesquelles enregistrer le texte.", "Seleccione las imágenes en las que guardar el texto.", "Selezionare le immagini su cui salvare il testo.", "Επιλέξτε τις εικόνες στις οποίες θα αποθηκευτεί το κείμενο."),
 ]

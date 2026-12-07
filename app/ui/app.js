@@ -1703,7 +1703,7 @@ invoke('text_fields').then((fs) => {
     box.append(lab);
     TEXT_FIELDS.push(f.key);
     FIELD_NAMES[f.key] = f.label;
-    if (edit) populateEditField(f.key, editPhotos);
+    if (edit) populateEditField(f.key, targets());
   }
   $('news-vars').textContent = fs.map((f) => `{${f.var}}`).join(' ');
   schedulePanel();
@@ -1783,14 +1783,17 @@ function populateEditField(field, photos) {
 
 function renderEdit() {
   const t = targets(), ids = t.map((p) => p.id);
-  const dirty = editChanges().length > 0;
+  const typed = editChanges();
   const same = edit && edit.ids.length === ids.length && ids.every((id, i) => id === edit.ids[i]);
   const previousPhoto = edit?.p.id;
-  if (!editSaving && !dirty && (!same || !editForm.contains(document.activeElement))) {
-    const p = t.find((photo) => photo === view[cur]) ?? t[0];
-    edit = p ? { ids, p, values: new Map(), label: ids.length > 1 ? `${ids.length} markerade bilder` : p.name } : null;
+  // Inskriven, osparad text följer markeringen: det som sparas hamnar på de bilder som är markerade just då.
+  if (!editSaving && (!same || (!typed.length && !editForm.contains(document.activeElement)))) {
+    const p = t.find((photo) => photo === view[cur]) ?? t[0] ?? (typed.length ? edit.p : null);
+    edit = p ? { ids, p, values: new Map(), label: ids.length > 1 ? `${ids.length} markerade bilder` : ids.length ? p.name : 'ingen bild' } : null;
     for (const f of TEXT_FIELDS) populateEditField(f, t);
+    for (const [field, value] of typed) editForm.elements[field].value = value;
   }
+  const dirty = editChanges().length > 0;
   if (!edit || edit.p.id !== previousPhoto) {
     $('conflicts').replaceChildren();
     $('meta').replaceChildren();
@@ -1805,6 +1808,12 @@ function renderEdit() {
 }
 
 editForm.oninput = editForm.onchange = renderEdit;
+// Enter sparar även i bildtexten och i listrutorna (radbrytningar sparas ändå som mellanslag, se fields::normalize).
+editForm.onkeydown = (e) => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !e.target.matches('textarea, select')) return;
+  e.preventDefault();
+  editForm.requestSubmit();
+};
 $('edit-discard').onclick = () => { edit = null; schedulePanel(); };
 
 async function renderPanel() {
@@ -1895,8 +1904,10 @@ async function resolveConflict(c, keepTheirs) {
 
 editForm.onsubmit = async (e) => {
   e.preventDefault();
+  renderEdit();
   const changes = editChanges();
   if (!changes.length || editSaving || jobOpening) return;
+  if (!edit.ids.length) return toast('Markera bilderna som texten ska sparas på.');
   const draft = edit;
   editSaving = true;
   renderEdit();
@@ -2901,7 +2912,7 @@ $('rep-close').onclick = () => $('replace').close();
 $('replace').querySelector('form').onsubmit = async (e) => {
   e.preventDefault();
   const scope = $('replace').querySelector('input[name=rep-scope]:checked').value;
-  const ids = (scope === 'sel' && sel.size ? view.filter((p) => sel.has(p.id)) : view).map((p) => p.id);
+  const ids = (scope === 'sel' ? view.filter((p) => sel.has(p.id)) : view).map((p) => p.id);
   try {
     const n = await invoke('replace_text', { ids, field: $('rep-field').value, find: $('rep-find').value, with: $('rep-with').value, ignoreCase: $('rep-case').checked });
     $('rep-status').textContent = n ? `Ändrat i ${n} ${n > 1 ? 'bilder' : 'bild'}.` : 'Ingen träff.';
@@ -2933,7 +2944,7 @@ $('gps').querySelector('form').onsubmit = async (e) => {
   e.preventDefault();
   if (!gpsFiles.length) { $('gps-status').textContent = 'Välj en GPX-fil först.'; return; }
   const scope = $('gps').querySelector('input[name=gps-scope]:checked').value;
-  const ids = (scope === 'sel' && sel.size ? view.filter((p) => sel.has(p.id)) : view).map((p) => p.id);
+  const ids = (scope === 'sel' ? view.filter((p) => sel.has(p.id)) : view).map((p) => p.id);
   const run = $('gps-run');
   run.disabled = true;
   try {

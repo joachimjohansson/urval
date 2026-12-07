@@ -1540,6 +1540,7 @@ fn main() {
     install_crash_hook();
     // Före webbvyn: dess data ligger i mappen som flyttas från det gamla namnet Fotourval.
     urval_core::legacy::migrate_app_dirs();
+    std::thread::spawn(|| urval_core::video::remove_stale_jxl(&std::env::temp_dir(), std::time::Duration::from_secs(600)));
     let cache = cache::Cache::new(cache::default_dir(), 20 << 30).expect("kunde inte skapa cachemappen");
     let previews = Previews::new(cache, sched::Scheduler::default_threads(), preview::SCREEN_EDGE);
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());

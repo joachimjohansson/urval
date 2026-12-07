@@ -171,6 +171,20 @@ pub fn frame_jpeg(path: &Path, duration_ms: i64) -> Result<Vec<u8>, String> {
     Ok(out.stdout)
 }
 
+/// Tar bort `jxl_to_jpeg`s tillfälliga filer som blivit kvar för att programmet stängdes mitt i en avkodning.
+/// Åldersgränsen skyddar filer som ett annat Urval just nu avkodar.
+pub fn remove_stale_jxl(dir: &Path, min_age: std::time::Duration) {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        let ours = name.to_str().and_then(|n| n.strip_prefix("urval-")?.strip_suffix(".jxl")?.split_once('-')).is_some_and(|(pid, n)| digits(pid) && digits(n));
+        let old = || e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a >= min_age);
+        if ours && old() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 /// En JPEG XL-bild som JPEG, via FFmpeg (Adobes förlustiga DNG har sina förhandsvisningar i JPEG XL).
 pub(crate) fn jxl_to_jpeg(jxl: &[u8]) -> Result<Vec<u8>, String> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -225,6 +239,22 @@ pub fn make_proxy(path: &Path, out: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_old_leftover_jxl_files_are_removed() {
+        let dir = std::env::temp_dir().join(format!("urval-test-jxl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let names = ["urval-12-3.jxl", "urval-semester.jxl", "urval-12-3.jpg", "bild.jxl"];
+        for n in names {
+            std::fs::write(dir.join(n), b"x").unwrap();
+        }
+        let left = || names.iter().filter(|n| dir.join(n).exists()).count();
+        remove_stale_jxl(&dir, std::time::Duration::from_secs(3600));
+        assert_eq!(left(), 4, "en fil som just skrivits kan vara på väg att avkodas");
+        remove_stale_jxl(&dir, std::time::Duration::ZERO);
+        assert!(!dir.join("urval-12-3.jxl").exists());
+        assert_eq!(left(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     #[test]
     fn times_are_converted_to_local_wall_clock() {
         let base = meta::civil_ns(2026, 6, 14, 12, 0, 5);
