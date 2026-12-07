@@ -71,25 +71,28 @@ fn read(p: &Path, tags: &[&str]) -> Value {
 #[test]
 fn news_fields_sync_both_ways_through_xmp_and_templates_fill_per_image() {
     let Some(w) = job("sync") else { return };
-    w.mark("Bild ö 0.JPG", &["city=Malmö", "country=Sweden", "supp_categories=SPO; fot,SPO", "persons=Anna A, Bo B"]);
+    w.mark("Bild ö 0.JPG", &["city=Malmö", "country=Sweden", "supp_categories=SPO; fot,SPO", "persons=Anna A, Bo B", "event=Skördefest \"2026\" i Åhus"]);
     // Mall: fylls i med bildens egna värden när den sätts.
     w.mark("Bild ö 0.JPG", &["headline={STAD} firar", "object_name={fil}"]);
     w.ok(&["xmp", j(&w.job)]);
     let sc = w.job.join("Bild ö 0.JPG.xmp");
-    let x = read(&sc, &["XMP-photoshop:City", "XMP-photoshop:Headline", "XMP-dc:Title", "XMP-photoshop:SupplementalCategories", "XMP-iptcExt:PersonInImage"]);
+    let x = read(&sc, &["XMP-photoshop:City", "XMP-photoshop:Headline", "XMP-dc:Title", "XMP-photoshop:SupplementalCategories", "XMP-iptcExt:PersonInImage", "XMP-iptcExt:Event"]);
     assert_eq!(x["City"], "Malmö");
     assert_eq!(x["Headline"], "MALMÖ firar");
     assert_eq!(x["Title"], "Bild ö 0");
     assert_eq!(x["SupplementalCategories"], "SPO, fot");
     assert_eq!(x["PersonInImage"], "Anna A, Bo B");
+    assert_eq!(x["Event"], "Skördefest \"2026\" i Åhus");
 
     // Ett annat program ändrar rubriken; synken hämtar in den.
     let mut et = ExifTool::start().unwrap();
-    et.run(&["-overwrite_original".into(), "-XMP-photoshop:Headline=Ny rubrik".into(), j(&sc).into()]).unwrap();
+    et.run(&["-overwrite_original".into(), "-XMP-photoshop:Headline=Ny rubrik".into(), "-XMP-iptcExt:Event=Vårmarknad".into(), j(&sc).into()]).unwrap();
     w.ok(&["xmp", j(&w.job)]);
     let c = urval_core::db::open(&w.job).unwrap();
     let h: String = c.query_row("SELECT headline FROM file WHERE dest_rel = 'Bild ö 0.JPG'", [], |r| r.get(0)).unwrap();
     assert_eq!(h, "Ny rubrik");
+    let e: String = c.query_row("SELECT event FROM file WHERE dest_rel = 'Bild ö 0.JPG'", [], |r| r.get(0)).unwrap();
+    assert_eq!(e, "Vårmarknad");
 
     let o = w.fu(&["mark", j(&w.job), "Bild ö 0.JPG", "headline={okänd}"]);
     assert!(!o.status.success() && out(&o).contains("okänd variabel"), "{}", out(&o));

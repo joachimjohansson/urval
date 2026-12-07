@@ -1,0 +1,15 @@
+T = [
+("Tillfälle", "Event", "Ereignis", "Événement", "Evento", "Evento", "Εκδήλωση"),
+("Rubrik", "Headline", "Überschrift", "Titre", "Titular", "Titolo", "Επικεφαλίδα"),
+("Titel/slug", "Title/slug", "Titel/Slug", "Titre court (slug)", "Título/slug", "Titolo/slug", "Τίτλος/slug"),
+("Platsdetalj", "Sublocation", "Ortsdetail", "Lieu précis", "Lugar concreto", "Località specifica", "Ακριβής τοποθεσία"),
+("Region/delstat", "State/province", "Bundesland/Region", "Région/État", "Provincia/estado", "Regione/provincia", "Περιφέρεια/πολιτεία"),
+("Landskod", "Country code", "Ländercode", "Code pays", "Código de país", "Codice paese", "Κωδικός χώρας"),
+("Fotografens titel", "Creator's job title", "Funktion des Fotografen", "Fonction du photographe", "Cargo del fotógrafo", "Qualifica del fotografo", "Ιδιότητα φωτογράφου"),
+("Specialinstruktioner", "Special instructions", "Besondere Anweisungen", "Instructions spéciales", "Instrucciones especiales", "Istruzioni speciali", "Ειδικές οδηγίες"),
+("Kategori", "Category", "Kategorie", "Catégorie", "Categoría", "Categoria", "Κατηγορία"),
+("Personer i bild", "Persons shown", "Abgebildete Personen", "Personnes représentées", "Personas que aparecen", "Persone raffigurate", "Εικονιζόμενα πρόσωπα"),
+("GPS latitud", "GPS latitude", "GPS-Breitengrad", "Latitude GPS", "Latitud GPS", "Latitudine GPS", "Γεωγραφικό πλάτος GPS"),
+("GPS longitud", "GPS longitude", "GPS-Längengrad", "Longitude GPS", "Longitud GPS", "Longitudine GPS", "Γεωγραφικό μήκος GPS"),
+("Inte angiven", "Not specified", "Nicht angegeben", "Non précisé", "Sin especificar", "Non specificato", "Δεν έχει οριστεί"),
+]

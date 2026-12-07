@@ -18,7 +18,7 @@ const USAGE: &str = "Användning:
   fu preview <jobbmapp> <filnamn> [thumb|screen|full]   skriv ut sökvägen till en förhandsvisning (P0)
   fu mark <jobbmapp> <filnamn> [rating=0-5] [color=red|…|] [flag=pick|reject|] [<fält>=<värde eller mall>]…
        fält: caption keywords creator rights headline object_name city sublocation state country country_code
-             credit source byline_title instructions transmission_ref category supp_categories persons
+             credit source byline_title instructions transmission_ref category supp_categories persons event
        mall: {stad} {STAD} {land} {plats} {datum[:MMMM D]} {ap_datum} {bildtext} {fotograf} … (se fields.rs)
   fu xmp <jobbmapp>                          skriv ändringar till XMP-sidecars och hämta in ändringar från andra program
   fu conflicts <jobbmapp>                    olösta XMP-konflikter

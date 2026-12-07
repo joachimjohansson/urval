@@ -46,6 +46,7 @@ pub const TEXT_FIELDS: &[TextField] = &[
     f("category", "Kategori", "kategori", "XMP-photoshop:Category", "Category", &["IPTC:Category"], 3, false),
     f("supp_categories", "Tilläggskategorier", "tilläggskategorier", "XMP-photoshop:SupplementalCategories", "SupplementalCategories", &["IPTC:SupplementalCategories"], 32, true),
     f("persons", "Personer i bild", "personer", "XMP-iptcExt:PersonInImage", "PersonInImage", &[], 0, true),
+    f("event", "Tillfälle", "tillfälle", "XMP-iptcExt:Event", "Event", &[], 0, false),
     // Position i decimalgrader (negativ = söder/väster); `#` som nedan, så att ExifTool tar talet som det är.
     f("gps_lat", "GPS latitud", "latitud", "XMP-exif:GPSLatitude#", "GPSLatitude", &[], 0, false),
     f("gps_lon", "GPS longitud", "longitud", "XMP-exif:GPSLongitude#", "GPSLongitude", &[], 0, false),
