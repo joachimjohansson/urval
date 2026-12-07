@@ -287,3 +287,146 @@ fn clearing_a_field_in_urval_reaches_the_scan() {
     let second = scan::folder(&t.0, &mut et, &known).unwrap();
     assert_eq!((second.seen[0].fields["caption"].as_str(), second.seen[0].authoritative), ("", true));
 }
+
+// ---------- rötter och saknade filer ----------
+use std::sync::atomic::AtomicBool;
+use urval_core::register::{restore, snapshots};
+
+fn update(r: &mut Register, dir: &Path, et: &mut ExifTool) -> urval_core::register::Report {
+    r.update(dir, true, et, &AtomicBool::new(false)).unwrap()
+}
+
+fn missing(local: &Path) -> i64 {
+    let c = urval_core::rusqlite::Connection::open(local.join("register.db")).unwrap();
+    c.query_row("SELECT count(*) FROM location WHERE missing = 1", [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn removed_file_is_marked_not_deleted_and_folder_removal_too() {
+    let Some(mut et) = et() else { return };
+    let t = tmp("removed");
+    let (local, photos) = (t.0.join("reg"), t.0.join("bilder"));
+    fs::create_dir_all(photos.join("dag2")).unwrap();
+    jpeg(&photos.join("a.jpg"), 1);
+    jpeg(&photos.join("dag2").join("b.jpg"), 2);
+    tag(&mut et, &["-XMP-dc:Description=x"], &photos.join("a.jpg"));
+    let mut r = Register::open(&local).unwrap();
+    update(&mut r, &photos, &mut et);
+    assert_eq!((r.images().unwrap(), missing(&local)), (2, 0));
+    fs::remove_file(photos.join("a.jpg")).unwrap();
+    fs::remove_dir_all(photos.join("dag2")).unwrap();
+    let rep = update(&mut r, &photos, &mut et);
+    assert_eq!((rep.missing, r.images().unwrap(), missing(&local)), (2, 2, 2));
+}
+
+#[test]
+fn unreachable_folder_marks_nothing() {
+    let Some(mut et) = et() else { return };
+    let t = tmp("unreachable");
+    let (local, photos) = (t.0.join("reg"), t.0.join("bilder"));
+    fs::create_dir_all(&photos).unwrap();
+    jpeg(&photos.join("a.jpg"), 1);
+    let mut r = Register::open(&local).unwrap();
+    update(&mut r, &photos, &mut et);
+    fs::rename(&photos, t.0.join("urkopplad")).unwrap();
+    let rep = update(&mut r, &photos, &mut et);
+    assert_eq!((rep.errors.len(), rep.missing, missing(&local)), (1, 0, 0));
+}
+
+#[test]
+fn moved_file_is_relinked() {
+    let Some(mut et) = et() else { return };
+    let t = tmp("moved");
+    let (local, photos) = (t.0.join("reg"), t.0.join("bilder"));
+    fs::create_dir_all(photos.join("ny")).unwrap();
+    jpeg(&photos.join("a.jpg"), 1);
+    tag(&mut et, &["-EXIF:DateTimeOriginal=2020:01:02 03:04:05", "-EXIF:SerialNumber=42"], &photos.join("a.jpg"));
+    let mut r = Register::open(&local).unwrap();
+    update(&mut r, &photos, &mut et);
+    fs::rename(photos.join("a.jpg"), photos.join("ny").join("a.jpg")).unwrap();
+    update(&mut r, &photos, &mut et);
+    assert_eq!((r.images().unwrap(), missing(&local)), (1, 1));
+}
+
+#[test]
+fn roots_are_not_added_twice() {
+    let t = tmp("roots");
+    let (local, photos) = (t.0.join("reg"), t.0.join("bilder"));
+    fs::create_dir_all(photos.join("dag2")).unwrap();
+    let mut r = Register::open(&local).unwrap();
+    r.add_root(&photos, false).unwrap();
+    r.add_root(&photos, true).unwrap();
+    r.add_root(&photos.join("dag2"), false).unwrap();
+    let roots = r.roots().unwrap();
+    assert_eq!(roots.len(), 1);
+    assert!(roots[0].recursive && roots[0].connected);
+    r.remove_root(&roots[0].volume, &roots[0].path).unwrap();
+    assert!(r.roots().unwrap().is_empty());
+}
+
+// ---------- ögonblicksbild, återställning och inställningar ----------
+
+fn sample(local: &Path) -> Register {
+    let mut r = Register::open(local).unwrap();
+    r.apply(&[seen("A", r"\img.jpg", &[("caption", "a"), ("persons", "Någon")])]).unwrap();
+    r.apply(&[seen("A", r"\img.jpg", &[("caption", "b")])]).unwrap();
+    r
+}
+
+#[test]
+fn restore_gives_back_the_same_rows() {
+    let t = tmp("restore");
+    let (local, cloud) = (t.0.join("reg"), t.0.join("moln"));
+    let r = sample(&local);
+    assert!(r.snapshot(&cloud, "DATOR", "2026-01-02").unwrap());
+    let (image, history, jsonl) = (r.image("A", r"\img.jpg").unwrap(), r.history().unwrap(), r.jsonl().unwrap());
+    drop(r);
+    fs::remove_dir_all(&local).unwrap();
+    let found = snapshots(&cloud);
+    assert_eq!(found.len(), 1);
+    assert_eq!(restore(&local, &found[0]).unwrap(), 1);
+    let r = Register::open(&local).unwrap();
+    assert_eq!((r.image("A", r"\img.jpg").unwrap(), r.history().unwrap(), r.jsonl().unwrap()), (image, history, jsonl.clone()));
+    assert_eq!(fs::read_to_string(cloud.join("Urval-register").join("DATOR.jsonl")).unwrap(), jsonl);
+    assert_eq!(jsonl.lines().count(), 1);
+    assert!(jsonl.contains("Någon"));
+    assert!(restore(&local, &found[0]).is_err(), "ett register med innehåll ersätts inte");
+}
+
+#[test]
+fn empty_register_never_writes_and_thirty_snapshots_are_kept() {
+    let t = tmp("keep");
+    let (local, cloud) = (t.0.join("reg"), t.0.join("moln"));
+    let empty = Register::open(&t.0.join("tomt")).unwrap();
+    assert!(!empty.snapshot(&cloud, "DATOR", "2026-01-01").unwrap());
+    assert!(snapshots(&cloud).is_empty());
+    let r = sample(&local);
+    r.snapshot(&cloud, "ANNAN", "2020-01-01").unwrap();
+    for day in 1..=31 {
+        r.snapshot(&cloud, "DATOR", &format!("2026-01-{day:02}")).unwrap();
+    }
+    let names: Vec<String> = snapshots(&cloud).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names.len(), 31);
+    assert_eq!(names[0], "DATOR-2026-01-31.db");
+    assert!(names.contains(&"ANNAN-2020-01-01.db".to_string()) && !names.contains(&"DATOR-2026-01-01.db".to_string()));
+}
+
+#[test]
+fn settings_survive_restore() {
+    let t = tmp("settings");
+    let (local, cloud, conf) = (t.0.join("reg"), t.0.join("moln"), t.0.join("conf"));
+    fs::create_dir_all(conf.join("profiler")).unwrap();
+    fs::write(conf.join("koder.txt"), "a\tb").unwrap();
+    fs::write(conf.join("profiler").join("min.json"), "egen").unwrap();
+    let set = [(conf.join("koder.txt"), "kodersättningar.txt"), (conf.join("profiler"), "profiles")];
+    let r = sample(&local);
+    r.snapshot_with(&cloud, "DATOR", "2026-01-02", &set).unwrap();
+    drop(r);
+    fs::remove_dir_all(&local).unwrap();
+    fs::remove_file(conf.join("koder.txt")).unwrap();
+    fs::write(conf.join("profiler").join("min.json"), "förval").unwrap();
+    urval_core::register::restore_with(&local, &snapshots(&cloud)[0], &set).unwrap();
+    assert_eq!(fs::read_to_string(conf.join("koder.txt")).unwrap(), "a\tb");
+    assert_eq!(fs::read_to_string(conf.join("profiler").join("min.json")).unwrap(), "egen");
+    assert_eq!(fs::read_to_string(conf.join("profiler").join("min.json.före-återställning")).unwrap(), "förval");
+}
