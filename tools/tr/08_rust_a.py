@@ -84,7 +84,7 @@ T = [
 ("upphovsrätt", "copyright", "Urheberrecht", "droit d'auteur", "derechos de autor", "diritti d'autore", "πνευματικά δικαιώματα"),
 ("Källa (Source)", "Source", "Quelle (Source)", "Source", "Fuente (Source)", "Fonte (Source)", "Πηγή (Source)"),
 ("källa", "source", "Quelle", "source", "fuente", "fonte", "πηγή"),
-("Sändningsreferens", "Transmission reference", "Übertragungsreferenz", "Référence de transmission", "Referencia de transmisión", "Riferimento di trasmissione", "Αναφορά μετάδοσης"),
+("Sändningsreferens", "Transmission reference", "Übertragungs­referenz", "Référence de transmission", "Referencia de transmisión", "Riferimento di trasmissione", "Αναφορά μετάδοσης"),
 ("sändningsref", "transmission ref", "Übertragungsref.", "réf. de transmission", "ref. de transmisión", "rif. di trasmissione", "αναφ. μετάδοσης"),
 ("Tilläggskategorier", "Supplemental categories", "Zusätzliche Kategorien", "Catégories supplémentaires", "Categorías suplementarias", "Categorie supplementari", "Συμπληρωματικές κατηγορίες"),
 ("tilläggskategorier", "supplemental categories", "zusätzliche Kategorien", "catégories supplémentaires", "categorías suplementarias", "categorie supplementari", "συμπληρωματικές κατηγορίες"),

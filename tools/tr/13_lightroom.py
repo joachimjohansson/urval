@@ -17,4 +17,5 @@ T = [
 ("Backsteg", "Backspace", "Rücktaste", "Retour arrière", "Retroceso", "Backspace", "Backspace"),
 ("Skift", "Shift", "Umschalt", "Maj", "Mayús", "Maiusc", "Shift"),
 ("Ange en leveransmapp.", "Choose a delivery folder.", "Geben Sie einen Lieferordner an.", "Indiquez un dossier de livraison.", "Indica una carpeta de entrega.", "Indica una cartella di consegna.", "Ορίστε φάκελο παράδοσης."),
+("flera skiljs med komma", "separate several with commas", "mehrere durch Komma trennen", "séparés par des virgules", "separados por comas", "separati da virgole", "χωρίστε με κόμμα"),
 ]
