@@ -7,7 +7,7 @@ T = [
 ("Vidaresänd", "Forward", "Weiterleiten", "Transférer", "Reenviar", "Inoltra", "Προώθηση"),
 ("Skicka vidare automatiskt", "Forward automatically", "Automatisch weiterleiten", "Transférer automatiquement", "Reenviar automáticamente", "Inoltra automaticamente", "Αυτόματη προώθηση"),
 ("Till", "To", "An", "Vers", "A", "A", "Προς"),
-("Bara valda (T)", "Picked only (T)", "Nur ausgewählte (T)", "Retenues uniquement (T)", "Solo las elegidas (T)", "Solo le scelte (T)", "Μόνο οι επιλεγμένες (T)"),
+("Bara valda (P)", "Picked only (P)", "Nur ausgewählte (P)", "Retenues uniquement (P)", "Solo las elegidas (P)", "Solo le scelte (P)", "Μόνο οι επιλεγμένες (P)"),
 ("Minst betyg", "Minimum rating", "Mindestbewertung", "Note minimale", "Valoración mínima", "Valutazione minima", "Ελάχιστη βαθμολογία"),
 ("Inget krav", "No requirement", "Keine Anforderung", "Aucune exigence", "Sin requisito", "Nessun requisito", "Καμία απαίτηση"),
 ("Bara med bildtext", "Only with a caption", "Nur mit Bildunterschrift", "Uniquement avec légende", "Solo con pie de foto", "Solo con didascalia", "Μόνο με λεζάντα"),
