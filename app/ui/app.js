@@ -1862,6 +1862,13 @@ function saveEdit() {
 function save(draft, changes) {
   if (!changes.length || jobOpening) return saveChain;
   if (!draft.ids.length) { toast('Markera bilderna som texten ska sparas på.'); return saveChain; }
+  // Landskoden följer landet, vare sig det kom från ortsförslaget eller skrevs för hand.
+  const land = changes.find(([field]) => field === 'country');
+  if (land && !changes.some(([field]) => field === 'country_code')) {
+    const code = countryCode(land[1]);
+    changes = [...changes, ['country_code', code]];
+    if (draft === edit) editForm.elements.country_code.value = code;
+  }
   const before = changes.map(([field]) => draft.values.get(field));
   for (const [field, value] of changes) draft.values.set(field, value); // så att inget sparas två gånger
   saving++;
@@ -1889,6 +1896,24 @@ function save(draft, changes) {
   const city = changes.find(([field]) => field === 'city');
   if (city) saveChain.then(() => suggestPlace(draft.ids.slice(), city[1].trim()));
   return saveChain;
+}
+
+let countryCodes;
+/// ISO-koden för ett land skrivet på svenska, engelska eller programmets språk; tom om namnet är okänt.
+function countryCode(name) {
+  if (!countryCodes) {
+    countryCodes = new Map([['usa', 'US'], ['england', 'GB'], ['holland', 'NL']]);
+    const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+    for (const lang of ['sv', 'en', window.__lang ?? 'sv']) {
+      const names = new Intl.DisplayNames([lang], { type: 'region', fallback: 'none' });
+      for (const code of letters.flatMap((a) => letters.map((b) => a + b))) {
+        const known = names.of(code);
+        // Utgångna koder (UK, DD, BU) hoppas över, annars skriver de över de gällande.
+        if (known && new Intl.Locale(`und-${code}`).region === code) countryCodes.set(known.toLocaleLowerCase(), code);
+      }
+    }
+  }
+  return countryCodes.get(name.trim().toLocaleLowerCase()) ?? '';
 }
 
 function renderSaveState() {

@@ -248,39 +248,51 @@ fn start_xmp_sync(dirs: Vec<PathBuf>, gen: u64, current: Arc<AtomicU64>, status:
     std::thread::spawn(move || {
         let mut et: Option<ExifTool> = None;
         let mut connections = HashMap::<PathBuf, Connection>::new();
+        // Kvar att skriva per mapp, så att räknaren gäller alla och kan räkna ner medan en mapp skrivs.
+        let mut left = vec![0; dirs.len()];
+        let report = |left: &[i64]| {
+            let mut s = status.lock().unwrap();
+            if current.load(Ordering::SeqCst) == gen { s.pending = left.iter().sum(); }
+        };
         while current.load(Ordering::SeqCst) == gen {
-            let (mut pending, mut conflicts, mut pulled, mut error) = (0, 0, 0, None);
-            for dir in &dirs {
-                if current.load(Ordering::SeqCst) != gen { return; }
-                if !dir.is_dir() { connections.remove(dir); continue; }
-                let r = (|| -> Result<_, String> {
-                    let c = match connections.entry(dir.clone()) {
-                        std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                        std::collections::hash_map::Entry::Vacant(entry) => entry.insert(db::open(dir).map_err(|e| e.to_string())?),
-                    };
-                    if et.is_none() {
-                        et = Some(ExifTool::start().map_err(|e| e.to_string())?);
-                    }
-                    let mut rep = xmp::sync(c, dir, et.as_mut().unwrap())?;
-                    // Efter synken (andras sidecarfiler är då lästa); det som ändras skrivs nästa varv.
-                    rep.pulled += urval_core::stamp::apply(c, dir, &urval_core::stamp::load(), et.as_mut().unwrap())?;
-                    let (p, k) = xmp::pending(c).map_err(|e| e.to_string())?;
-                    Ok((p, k, rep))
-                })();
-                match r {
-                    Ok((p, k, rep)) => {
-                        pending += p;
-                        conflicts += k;
-                        pulled += rep.pulled;
-                        if let Some(e) = rep.errors.first() { error = Some(e.clone()); }
-                    }
-                    Err(e) => { error = Some(format!("{}: {e}", dir.display())); et = None; }
+            let (mut conflicts, mut pulled, mut error) = (0, 0, None);
+            // Först fotograf och bildtext i alla mappar (så att varje fil skrivs en gång), sedan synken.
+            for write in [false, true] {
+                for (i, dir) in dirs.iter().enumerate() {
+                    if current.load(Ordering::SeqCst) != gen { return; }
+                    if !dir.is_dir() { connections.remove(dir); left[i] = 0; continue; }
+                    let r = (|| -> Result<(), String> {
+                        let c = match connections.entry(dir.clone()) {
+                            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                            std::collections::hash_map::Entry::Vacant(entry) => entry.insert(db::open(dir).map_err(|e| e.to_string())?),
+                        };
+                        if et.is_none() {
+                            et = Some(ExifTool::start().map_err(|e| e.to_string())?);
+                        }
+                        let et = et.as_mut().unwrap();
+                        if write {
+                            let rep = xmp::sync_with(c, dir, et, &mut |n| {
+                                left[i] = (left[i] - n as i64).max(0);
+                                report(&left);
+                            })?;
+                            pulled += rep.pulled;
+                            if let Some(e) = rep.errors.first() { error = Some(e.clone()); }
+                        } else {
+                            // En sidecar som synken inte läst än väntar till nästa varv.
+                            pulled += urval_core::stamp::apply(c, dir, &urval_core::stamp::load(), et)?;
+                        }
+                        let (p, k) = xmp::pending(c).map_err(|e| e.to_string())?;
+                        left[i] = p;
+                        if write { conflicts += k; }
+                        Ok(())
+                    })();
+                    if let Err(e) = r { error = Some(format!("{}: {e}", dir.display())); et = None; }
+                    report(&left);
                 }
             }
             {
                 let mut s = status.lock().unwrap();
                 if current.load(Ordering::SeqCst) != gen { return; }
-                s.pending = pending;
                 s.conflicts = conflicts;
                 s.error = error;
                 if pulled > 0 { s.pulled += 1; }

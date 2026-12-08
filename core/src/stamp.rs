@@ -153,7 +153,7 @@ fn record(job: &Path, changes: &[Change], et: &mut ExifTool) -> Result<(), Strin
     let embedded: HashMap<String, &Change> = overwritten.iter().filter(|w| crate::xmp::embeds(&w.rel)).map(|w| (job.join(&w.rel).to_string_lossy().replace('\\', "/").to_lowercase(), *w)).collect();
     let paths: Vec<String> = overwritten.iter().filter(|w| crate::xmp::embeds(&w.rel)).map(|w| job.join(&w.rel).to_string_lossy().into_owned()).collect();
     for chunk in paths.chunks(50) {
-        let mut args: Vec<String> = ["-j", "-sep", ", ", "-G1", "-XMP-dc:Creator", "-XMP-dc:Rights", "-IFD0:Artist", "-IFD0:Copyright", "-IPTC:By-line", "-IPTC:CopyrightNotice"].iter().map(|s| s.to_string()).collect();
+        let mut args: Vec<String> = ["-j", "-sep", ", ", "-G1", "-XMP-dc:Creator", "-XMP-dc:Rights", "-ExifIFD:Photographer", "-IFD0:Artist", "-IFD0:Copyright", "-IPTC:By-line", "-IPTC:CopyrightNotice"].iter().map(|s| s.to_string()).collect();
         args.extend(chunk.iter().cloned());
         let out = et.run(&args).map_err(|e| e.to_string())?;
         let found: serde_json::Value = serde_json::from_str(&out.stdout).map_err(|e| format!("ExifTool-JSON: {e}"))?;

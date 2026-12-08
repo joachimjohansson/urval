@@ -140,6 +140,23 @@ fn write_many(et: &mut ExifTool, paths: &[&Path], fields: &Fields) -> Result<(),
             args.push("-XMP-xmpRights:Marked=True".into());
         }
     }
+    // I själva bildfilen även EXIF- och IPTC-taggarna, där många program letar efter fotografen.
+    let image = paths.first().is_some_and(|p| !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xmp")));
+    for key in ["creator", "rights"] {
+        let Some(v) = fields.get(key) else { continue };
+        if key == "creator" {
+            args.push(format!("-XMP-exifEX:Photographer={v}"));
+        }
+        if image {
+            args.extend(fields::get(key).unwrap().iim.iter().map(|t| format!("-{t}={v}")));
+            if key == "creator" {
+                args.push(format!("-ExifIFD:Photographer={v}"));
+            }
+            if !v.is_ascii() {
+                args.push("-IPTC:CodedCharacterSet=UTF8".into()); // annars blir å, ä och ö fel i IPTC
+            }
+        }
+    }
     args.extend(paths.iter().map(|p| p.to_string_lossy().into_owned()));
     let o = et.run(&args).map_err(|e| e.to_string())?;
     let errs: Vec<&String> = o.errors.iter().filter(|e| !e.starts_with("Warning")).collect();
@@ -217,8 +234,18 @@ pub fn sync(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Report,
     sync_held(c, job, et)
 }
 
+/// Som `sync`; `progress` får antalet filer varje gång ett paket är skrivet och sparat i katalogen.
+pub fn sync_with(c: &mut Connection, job: &Path, et: &mut ExifTool, progress: &mut dyn FnMut(usize)) -> Result<Report, String> {
+    let _g = exclusive();
+    sync_files(c, job, et, progress)
+}
+
 /// Som `sync`, för den som redan håller `exclusive()`.
 pub fn sync_held(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Report, String> {
+    sync_files(c, job, et, &mut |_| {})
+}
+
+fn sync_files(c: &mut Connection, job: &Path, et: &mut ExifTool, progress: &mut dyn FnMut(usize)) -> Result<Report, String> {
     // Under ett namnbyte flyttas filerna; en sidecar får inte skrivas till ett namn som håller på att ändras.
     if crate::rename::lock_path(job).exists() {
         return Ok(Report::default());
@@ -338,7 +365,7 @@ pub fn sync_held(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Re
     for (i, w) in pending.iter().enumerate().filter(|(_, w)| !w.to_write.is_empty()) {
         groups.entry(&w.to_write).or_default().push(i);
     }
-    let chunks: Vec<(&Fields, &[usize])> = groups.iter().flat_map(|(f, idx)| idx.chunks(100).map(move |c| (*f, c))).collect();
+    let chunks: Vec<(&Fields, &[usize])> = groups.iter().flat_map(|(f, idx)| idx.chunks(25).map(move |c| (*f, c))).collect();
     // Ett paket: sidecars, sedan själva filen för dem som bäddar in. Fel per fil, i paketets ordning.
     let run = |et: &mut ExifTool, (fields, chunk): (&Fields, &[usize])| -> Vec<(usize, String)> {
         let mut errs = vec![];
@@ -359,63 +386,68 @@ pub fn sync_held(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Re
         }
         errs
     };
+    // Det som inte ska skrivas är klart direkt.
+    let unchanged: Vec<usize> = (0..pending.len()).filter(|&i| pending[i].to_write.is_empty()).collect();
+    commit(c, &pending, &unchanged, vec![], &mut rep)?;
     // ExifTool skriver en fil i taget (cirka 8 ms för en sidecar och 18 ms för en JPEG med realtidsskydd på), så stora
     // mängder fördelas på fler ExifTool-processer. Under 200 filer lönar det sig inte att starta dem.
+    // Varje paket sparas i katalogen när det är skrivet, så att ett avbrott inte kostar allt.
     let total: usize = chunks.iter().map(|c| c.1.len()).sum();
-    let errs: Vec<(usize, String)> = if total < 200 {
-        chunks.into_iter().flat_map(|c| run(et, c)).collect()
+    if total < 200 {
+        for chunk in &chunks {
+            let errs = run(et, *chunk);
+            commit(c, &pending, chunk.1, errs, &mut rep)?;
+            progress(chunk.1.len());
+        }
     } else {
-        let workers = 4.min(chunks.len());
         let next = std::sync::atomic::AtomicUsize::new(0);
-        std::thread::scope(|s| {
-            let hs: Vec<_> = (0..workers)
-                .map(|_| {
-                    s.spawn(|| {
-                        let mut own = match ExifTool::start() {
-                            Ok(e) => e,
-                            Err(e) => return vec![(usize::MAX, format!("ExifTool: {e}"))],
-                        };
-                        let mut out = vec![];
-                        loop {
-                            let k = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                            let Some(c) = chunks.get(k) else { break };
-                            out.extend(run(&mut own, *c));
+        let (send, results) = std::sync::mpsc::channel::<(&[usize], Vec<(usize, String)>)>();
+        std::thread::scope(|s| -> Result<(), String> {
+            for _ in 0..4.min(chunks.len()) {
+                let (send, run, chunks, next) = (send.clone(), &run, &chunks, &next);
+                s.spawn(move || {
+                    let mut own = match ExifTool::start() {
+                        Ok(e) => e,
+                        Err(e) => return drop(send.send((&[], vec![(usize::MAX, format!("ExifTool: {e}"))]))),
+                    };
+                    while let Some(chunk) = chunks.get(next.fetch_add(1, std::sync::atomic::Ordering::SeqCst)) {
+                        if send.send((chunk.1, run(&mut own, *chunk))).is_err() {
+                            break; // katalogen gick inte att spara: skriv inte mer
                         }
-                        out
-                    })
-                })
-                .collect();
-            hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
-        })
-    };
-    let mut failed = vec![false; pending.len()];
-    for (i, e) in errs {
-        if let Some(f) = failed.get_mut(i) {
-            *f = true;
-        }
-        rep.errors.push(e);
+                    }
+                });
+            }
+            drop(send);
+            for (idx, errs) in results {
+                commit(c, &pending, idx, errs, &mut rep)?;
+                progress(idx.len());
+            }
+            Ok(())
+        })?;
     }
+    Ok(rep)
+}
 
-    // Steg 3: katalogen i en transaktion (en väntan på disken i stället för fyra per fil).
+/// För in de skrivna filerna (`idx` i `pending`) i katalogen i en transaktion. De med fel står kvar som ändrade.
+fn commit(c: &mut Connection, pending: &[Pending], idx: &[usize], errs: Vec<(usize, String)>, rep: &mut Report) -> Result<(), String> {
+    let failed: Vec<usize> = errs.iter().map(|e| e.0).collect();
+    rep.errors.extend(errs.into_iter().map(|e| e.1));
     let tx = c.transaction().map_err(|e| e.to_string())?;
-    for (w, failed) in pending.iter_mut().zip(failed) {
-        if failed {
-            continue;
-        }
+    for w in idx.iter().filter(|i| !failed.contains(i)).map(|&i| &pending[i]) {
+        let mut seen = w.seen.clone();
         if !w.to_write.is_empty() {
             if w.exists { rep.written += 1 } else { rep.created += 1 }
             if let Some(f) = &w.embed {
                 embedded(&tx, w.id, f)?;
             }
-            w.seen.extend(w.to_write.clone());
+            seen.extend(w.to_write.clone());
         }
         if w.sidecar.exists() {
-            save_state(&tx, w.id, &w.rel, &w.sidecar, &w.seen, &w.new_base)?;
+            save_state(&tx, w.id, &w.rel, &w.sidecar, &seen, &w.new_base)?;
         }
         tx.execute("UPDATE file SET xmp_dirty = 0 WHERE id = ?1", [w.id]).map_err(|e| e.to_string())?;
     }
-    tx.commit().map_err(|e| e.to_string())?;
-    Ok(rep)
+    tx.commit().map_err(|e| e.to_string())
 }
 
 /// En fil som synken ska skriva och sedan föra in i katalogen.

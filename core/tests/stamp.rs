@@ -151,3 +151,42 @@ fn an_interrupted_write_is_finished_in_the_image_too() {
         assert_eq!(exif(&mut et, &["-s3", "-XMP-photoshop:City"], &j.join(format!("IMG_{k:04}.JPG"))).trim(), "Oslo", "IMG_{k:04}");
     }
 }
+
+#[test]
+fn progress_is_saved_and_reported_while_the_files_are_written() {
+    let Some((_t, j)) = job("framsteg", 60) else { return };
+    let mut et = ExifTool::start().unwrap();
+    let mut c = db::open(&j).unwrap();
+    xmp::sync(&mut c, &j, &mut et).unwrap();
+    let id = ids(&c);
+    query::set_text(&mut c, &id, "city", "Oslo").unwrap();
+    let (mut done, mut left) = (0, vec![]);
+    xmp::sync_with(&mut c, &j, &mut et, &mut |n| {
+        done += n;
+        // En egen anslutning ser det som redan är sparat, som programmet gör efter ett avbrott.
+        left.push(xmp::pending(&db::open(&j).unwrap()).unwrap().0);
+    })
+    .unwrap();
+    assert_eq!(done, 60);
+    assert_eq!(left, [35, 10, 0]);
+}
+
+#[test]
+fn the_name_is_also_the_photographer_in_the_tags_other_programs_read() {
+    let Some((_t, j)) = job("fotograf", 1) else { return };
+    let mut et = ExifTool::start().unwrap();
+    let mut c = db::open(&j).unwrap();
+    xmp::sync(&mut c, &j, &mut et).unwrap();
+    let s = Settings { name: "Åke Fotograf".into(), ..Settings::default() };
+    stamp::apply(&mut c, &j, &s, &mut et).unwrap();
+    let rep = xmp::sync(&mut c, &j, &mut et).unwrap();
+    assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+    let image = j.join("IMG_0000.JPG");
+    for tag in ["-IFD0:Artist", "-IPTC:By-line", "-ExifIFD:Photographer", "-XMP-exifEX:Photographer"] {
+        assert_eq!(exif(&mut et, &["-s3", tag], &image).trim(), "Åke Fotograf", "{tag}");
+    }
+    assert_eq!(exif(&mut et, &["-s3", "-XMP-exifEX:Photographer"], &j.join("IMG_0000.JPG.xmp")).trim(), "Åke Fotograf");
+    for tag in ["-IFD0:Copyright", "-IPTC:CopyrightNotice"] {
+        assert!(exif(&mut et, &["-s3", tag], &image).contains("Åke Fotograf"), "{tag}");
+    }
+}
