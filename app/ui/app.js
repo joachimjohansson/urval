@@ -38,6 +38,14 @@ function toast(msg, ms = 4000, error = false) {
 
 const fail = (msg, ms) => toast(msg, ms, true);
 
+let lastKey = -1e9;
+addEventListener('keydown', () => { lastKey = performance.now(); }, true);
+const showModal = HTMLDialogElement.prototype.showModal;
+HTMLDialogElement.prototype.showModal = function () {
+  this.classList.toggle('instant', performance.now() - lastKey < 500);
+  showModal.call(this);
+};
+
 // Fel som annars bara skulle synas i konsolen (t.ex. i en async-knapp) visas för användaren.
 // ResizeObserver-varningen är ofarlig (webbläsaren skjuter bara upp en mätning) och visas inte.
 // Användaren får ett vanligt ord och vad som hjälper; tekniken hamnar i konsolen.
@@ -52,7 +60,7 @@ function status() {
   $('count').textContent = jobVersion ? `${view.length} av ${all.length} bilder${selection}` : 'Inget jobb öppet';
   const current = $('current');
   current.textContent = p
-    ? [p.pair?.length ? `${p.name} + ${p.pair.map((n) => n.slice(n.lastIndexOf('.') + 1).toUpperCase()).join(' + ')}` : p.name, `${p.time}${p.estimated ? ' (uppskattad)' : ''}`, p.camera, '★'.repeat(p.rating) || '–', p.flag === 'pick' ? 'vald' : p.flag === 'reject' ? 'avvisad' : ''].filter(Boolean).join(' · ')
+    ? [p.pair?.length ? `${p.name} + ${p.pair.map((n) => n.slice(n.lastIndexOf('.') + 1).toUpperCase()).join(' + ')}` : p.name, `${p.time.slice(0, 19)}${p.estimated ? ' (uppskattad)' : ''}`, p.camera, '★'.repeat(p.rating), p.flag === 'pick' ? 'vald' : p.flag === 'reject' ? 'avvisad' : ''].filter(Boolean).join(' · ')
     : '';
   current.title = current.textContent;
   for (const [id, flag] of [['mark-pick', 'pick'], ['mark-reject', 'reject']]) {
@@ -150,6 +158,11 @@ function paint(el, p, i) {
   el.classList.toggle('sel', sel.has(p.id));
   el.classList.toggle('reject', p.flag === 'reject');
   el.classList.toggle('writing', writing.has(p.id));
+  el.id = `cell-${p.id}`;
+  el.setAttribute('role', 'option');
+  el.setAttribute('aria-selected', String(sel.has(p.id)));
+  el.setAttribute('aria-label', [p.name, p.flag === 'pick' ? 'vald' : p.flag === 'reject' ? 'avvisad' : '', p.rating ? `${p.rating} ${p.rating > 1 ? 'stjärnor' : 'stjärna'}` : '', COLOR_NAME[p.color] ?? ''].filter(Boolean).join(' · '));
+  if (i === cur) grid.setAttribute('aria-activedescendant', el.id);
   const label = el.children[2];
   label.textContent = filename(p.name);
   label.title = p.name;
@@ -607,8 +620,9 @@ function resizeCells(step) {
 }
 // Tab döljer och visar båda sidopanelerna, som i Lightroom.
 function togglePanels() {
-  const hide = !folded.left || (!folded.right && panelOpen);
-  if (folded.left !== hide) toggleSide('left');
+  const left = narrow.matches ? document.body.classList.contains('show-left') : !folded.left;
+  const hide = left || (!folded.right && panelOpen);
+  if (left === hide) toggleSide('left');
   if (hide ? !folded.right && panelOpen : folded.right) toggleSide('right');
 }
 
@@ -897,15 +911,19 @@ renderRecentFolders();
 // ---------- sidopaneler som fälls in och ut ----------
 const folded = { left: false, right: false };
 try { for (const side of Object.keys(folded)) folded[side] = localStorage.getItem(`hide-${side}`) === '1'; } catch { /* standard */ }
+const narrow = matchMedia('(max-width: 900px)');
+narrow.addEventListener('change', () => applyFold());
 function applyFold() {
   for (const side of Object.keys(folded)) {
     document.body.classList.toggle(`hide-${side}`, folded[side]);
-    $(`toggle-${side}`).setAttribute('aria-pressed', String(!folded[side]));
+    const shown = side === 'left' && narrow.matches ? document.body.classList.contains('show-left') : !folded[side];
+    $(`toggle-${side}`).setAttribute('aria-pressed', String(shown));
   }
 }
 function toggleSide(side) {
   // Högerspalten är metadatapanelen: är den avstängd ska knappen slå på den, inte fälla in tomrum.
   if (side === 'right' && !panelOpen && !folded.right) return togglePanel();
+  if (side === 'left' && narrow.matches) { document.body.classList.toggle('show-left'); folded.left = false; return applyFold(); }
   folded[side] = !folded[side];
   try { localStorage.setItem(`hide-${side}`, folded[side] ? 1 : 0); } catch { /* bara den här gången */ }
   applyFold();
@@ -2480,7 +2498,7 @@ async function expPreview() {
   const skipped = p.skipped ? ` ${p.skipped} är redan skickade dit och hoppas över.` : '';
   $('exp-summary').textContent = p.files ? `${p.photos} ${p.photos === 1 ? 'bild' : 'bilder'}, ${p.files} ${p.files === 1 ? 'fil' : 'filer'}.${check}${skipped}` : skipped.trim();
   const items = [
-    ...p.problems.map((x) => el('li', '', x)),
+    ...p.problems.map((x) => (x === 'ange en leveransmapp' ? el('li', 'hint', 'Ange en leveransmapp.') : el('li', '', x))),
     ...p.issues.filter((i) => i.error).map((i) => el('li', '', `${i.file}: ${i.message}`)),
     ...p.issues.filter((i) => !i.error).map((i) => el('li', 'warn', `${i.file}: ${i.message}`)),
   ];

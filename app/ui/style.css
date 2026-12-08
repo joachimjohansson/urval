@@ -100,9 +100,6 @@ dialog form { display: flex; flex-direction: column; gap: 8px; }
 .duplicate-files li { overflow-wrap: anywhere; }
 .duplicates-actions { flex-wrap: wrap; }
 #duplicates-more { margin: 4px 5px 9px; }
-@media (prefers-reduced-motion: no-preference) {
-  #duplicates-run:active:not(:disabled) { transform: scale(.98); }
-}
 .grow { flex: 1; }
 .ren-inputs { justify-content: stretch; align-items: flex-end; }
 .ren-inputs label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
@@ -252,9 +249,8 @@ dialog table.keys td { color: var(--muted); padding: 4px 0; }
 #current { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 #help { flex: none; background: none; border: 0; padding: 0; color: inherit; }
 #help:hover { color: var(--text); text-decoration: underline; }
-#toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: var(--toast); color: var(--text); border: 1px solid var(--red); padding: 8px 14px; border-radius: 6px; }
+#toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: var(--dialog); color: var(--text); border: 1px solid var(--field-line); padding: 8px 14px; border-radius: 6px; }
 
-@media (prefers-reduced-motion: no-preference) { #grid { scroll-behavior: auto; } }
 
 /* Skärpebedömning (steg 12): den skarpaste regionen i en flaggad bild. */
 #sharp-region { position: absolute; border: 2px dashed var(--yellow); border-radius: 2px; pointer-events: none; box-shadow: 0 0 0 1px var(--backdrop); }
@@ -314,11 +310,7 @@ table.keys button.link:hover { text-decoration: underline; background: none; }
 #import-dialog #import-problems { max-height: 112px; overflow-y: auto; overflow-wrap: anywhere; }
 #import-dialog button { white-space: nowrap; }
 #import-run:disabled { opacity: .55; }
-#import-run:not(:disabled):active { transform: scale(.98); }
 #import-progress { margin: 0; }
-@media (prefers-reduced-motion: reduce) {
-  #import-run:not(:disabled):active { transform: none; }
-}
 @media (max-height: 520px) {
   #import-dialog { padding: 14px; }
   #import-dialog form, .import-body, #import-options { gap: 8px; }
@@ -388,7 +380,7 @@ fieldset, .conflict, #ren-list, #q-list, .ren-example { border-radius: 10px; bor
 #badge, #stage .pane .cap { border-radius: var(--r-sm); }
 progress { border-radius: 2px; }
 #count, #current, #status, #filter-label, #meta .v, #q-list, #duplicates-status { font-variant-numeric: tabular-nums; }
-@media (max-width: 900px) { #left { display: none; } }
+@media (max-width: 900px) { body:not(.show-left) #left { display: none; } }
 
 /* Sidopaneler som fälls in: vänster alltid; höger = hela kolumnen i rutnätet, bara metadata i den förstorade vyn. */
 body.hide-left #left { display: none; }
@@ -531,3 +523,8 @@ body.cinema #loupe #badge.pct { display: none; }
 body.cinema #panel input, body.cinema #panel textarea, body.cinema #panel select { cursor: auto; }
 body.cinema #panel #meta { user-select: text; cursor: auto; }
 .cell.writing::before { border: 2px dashed var(--star); }
+#toast.error { background: var(--toast); border-color: var(--red); }
+dialog.instant[open], dialog.instant[open]::backdrop { animation: none; }
+.problems li.hint { color: var(--muted); }
+/* Stäng syns hela tiden i de långa dialogerna. */
+dialog .row.foot { position: sticky; bottom: -20px; margin-bottom: -20px; padding: 12px 0 20px; background: var(--dialog); }

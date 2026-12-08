@@ -121,7 +121,7 @@
       <section id="tree-pane"><h2 class="pane-title">Mappar</h2><div id="tree" role="tree" aria-label="Mappar"></div></section>
     </aside>
     <main>
-      <div id="grid" tabindex="-1"><div id="spacer"></div></div>
+      <div id="grid" tabindex="-1" role="listbox" aria-multiselectable="true" aria-label="Bilder"><div id="spacer"></div></div>
       <div id="welcome">
         <h2>Ingen bildmapp öppen</h2>
         <p id="welcome-message">Öppna en bildmapp eller importera bilder från ett minneskort.</p>
@@ -205,7 +205,7 @@
           <div class="import-group">
             <label for="import-destination">Målmapp</label>
             <div class="row">
-              <input id="import-destination" class="grow" placeholder="D:\\Bilder\\Jobb" spellcheck="false">
+              <input id="import-destination" class="grow" placeholder="D:\Bilder\Jobb" spellcheck="false">
               <button type="button" id="import-browse-destination">Välj mapp…</button>
             </div>
             <p class="muted">Ange hela sökvägen för att skapa en ny mapp.</p>
@@ -536,7 +536,7 @@
       <p class="muted">Klicka på Ändra och tryck den nya tangenten.</p>
       <table class="keys" id="keys-table"></table>
       <p class="muted">Märkningen gäller de markerade bilderna, eller bilden som visas. RAW och JPEG från samma bild märks tillsammans.</p>
-      <div class="row"><button type="button" id="keys-reset">Återställ standard</button><span class="grow"></span><button value="close">Stäng</button></div>
+      <div class="row foot"><button type="button" id="keys-reset">Återställ standard</button><span class="grow"></span><button value="close">Stäng</button></div>
     </form>
   </dialog>
   <dialog id="settings">
@@ -591,7 +591,7 @@
           <label>Täckning <input id="wm-opacity" type="number" min="1" max="100" value="70"> %</label>
         </div>
       </fieldset>
-      <div class="row"><span class="grow"></span><button value="close">Stäng</button></div>
+      <div class="row foot"><span class="grow"></span><button value="close">Stäng</button></div>
     </form>
   </dialog>
   <dialog id="gps">
