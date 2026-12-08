@@ -66,7 +66,11 @@ impl Store {
         self.0.query_row("SELECT value = 'on' FROM setting WHERE key = 'enabled'", [], |r| r.get(0)).unwrap_or(self.1)
     }
 
+    /// Avstängning raderar också mappens avtryck; valet sparas, så att den automatiska analysen låter mappen vara.
     pub fn set_enabled(&self, on: bool) -> Result<(), String> {
+        if !on {
+            self.0.execute_batch("DELETE FROM face; DELETE FROM done;").map_err(text)?;
+        }
         self.0.execute("INSERT OR REPLACE INTO setting (key, value) VALUES ('enabled', ?1)", [if on { "on" } else { "off" }]).map(|_| ()).map_err(text)
     }
 
@@ -536,6 +540,9 @@ mod tests {
         }
         open(&c).set_enabled(false).unwrap();
         assert!(!open(&c).enabled(), "en avstängd mapp förblir avstängd");
+        assert!(open(&c).faces().unwrap().is_empty(), "avstängning raderar mappens avtryck");
+        let done: i64 = open(&c).0.query_row("SELECT count(*) FROM done", [], |r| r.get(0)).unwrap();
+        assert_eq!(done, 0, "slås den på igen analyseras bilderna på nytt");
         let names = |skip: &[PathBuf]| {
             let mut n: Vec<String> = known_in(&data.0, skip).into_iter().map(|f| f.person).collect();
             n.sort();

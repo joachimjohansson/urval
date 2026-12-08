@@ -128,8 +128,13 @@ pub fn faces_set(on: bool, app: tauri::AppHandle) -> Result<(), String> {
     if on {
         models(&app)?;
     }
-    for d in &dirs {
-        Store::open(d)?.set_enabled(on)?;
+    {
+        // Avstängningen raderar avtryck: en pågående analys får inte skriva efteråt.
+        let state = app.state::<FaceState>();
+        let _write = state.write.lock().unwrap();
+        for d in &dirs {
+            Store::open(d)?.set_enabled(on)?;
+        }
     }
     if on {
         let gen = st.generation.load(Ordering::SeqCst);

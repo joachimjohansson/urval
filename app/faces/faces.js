@@ -70,6 +70,7 @@
     el('h2', { textContent: 'Personer i jobbet' }), note, list,
     el('div', { className: 'row' },
       button('Stäng av för jobbet', async () => {
+        if (!await confirm('Stäng av för jobbet? Ansiktsavtrycken för jobbet raderas och det går inte att ångra. Namn som redan står i bilderna ligger kvar.')) return;
         try { await invoke('faces_set', { on: false }); } catch (err) { return fail(err); }
         dialog.close();
         poll();
