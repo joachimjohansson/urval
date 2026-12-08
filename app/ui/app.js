@@ -500,7 +500,7 @@ const ACTIONS = [
   { id: 'up', group: 'Bläddra och visa', label: 'Raden över', keys: ['ArrowUp'], when: 'grid', run: (e) => move(-cols, e.shiftKey) },
   { id: 'first', group: 'Bläddra och visa', label: 'Första bilden', keys: ['Home'], run: (e) => move(-cur, e.shiftKey) },
   { id: 'last', group: 'Bläddra och visa', label: 'Sista bilden', keys: ['End'], run: (e) => move(view.length - 1 - cur, e.shiftKey) },
-  { id: 'preview', group: 'Bläddra och visa', label: 'Förstora förhandsvisningen (två markerade: jämför dem)', keys: ['Space', 'Ctrl+R', 'Z'], when: 'grid', run: openPreview },
+  { id: 'preview', group: 'Bläddra och visa', label: 'Visa bilden stort (två markerade: jämför dem)', keys: ['Space', 'Ctrl+R', 'Z'], when: 'grid', run: openPreview },
   { id: 'close', group: 'Bläddra och visa', label: 'Tillbaka (ur 100 %, sedan till rutnätet)', keys: ['Escape'], when: 'loupe', run: () => (zoomed ? toggleZoom() : cinema ? exitCinema() : setMode('grid')) },
   { id: 'zoom', group: 'Bläddra och visa', label: '100 % av och på (dra med musen för att flytta)', keys: ['Z', '*'], when: 'loupe', run: () => toggleZoom() },
   { id: 'zoomin', group: 'Bläddra och visa', label: 'Zooma in till 100 %', keys: ['+'], when: 'loupe', run: () => zoomed || toggleZoom() },
@@ -905,9 +905,9 @@ function renderCrumbs(path) {
   const setWidth = (w) => {
     w = Math.round(Math.min(Math.max(240, w), Math.max(240, innerWidth - 560)));
     root.style.setProperty('--right', `${w}px`);
-    try { localStorage.setItem('right-width', w); } catch { /* bara den här gången */ }
+    try { localStorage.setItem('panel-width', w); } catch { /* bara den här gången */ }
   };
-  setWidth(+localStorage.getItem('right-width') || 300);
+  setWidth(+localStorage.getItem('panel-width') || 300);
   split.addEventListener('pointerdown', (e) => { split.setPointerCapture(e.pointerId); split.classList.add('drag'); });
   split.addEventListener('pointermove', (e) => { if (split.hasPointerCapture(e.pointerId)) setWidth(innerWidth - e.clientX); });
   split.addEventListener('pointerup', () => split.classList.remove('drag'));
@@ -968,6 +968,7 @@ async function openJob(d, { resetView = false, keepPlace = false } = {}) {
     duplicateDialog.close();
   }
   edit = null;
+  saved = null;
   invoke('low_disk').then((m) => m.length && toast(m.join(' '), 15000)).catch(() => {});
   invoke('cloud_only').then((n) => n && toast(`${n} ${n > 1 ? 'filer' : 'fil'} i mappen finns bara i molnet och visas inte. Välj "Behåll alltid på den här enheten" i OneDrive och öppna mappen igen.`)).catch(() => {});
   $('dir').value = d;
@@ -1955,9 +1956,10 @@ async function suggestPlace(ids, name) {
   if (!name) return;
   const fields = ['province', 'country', 'country_code'];
   const stored = (f) => ids.map((id) => all.find((p) => p.id === id)?.[f] ?? '').join('|');
-  const was = fields.map(stored);
+  const was = fields.map(stored), version = jobVersion;
   let found;
   try { found = await invoke('place_search', { name, lang: window.__lang ?? 'sv' }); } catch (err) { return toast(String(err)); }
+  if (jobVersion !== version) return; // bildnumren gäller bara den mapp de togs i
   const current = () => city.value.trim() === name && edit?.ids.join() === ids.join();
   if (!current()) {
     // Man har hunnit till en annan bild: fyll ändå i där orten skrevs, om inget ändrats där under tiden.
