@@ -530,3 +530,4 @@ h3, #help-dlg h3, #panel h2 { font-size: var(--fs); }
 body.cinema #loupe #badge.pct { display: none; }
 body.cinema #panel input, body.cinema #panel textarea, body.cinema #panel select { cursor: auto; }
 body.cinema #panel #meta { user-select: text; cursor: auto; }
+.cell.writing::before { border: 2px dashed var(--star); }

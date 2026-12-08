@@ -149,6 +149,7 @@ function paint(el, p, i) {
   el.classList.toggle('cur', i === cur);
   el.classList.toggle('sel', sel.has(p.id));
   el.classList.toggle('reject', p.flag === 'reject');
+  el.classList.toggle('writing', writing.has(p.id));
   const label = el.children[2];
   label.textContent = filename(p.name);
   label.title = p.name;
@@ -1777,7 +1778,15 @@ const CTX = {
     const dest = await chooseFolder(`Flytta ${marked.length === 1 ? 'bilden' : `${marked.length} bilder`} till mapp`, $('dir').value);
     if (!dest) return;
     trashBusy = true;
-    toast('Flyttar …');
+    $('trash-title').textContent = 'Flytta bilder';
+    $('trash-message').textContent = 'Flyttar …';
+    $('trash-errors').replaceChildren();
+    $('trash-progress').removeAttribute('value');
+    $('trash-progress').hidden = false;
+    $('trash-confirm').hidden = true;
+    $('trash-close').textContent = 'Stäng';
+    $('trash-close').disabled = true;
+    $('trash-dialog').showModal();
     let message, errors = [];
     try {
       const ids = marked.map((p) => p.id), result = await invoke('move_images', { ids, dest });
@@ -1794,15 +1803,11 @@ const CTX = {
     } catch (e) { message = `Det gick inte att flytta bilderna: ${e}`; }
     trashBusy = false;
     status();
-    if (!errors.length) { toast(message); return; }
-    $('trash-title').textContent = 'Flytta bilder';
+    $('trash-progress').hidden = true;
+    $('trash-close').disabled = false;
+    if (!errors.length) { $('trash-dialog').close(); toast(message); return; }
     $('trash-message').textContent = message;
     $('trash-errors').replaceChildren(...errors.map((error) => el('li', '', error)));
-    $('trash-progress').hidden = true;
-    $('trash-confirm').hidden = true;
-    $('trash-close').textContent = 'Stäng';
-    $('trash-close').disabled = false;
-    $('trash-dialog').showModal();
   },
   trash: async () => {
     const marked = targets();
@@ -2226,6 +2231,10 @@ setInterval(async () => {
   try { s = await invoke('xmp_status'); } catch { return; }
   xmpState = s;
   renderSaveState();
+  // Ramen runt bilderna som väntar på att skrivas; katalogen frågas bara när något kan vänta.
+  if (s.pending || writing.size) {
+    try { writing = new Set(await invoke('xmp_writing')); renderGrid(); } catch { /* nästa varv */ }
+  }
   const b = $('xmp');
   b.className = `link${s.error ? ' err' : s.conflicts ? ' warn' : s.pending ? ' busy' : ''}`;
   b.textContent = s.error ? 'XMP: fel' : s.conflicts ? `XMP: ${s.conflicts} ${s.conflicts > 1 ? 'konflikter' : 'konflikt'}` : s.pending ? `Skriver till filer: ${s.pending} kvar` : 'XMP: sparat';

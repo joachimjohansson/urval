@@ -536,6 +536,16 @@ pub fn pending(c: &Connection) -> rusqlite::Result<(i64, i64)> {
         (SELECT COUNT(*) FROM xmp_conflict x JOIN file f ON f.id = x.file_id WHERE f.state = 'committed')", [], |r| Ok((r.get(0)?, r.get(1)?)))
 }
 
+/// Bilder vars ändringar väntar på att skrivas. Ett RAW/JPEG-par räknas som den bild som visas.
+pub fn dirty(c: &Connection) -> rusqlite::Result<Vec<i64>> {
+    let units = crate::query::units(c)?;
+    let mut s = c.prepare("SELECT id FROM file WHERE state = 'committed' AND xmp_dirty = 1")?;
+    let mut ids = s.query_map([], |r| r.get::<_, i64>(0))?.map(|id| id.map(|id| units.get(&id).copied().unwrap_or(id))).collect::<rusqlite::Result<Vec<_>>>()?;
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ids)
+}
+
 /// All metadata i en fil (EXIF, IPTC, XMP, MakerNotes) som (grupp:tagg, värde), för metadatapanelen.
 pub fn all_tags(et: &mut ExifTool, path: &Path) -> Result<Vec<(String, String)>, String> {
     let o = et.run(&["-j".into(), "-G1".into(), path.to_string_lossy().into_owned()]).map_err(|e| e.to_string())?;

@@ -5,7 +5,8 @@ use std::path::{Component, Path, PathBuf};
 use urval_core::{copy, query, xmp};
 use urval_core::rusqlite::{Transaction, TransactionBehavior};
 
-const BATCH_SIZE: usize = 64;
+// Räknaren i dialogen går framåt efter varje paket.
+const BATCH_SIZE: usize = 8;
 
 struct Unit {
     name: String,

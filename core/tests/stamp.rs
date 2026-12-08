@@ -226,3 +226,17 @@ fn a_long_name_with_swedish_letters_is_written_without_errors() {
     assert_eq!(xmp::pending(&c).unwrap().0, 0);
     assert_eq!(exif(&mut et, &["-s3", "-XMP-dc:Creator"], &j.join("IMG_0000.JPG")).trim(), name);
 }
+
+#[test]
+fn the_images_waiting_to_be_written_are_named() {
+    let Some((_t, j)) = job("waiting", 2) else { return };
+    let mut c = db::open(&j).unwrap();
+    let mut et = ExifTool::start().unwrap();
+    xmp::sync(&mut c, &j, &mut et).unwrap();
+    assert_eq!(xmp::dirty(&c).unwrap(), Vec::<i64>::new());
+    let id = ids(&c)[1];
+    query::set_marks(&mut c, &[id], Some(3), None, None).unwrap();
+    assert_eq!(xmp::dirty(&c).unwrap(), vec![id]);
+    xmp::sync(&mut c, &j, &mut et).unwrap();
+    assert_eq!(xmp::dirty(&c).unwrap(), Vec::<i64>::new());
+}
