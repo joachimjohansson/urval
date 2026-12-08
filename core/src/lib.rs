@@ -33,6 +33,7 @@ pub mod register;
 pub mod sched;
 pub mod sharp;
 pub mod social;
+pub mod stamp;
 pub mod transfer;
 pub mod video;
 pub mod volume;

@@ -82,6 +82,7 @@ fn migrate(c: &Connection) -> rusqlite::Result<()> {
         ("height", "INTEGER NOT NULL DEFAULT 0"),
         ("import_name", "TEXT"),                      // fast namn även om kopieringen avbryts
         ("import_seq", "INTEGER"),                     // löpnummer för hela bildgruppen
+        ("caption_auto", "TEXT NOT NULL DEFAULT ''"), // bildtexten som stamp::apply satte ihop senast
     ] {
         if !have.iter().any(|h| h == col) {
             c.execute_batch(&format!("ALTER TABLE file ADD COLUMN {col} {def}"))?;

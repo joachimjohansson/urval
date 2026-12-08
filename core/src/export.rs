@@ -392,6 +392,9 @@ fn text_args(t: &Text, iptc: bool, xmp_marks: bool) -> Vec<String> {
             set(f.iim, v);
         }
     }
+    if t.values.get("rights").is_some_and(|v| !v.is_empty()) {
+        set(&["XMP-xmpRights:Marked"], "True");
+    }
     if let Some(ns) = t.date {
         set(&["XMP-photoshop:DateCreated"], &fields::format_date(ns, "YYYY:MM:DD hh:mm:ss"));
         if iptc {

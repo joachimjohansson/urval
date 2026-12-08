@@ -135,6 +135,10 @@ fn write_many(et: &mut ExifTool, paths: &[&Path], fields: &Fields) -> Result<(),
     for (f, v) in fields {
         let tag = spec.iter().find(|s| s.0 == f).unwrap().1;
         args.push(format!("-{tag}={v}"));
+        // Under upphovsrätt, som Lightroom visar det.
+        if f == "rights" && !v.is_empty() {
+            args.push("-XMP-xmpRights:Marked=True".into());
+        }
     }
     args.extend(paths.iter().map(|p| p.to_string_lossy().into_owned()));
     let o = et.run(&args).map_err(|e| e.to_string())?;
@@ -434,7 +438,7 @@ fn write_each(et: &mut ExifTool, paths: &[&Path], fields: &Fields) -> Vec<Result
 
 /// Format där märkningen också bäddas in i själva filen: Lightroom Classic läser inte sidecars för dem
 /// (JPEG, HEIC, TIFF och DNG; DNG är den enda RAW-filen som ändras).
-fn embeds(dest_rel: &str) -> bool {
+pub(crate) fn embeds(dest_rel: &str) -> bool {
     dest_rel.rsplit_once('.').is_some_and(|(_, e)| ["jpg", "jpeg", "heic", "heif", "hif", "tif", "tiff", "dng"].contains(&e.to_ascii_lowercase().as_str()))
 }
 

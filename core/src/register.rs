@@ -497,6 +497,7 @@ fn settings() -> Vec<(PathBuf, &'static str)> {
         (crate::profile::config_dir("FU_WATERMARK", "vattenmärke.json"), "vattenmärke.json"),
         (crate::profile::dir(), "profiles"),
         (crate::dest::dir(), "destinations"),
+        (crate::stamp::path(), "upphovsrätt.json"),
     ]
 }
 

@@ -259,7 +259,9 @@ fn start_xmp_sync(dirs: Vec<PathBuf>, gen: u64, current: Arc<AtomicU64>, status:
                     if et.is_none() {
                         et = Some(ExifTool::start().map_err(|e| e.to_string())?);
                     }
-                    let rep = xmp::sync(c, dir, et.as_mut().unwrap())?;
+                    let mut rep = xmp::sync(c, dir, et.as_mut().unwrap())?;
+                    // Efter synken (andras sidecarfiler är då lästa); det som ändras skrivs nästa varv.
+                    rep.pulled += urval_core::stamp::apply(c, dir, &urval_core::stamp::load(), et.as_mut().unwrap())?;
                     let (p, k) = xmp::pending(c).map_err(|e| e.to_string())?;
                     Ok((p, k, rep))
                 })();
@@ -830,6 +832,22 @@ fn watermark_get() -> urval_core::watermark::Watermark {
 #[tauri::command]
 fn watermark_save(wm: urval_core::watermark::Watermark) -> Result<(), String> {
     urval_core::watermark::save(&wm)
+}
+
+/// Förslag på region och land för en ort: (stad, region, land, landskod).
+#[tauri::command]
+fn stamp_get() -> urval_core::stamp::Settings {
+    urval_core::stamp::load()
+}
+
+#[tauri::command]
+fn stamp_save(settings: urval_core::stamp::Settings) -> Result<(), String> {
+    urval_core::stamp::save(&settings)
+}
+
+#[tauri::command]
+async fn place_search(name: String, lang: String) -> Result<Vec<urval_core::geo::Place>, String> {
+    tauri::async_runtime::spawn_blocking(move || urval_core::geo::search(&name, &lang)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1610,7 +1628,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![fill_dimensions, low_disk, list_dirs, move_images, open_in_lightroom,
-            open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, crash_report, crash_clear, open_issue_url, reveal_original, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, place_search, stamp_get, stamp_save, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, crash_report, crash_clear, open_issue_url, reveal_original, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run,
             duplicate_search::find_duplicates, duplicate_search::cancel_duplicates,

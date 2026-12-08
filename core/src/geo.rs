@@ -107,15 +107,53 @@ pub fn geotag(c: &mut Connection, ids: &[i64], pts: &[Point], tz_offset_s: i64, 
 /// Ortnamn för en koordinat: (stad, region, land, landskod).
 pub type Place = (String, String, String, String);
 
+/// (region, land, landskod) ur en Nominatim-träff.
+fn place(a: &serde_json::Value) -> Place {
+    let s = |keys: &[&str]| keys.iter().find_map(|k| a[k].as_str()).unwrap_or_default().to_string();
+    (s(&["city", "town", "village", "municipality", "hamlet", "island", "locality"]), s(&["state", "county", "region"]), s(&["country"]), s(&["country_code"]).to_uppercase())
+}
+
+/// Orter som heter `name`, som förslag på region och land. Heter ingen träff exakt så visas alla.
+/// Träffar med samma region och land slås ihop.
+fn matches(name: &str, found: &serde_json::Value) -> Vec<Place> {
+    let all: Vec<&serde_json::Value> = found.as_array().into_iter().flatten().collect();
+    let exact: Vec<&serde_json::Value> = all.iter().copied().filter(|v| v["name"].as_str().is_some_and(|n| n.to_lowercase() == name.trim().to_lowercase())).collect();
+    let mut out: Vec<Place> = vec![];
+    for v in if exact.is_empty() { all } else { exact } {
+        let mut p = place(&v["address"]);
+        p.0 = v["name"].as_str().unwrap_or(&p.0).to_string();
+        if !p.2.is_empty() && !out.iter().any(|o| (&o.1, &o.3) == (&p.1, &p.3)) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Söker en ort hos OpenStreetMap. Nominatims regler förbjuder förslag medan man skriver, så det här
+/// anropas bara när fältet är ifyllt och lämnas.
+pub fn search(name: &str, lang: &str) -> Result<Vec<Place>, String> {
+    let base = std::env::var("FU_NOMINATIM").unwrap_or_else(|_| "https://nominatim.openstreetmap.org".into());
+    let mut r = ureq::get(&format!("{base}/search"))
+        .query("format", "jsonv2")
+        .query("addressdetails", "1")
+        .query("limit", "10")
+        .query("featureType", "settlement")
+        .query("accept-language", lang)
+        .query("q", name.trim())
+        .header("User-Agent", "Urval/0.1 (fotoprogram)")
+        .call()
+        .map_err(|e| format!("OpenStreetMap: {e}"))?;
+    let v: serde_json::Value = r.body_mut().read_json().map_err(|e| format!("OpenStreetMap: {e}"))?;
+    Ok(matches(name, &v))
+}
+
 fn nominatim(lat: f64, lon: f64, lang: &str) -> Result<Place, String> {
     let base = std::env::var("FU_NOMINATIM").unwrap_or_else(|_| "https://nominatim.openstreetmap.org".into());
     let url = format!("{base}/reverse?format=jsonv2&zoom=10&lat={lat}&lon={lon}&accept-language={lang}");
     // Nominatims regler: ett namn på programmet i User-Agent och högst ett anrop i sekunden (se `place_names`).
     let mut r = ureq::get(&url).header("User-Agent", "Urval/0.1 (fotoprogram)").call().map_err(|e| format!("OpenStreetMap: {e}"))?;
     let v: serde_json::Value = r.body_mut().read_json().map_err(|e| format!("OpenStreetMap: {e}"))?;
-    let a = &v["address"];
-    let s = |keys: &[&str]| keys.iter().find_map(|k| a[k].as_str()).unwrap_or_default().to_string();
-    Ok((s(&["city", "town", "village", "municipality", "hamlet"]), s(&["state", "county", "region"]), s(&["country"]), s(&["country_code"]).to_uppercase()))
+    Ok(place(&v["address"]))
 }
 
 /// Fyller tomma ortfält på bilder med GPS. `lookup` gör uppslaget (Nominatim i appen, en fast tabell i testerna).
@@ -180,6 +218,22 @@ mod tests {
         <trkpt lat="57.800" lon="12.100"><time>2026-06-14T11:00:00Z</time></trkpt>
         <trkpt lat="1" lon="2"></trkpt>
     </trkseg></trk></gpx>"#;
+
+    #[test]
+    fn city_suggestions_prefer_exact_names_and_merge_same_region() {
+        let found = serde_json::json!([
+            {"name": "Berga", "address": {"village": "Berga", "county": "Kalmar län", "country": "Sverige", "country_code": "se"}},
+            {"name": "Berga", "address": {"village": "Berga", "county": "Kalmar län", "country": "Sverige", "country_code": "se"}},
+            {"name": "Berga", "address": {"town": "Berga", "state": "Catalunya", "country": "Spanien", "country_code": "es"}},
+            {"name": "Bergamo", "address": {"city": "Bergamo", "state": "Lombardiet", "country": "Italien", "country_code": "it"}}
+        ]);
+        let got = matches(" berga ", &found);
+        assert_eq!(got, vec![
+            ("Berga".into(), "Kalmar län".into(), "Sverige".into(), "SE".into()),
+            ("Berga".into(), "Catalunya".into(), "Spanien".into(), "ES".into()),
+        ]);
+        assert_eq!(matches("Bergam", &found).len(), 3, "ingen exakt: alla visas");
+    }
 
     #[test]
     fn track_points_and_positions() {

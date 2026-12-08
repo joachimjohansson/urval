@@ -145,6 +145,8 @@
       <form id="edit">
         <fieldset id="edit-fields" aria-label="Redigera metadata" disabled>
           <label>Bildtext <textarea name="caption" rows="3" placeholder="Enter sparar"></textarea></label>
+          <div id="main-fields"></div>
+          <div id="city-suggest" hidden></div>
           <label>Nyckelord <input name="keywords" placeholder="bröllop, kyrka"></label>
           <label>Kreatör <input name="creator"></label>
           <label>Upphovsrätt <input name="rights" placeholder="© 2026 Namn"></label>
@@ -560,6 +562,16 @@
         <p class="muted">Full storlek gör att 100 % visas direkt utan RAW-avkodning; filerna blir 1–4 % större.</p>
         <label class="check"><input type="checkbox" id="dng-lossy"> Förlustig komprimering</label>
         <p class="muted">Ger betydligt mindre filer men kastar information för gott (8 bitar, ingen full RAW-data). Lämpligt för arkivbilder, inte för bilder som ska redigeras. Originalen flyttas alltid till RAW-original och tas aldrig bort.</p>
+      </fieldset>
+      <fieldset id="settings-stamp">
+        <legend>Upphovsrätt och bildtext</legend>
+        <p class="muted">När ett namn är sparat skrivs fotograf, upphovsrätt och förbud mot AI-träning in på alla bilder i varje mapp du öppnar eller importerar. Andra uppgifter skrivs över och antecknas i mappens .urval\ersatta-uppgifter.txt. Tomt namn stänger av.</p>
+        <label>Ditt namn <input id="stamp-name" maxlength="100"></label>
+        <label>Upphovsrätt <input id="stamp-rights" maxlength="120"></label>
+        <p class="muted">{år} byts mot tagningsåret och {namn} mot ditt namn.</p>
+        <label class="check"><input type="checkbox" id="stamp-captions"> Sätt ihop bildtexten av personer, rubrik, ort, land och år</label>
+        <p class="muted">Bildtexter som du skrivit själv rörs inte.</p>
+        <div class="row"><span class="grow muted" id="stamp-status"></span><button type="button" id="stamp-save">Spara upphovsrätten</button></div>
       </fieldset>
       <fieldset id="settings-codes">
         <legend>Kodersättningar</legend>

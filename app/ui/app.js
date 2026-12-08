@@ -11,7 +11,8 @@ const filename = (path) => path.slice(Math.max(path.lastIndexOf('/'), path.lastI
 
 let all = [];             // alla bilder i jobbet, i tidslinjens ordning
 let jobVersion = 0, jobOpening = false, trashBusy = false, duplicateBusy = false;
-let folderRequest = 0, jobActivating = false;
+// Börjar på klockan: efter en omladdning (språkbyte) får numren inte börja om under backendens senaste.
+let folderRequest = Math.floor(Date.now() / 1000), jobActivating = false;
 let view = [];            // de som passerar filtret
 let cur = 0;              // index i view
 let anchor = 0;           // start för Shift-markering
@@ -156,7 +157,12 @@ function paint(el, p, i) {
   const b = el.lastChild;
   b.className = `badge ${p.color}`;
   const clash = (p.conflicts ?? []).map((f) => (FIELD_NAMES[f] ?? f).toLowerCase()).join(', ');
-  b.textContent = [isVideo(p) && `▶ ${fmtDur(p.duration_ms)}`, '★'.repeat(p.rating), p.flag === 'pick' && '⚑', clash && `⚠ olika ${clash}`, p.sharp?.flagged && 'oskarp?'].filter(Boolean).join(' ');
+  // Stjärnor överst till vänster, flagga och varningar överst till höger; filnamnet ligger längst ner.
+  const side = (cls, parts) => Object.assign(document.createElement('span'), { className: cls, textContent: parts.filter(Boolean).join(' ') });
+  b.replaceChildren(
+    side('left', [isVideo(p) && `▶ ${fmtDur(p.duration_ms)}`, '★'.repeat(p.rating)]),
+    side('right', [clash && `⚠ olika ${clash}`, p.sharp?.flagged && 'oskarp?', p.flag === 'pick' && '⚑', p.flag === 'reject' && '✕']),
+  );
   b.title = clash ? `Urval och bildens XMP-fil har olika värden för ${clash}. Markera bilden och välj i panelen till höger vilket värde som ska gälla.`
     : p.sharp?.flagged ? `Skärpa att granska (${p.sharp.confidence} säkerhet): ${p.sharp.note}` : '';
 }
@@ -1064,6 +1070,7 @@ $('settings-open').onclick = (e) => { e.currentTarget.blur(); openSettings(); };
 function openSettings(part) {
   invoke('codes_get').then((t) => { $('codes-text').value = t; $('codes-status').textContent = ''; });
   invoke('watermark_get').then(wmShow);
+  invoke('stamp_get').then((s) => { $('stamp-name').value = s.name; $('stamp-rights').value = s.rights; $('stamp-captions').checked = s.captions; $('stamp-status').textContent = ''; });
   const f = $('settings').querySelector('form');
   f.elements.theme.value = settings.theme;
   $('camera-look').checked = settings.cameraLook;
@@ -1084,6 +1091,15 @@ $('settings').querySelector('form').onchange = async (e) => {
     if (zoomed) zoomIn(zoomCenter()); // 100 % laddas om med den nya inställningen
   }
 };
+
+$('stamp-save').onclick = async () => {
+  const s = { name: $('stamp-name').value.trim(), rights: $('stamp-rights').value.trim(), captions: $('stamp-captions').checked };
+  if (s.name && !s.rights) return void ($('stamp-status').textContent = 'Fyll i upphovsrätten.');
+  try { await invoke('stamp_save', { settings: s }); } catch (err) { return void ($('stamp-status').textContent = String(err)); }
+  $('stamp-status').textContent = s.name ? 'Sparat. Öppnade bilder uppdateras nu.' : 'Avstängt.';
+};
+// Enter i fälten sparar i stället för att stänga dialogen.
+for (const id of ['stamp-name', 'stamp-rights']) $(id).onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('stamp-save').click(); } };
 
 // ---------- filterraden ----------
 function filterActive() {
@@ -1764,6 +1780,10 @@ invoke('text_fields').then((fs) => {
     FIELD_NAMES[f.key] = f.label;
     if (edit) populateEditField(f.key, targets());
   }
+  // Det som bildtexten byggs av ligger framme, resten under Nyhetsfält.
+  for (const k of ['persons', 'headline', 'city', 'province', 'country']) $('main-fields').append(editForm.elements[k].parentElement);
+  editForm.elements.city.addEventListener('change', suggestPlace);
+  editForm.elements.city.parentElement.after($('city-suggest'));
   $('news-vars').textContent = fs.map((f) => `{${f.var}}`).join(' ');
   schedulePanel();
 }).catch((e) => toast(`Nyhetsfälten kunde inte läsas: ${e}`));
@@ -1851,6 +1871,12 @@ function renderEdit() {
     edit = p ? { ids, p, values: new Map(), label: ids.length > 1 ? `${ids.length} markerade bilder` : ids.length ? p.name : 'ingen bild' } : null;
     for (const f of TEXT_FIELDS) populateEditField(f, t);
     for (const [field, value] of typed) editForm.elements[field].value = value;
+  } else if (!editSaving && edit) {
+    // Orörda fält följer katalogen även medan man skriver i ett annat (bildtexten sätts ihop i efterhand).
+    for (const f of TEXT_FIELDS) {
+      const input = editForm.elements[f];
+      if (same && input !== document.activeElement && input.value === (edit.values.get(f) ?? '')) populateEditField(f, t);
+    }
   }
   const dirty = editChanges().length > 0;
   if (!edit || edit.p.id !== previousPhoto) {
@@ -1864,6 +1890,52 @@ function renderEdit() {
   const scope = $('edit-scope');
   const message = editSaving ? 'Sparar …' : dirty ? `Osparade ändringar för ${edit.label}` : edit?.ids.length > 1 ? `Gäller ${edit.ids.length} bilder` : '';
   if (scope.textContent !== message) scope.textContent = message;
+}
+
+// ---------- ortsförslag ----------
+// Ett uppslag när orten är ifylld (inte medan man skriver). Fält som redan ändrats för hand lämnas.
+async function suggestPlace() {
+  const box = $('city-suggest'), city = editForm.elements.city, name = city.value.trim();
+  box.hidden = true;
+  box.replaceChildren();
+  if (!name) return;
+  const ids = edit?.ids.slice();
+  if (!ids?.length) return;
+  let found;
+  try { found = await invoke('place_search', { name, lang: window.__lang ?? 'sv' }); } catch (err) { return toast(String(err)); }
+  const current = () => city.value.trim() === name && edit?.ids.join() === ids.join();
+  if (!current()) return; // något annat har hänt under tiden
+  // Sparar bara ortsfälten, så att man kan skriva vidare i ett annat fält medan uppslaget pågår.
+  const fill = async (place, force) => {
+    box.hidden = true;
+    if (!current()) return;
+    const [, province, country, code] = place;
+    const save = [['city', name]];
+    for (const [field, value] of [['province', province], ['country', country], ['country_code', code]]) {
+      const input = editForm.elements[field];
+      if (!force && input.value !== (edit.values.get(field) ?? '')) continue;
+      input.value = value;
+      save.push([field, value]);
+    }
+    const draft = edit;
+    try {
+      for (const [field, value] of save) {
+        await invoke('set_text', { ids, field, value });
+        draft.values.set(field, value);
+      }
+    } catch (err) { toast(`Ändringar återstår att spara: ${err}`); }
+    await refreshPhotos();
+    renderEdit();
+  };
+  if (found.length === 1) return fill(found[0], false);
+  if (!found.length) return;
+  box.append(el('span', 'muted', `Vilken ${name}?`), ...found.slice(0, 6).map((place) => {
+    const b = el('button', '', [place[1], place[2]].filter(Boolean).join(', '));
+    b.type = 'button';
+    b.onclick = () => fill(place, true);
+    return b;
+  }));
+  box.hidden = false;
 }
 
 editForm.oninput = editForm.onchange = renderEdit;
