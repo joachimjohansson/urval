@@ -2423,7 +2423,11 @@ async function checkUpdate(manual) {
   const updater = window.__TAURI__.updater;
   if (!updater) return manual && toast('Uppdatering finns inte i den här versionen.');
   let u;
-  try { u = await updater.check(); } catch (err) { return manual && toast(`Kunde inte söka efter uppdatering: ${err}`); }
+  try { u = await updater.check(); } catch (err) {
+    // Ansiktsbygget har med flit ingen uppdaterare (se main.rs).
+    const own = String(err).includes('plugin updater not found');
+    return manual && toast(own ? 'Det här egna bygget uppdateras inte självt, eftersom den publika versionen skulle ersätta det. Kör en nyare installationsfil för att uppdatera.' : `Kunde inte söka efter uppdatering: ${err}`, own ? 12000 : undefined);
+  }
   if (!u) return manual && toast('Du har den senaste versionen.');
   pendingUpdate = u;
   $('update-text').textContent = `Version ${u.version} finns (du har ${u.currentVersion}).${u.body ? ` ${u.body}` : ''}`;
