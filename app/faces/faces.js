@@ -24,7 +24,10 @@
 
   let state = { enabled: false, left: 0, error: null, auto: false }, people = [], toldError = '', asked = false;
   // Markeringen (picked) gäller ansikten och överlever att listan ritas om.
-  const open = new Set(), skipped = new Set(), picked = new Set(), crops = new Map();
+  const open = new Set(), skipped = new Set(), picked = new Set(), crops = new Map(), limits = new Map();
+  // Övriga och Utsorterade kan bli tusentals; utfällda visas de en bit i taget.
+  const PAGE = 100;
+  const kind = (g) => g.loose ? 'loose' : g.other ? 'other' : '';
   const key = (f) => `${f.folder}:${f.id}`;
   const ref = (f) => [f.folder, f.id];
   let uids = 0, anchor = null, syncs = [];
@@ -102,6 +105,7 @@
     open.clear();
     skipped.clear();
     picked.clear();
+    limits.clear();
     list.replaceChildren();
     note.textContent = 'Läser…';
     dialog.showModal();
@@ -116,16 +120,17 @@
     for (const old of people) {
       const had = new Set(old.faces.map(key));
       const shared = (g) => g.faces.filter((f) => had.has(key(f))).length;
-      const rest = [...free].filter((g) => g.loose === old.loose);
-      const same = old.loose ? rest[0]
+      const rest = [...free].filter((g) => kind(g) === kind(old));
+      const same = kind(old) ? rest[0]
         : (old.person && rest.find((g) => g.person === old.person)) || rest.filter(shared).sort((a, b) => shared(b) - shared(a))[0];
       if (!same) continue;
       same.uid = old.uid;
       free.delete(same);
       kept.push(same);
     }
-    for (const g of free) g.uid = g.loose ? 'loose' : ++uids;
-    people = [...kept, ...free].sort((a, b) => a.loose - b.loose);
+    for (const g of free) g.uid = kind(g) || ++uids;
+    const rank = (g) => ['', 'other', 'loose'].indexOf(kind(g));
+    people = [...kept, ...free].sort((a, b) => rank(a) - rank(b));
     paint();
   }
 
@@ -164,7 +169,8 @@
     const confirmed = g.faces.filter((f) => f.confirmed), unsure = g.faces.filter((f) => !f.confirmed);
     const images = [];
     // Förslagen visas alla även hopfällt, så att man ser vad man bekräftar.
-    const visible = expanded ? g.faces : g.person ? [...confirmed.slice(0, 10), ...unsure] : g.faces.slice(0, 10);
+    const limit = limits.get(g.uid) ?? PAGE;
+    const visible = expanded ? (kind(g) ? g.faces.slice(0, limit) : g.faces) : g.person ? [...confirmed.slice(0, 10), ...unsure] : g.faces.slice(0, 10);
     const faces = visible.map((f) => {
       const img = el('img', { alt: 'Ansikte' });
       if (crops.has(key(f))) img.src = crops.get(key(f));
@@ -183,6 +189,7 @@
     const count = new Set(g.faces.map((f) => f.photo)).size;
     const faceCount = `${g.faces.length} ansikten`;
     const what = g.loose ? `Utsorterade · ${faceCount}`
+      : g.other ? `Övriga ansikten · ${faceCount}`
       : g.person ? `${g.person}${confirmed.length ? ` · ${confirmed.length} bekräftade` : '?'}${unsure.length ? ` · ${unsure.length} förslag` : ''}`
         : faceCount;
     const head = el('div', { className: 'row' },
@@ -195,28 +202,29 @@
         grid.focus();
       }),
       button(expanded ? 'Fäll ihop' : `Alla ${faceCount}`, () => { expanded ? open.delete(g.uid) : open.add(g.uid); paint(); }));
-    const out = el('section', { className: g.loose ? 'loose' : '' }, head, el('div', { className: 'row' }, ...faces));
+    const out = el('section', { className: kind(g) }, head, el('div', { className: 'row' }, ...faces));
+    if (expanded && visible.length < g.faces.length) out.append(el('div', { className: 'row' }, button(`Visa fler (${g.faces.length - visible.length} kvar)`, () => { limits.set(g.uid, limit + PAGE); paint(); })));
 
     {
-      const other = el('input', { placeholder: g.loose ? 'Namn' : 'Annat namn', ariaLabel: 'Namn på de markerade ansiktena' });
+      const other = el('input', { placeholder: kind(g) ? 'Namn' : 'Annat namn', ariaLabel: 'Namn på de markerade ansiktena' });
       suggestNames(other);
       const chosen = () => g.faces.filter((f) => picked.has(key(f)));
       const marked = () => { const c = chosen(); if (!c.length) toast('Klicka på ansiktena först.'); return c; };
       const move = () => { const c = marked(), value = other.value.trim(); if (c.length && value) name(c, value); };
       other.onkeydown = (e) => { if (e.key === 'Enter') move(); };
       const label = el('span', { className: 'muted' });
-      const row = el('div', { className: 'row marked' }, label, other, button(g.loose ? 'Namnge' : 'Flytta', move));
-      if (!g.loose) row.append(button('Hör inte hit', () => { const c = marked(); if (c.length) exclude(c); }));
+      const row = el('div', { className: 'row marked' }, label, other, button(kind(g) ? 'Namnge' : 'Flytta', move));
+      if (!kind(g)) row.append(button('Hör inte hit', () => { const c = marked(); if (c.length) exclude(c); }));
       syncs.push(() => {
         const n = chosen().length;
         out.querySelectorAll('.face').forEach((b, i) => b.setAttribute('aria-pressed', String(picked.has(key(visible[i])))));
-        label.textContent = `${n} ${n === 1 ? 'markerat' : 'markerade'}:`;
-        row.hidden = !n && !g.loose;
+        label.textContent = n ? `${n} ${n === 1 ? 'markerat' : 'markerade'}:` : 'Markera ansikten:';
+        row.hidden = !n && !kind(g);
       });
       out.append(row);
     }
     // Knapparna ligger under ansiktena, där man är när man har tittat igenom dem.
-    if (!g.loose) {
+    if (!kind(g)) {
       const own = el('input', { value: g.person, placeholder: 'Namn', ariaLabel: 'Namn på personen' });
       suggestNames(own);
       // I en namngiven grupp ändrar namnfältet bara bekräftade ansikten; förslagen bekräftas för sig.
@@ -239,6 +247,11 @@
         change('faces_forget', { name: g.person });
       }));
       out.append(actions);
+    }
+    if (g.other) {
+      const hide = button('Dölj gruppen', () => { skipped.add(g.uid); paint(); });
+      syncs.push(() => { hide.hidden = g.faces.some((f) => picked.has(key(f))); });
+      out.append(el('div', { className: 'row' }, hide));
     }
     return out;
   }

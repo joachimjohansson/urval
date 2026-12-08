@@ -41,6 +41,8 @@ pub struct Person {
     person: String,
     /// Ansikten som sorterats ut ("Hör inte hit"). De visas för sig, så att de kan få ett namn.
     loose: bool,
+    /// Ansikten som inte kom med i någon grupp. De visas för sig, annars går de aldrig att namnge.
+    other: bool,
     faces: Vec<FaceDto>,
 }
 
@@ -197,13 +199,18 @@ pub fn faces_people(st: State<AppState>) -> Result<Vec<Person>, String> {
     }
     let mut out: Vec<Person> = faces::group(&all)
         .into_iter()
-        .map(|g| Person { person: g.person, loose: false, faces: g.ids.iter().filter_map(|&i| refs.get_mut(i as usize)?.take()).collect() })
+        .map(|g| Person { person: g.person, loose: false, other: false, faces: g.ids.iter().filter_map(|&i| refs.get_mut(i as usize)?.take()).collect() })
         .filter(|p: &Person| !p.faces.is_empty())
         .collect();
     out.sort_by_key(|p| std::cmp::Reverse(p.faces.len()));
     let loose: Vec<FaceDto> = all.iter().filter(|f| f.excluded).filter_map(|f| refs[f.id as usize].take()).collect();
-    if !loose.is_empty() {
-        out.push(Person { person: String::new(), loose: true, faces: loose });
+    // Det som nu finns kvar syns inte i någon grupp. Ansikten ur samma bild ska ligga intill varandra.
+    let mut other: Vec<FaceDto> = refs.iter_mut().filter_map(Option::take).collect();
+    other.sort_by_key(|f| f.photo);
+    for (other, loose, faces) in [(true, false, other), (false, true, loose)] {
+        if !faces.is_empty() {
+            out.push(Person { person: String::new(), loose, other, faces });
+        }
     }
     Ok(out)
 }

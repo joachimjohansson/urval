@@ -61,6 +61,8 @@ Slår du på **Känn igen personer mellan jobb** (avstängt från början) före
 
 **Ändrat 2026-12-08:** i dialogen markerar klick ett ansikte, Ctrl-klick enskilda och Skift-klick en serie. **Hoppa över** heter **Dölj gruppen**, gäller hela gruppen, visas inte medan ansikten i den är markerade och går att ångra. Namnfälten ger förslag ur den öppna mappen och registret.
 
+**Ändrat 2026-12-08:** ansikten som inte kommer med i någon grupp (en onamngiven grupp kräver tre) visas under **Övriga ansikten**, där de kan markeras och namnges. Förut syntes de inte alls.
+
 Tillfälle blir ett vanligt textfält bland nyhetsfälten, och kan fyllas i för många bilder på en gång. Plats finns redan (platsfält och GPS med ortnamn).
 
 ## Vad som skrivs i filerna
