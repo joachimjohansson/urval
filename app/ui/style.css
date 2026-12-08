@@ -247,9 +247,6 @@ dialog table.keys td { color: var(--muted); padding: 4px 0; }
 #stage .zoom img { display: block; max-width: none; max-height: none; margin: auto; }
 #badge { position: absolute; left: 10px; bottom: 10px; background: var(--badge-bg); color: var(--badge-text); padding: 4px 8px; border-radius: 4px; }
 #badge:empty { display: none; }
-#loupe:has(#zoom-filename:not([hidden])) #stage { bottom: 30px; }
-#loupe:has(#zoom-filename:not([hidden])) #badge { bottom: 40px; }
-#zoom-filename { position: absolute; inset: auto 0 0; height: 30px; padding: 0 10px; line-height: 29px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px solid var(--line); background: var(--panel); color: var(--text); }
 
 #status { display: flex; gap: 10px; padding: 4px 10px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 #current { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
@@ -441,7 +438,7 @@ body.cinema #cine-bar { display: flex; gap: 16px; align-items: center; position:
 #cine-bar .warn { color: var(--yellow); }
 #cine-bar .count { opacity: .7; }
 #cine-bar .dot.red { color: #ff6b63; } #cine-bar .dot.yellow { color: #f2c744; } #cine-bar .dot.green { color: #4cc766; } #cine-bar .dot.blue { color: #5aa2ff; } #cine-bar .dot.purple { color: #b184f0; }
-body.cinema #panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(360px, 90vw); z-index: 5; overflow-y: auto; background: color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter: blur(14px); border-left: 1px solid var(--line); }
+body.cinema #panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(360px, 90vw); z-index: 5; overflow-y: auto; border-left: 1px solid var(--line); }
 body.cinema #loupe #badge { bottom: 64px; }
 body.cinema.hide-right.expanded #panel { display: block; }
 body.cinema, body.cinema #preview, body.cinema #loupe { background: #000; }
@@ -455,7 +452,7 @@ body.cinema #panel {
   --text: #ececea; --muted: #a9acb2; --line: #ffffff1f; --field: #ffffff12; --field-line: #ffffff26; --hover: #ffffff14; --accent: #7aa2ff;
   top: 16px; right: 16px; bottom: auto; width: 280px; max-height: calc(100vh - 32px);
   padding: 14px; gap: 8px; border: 1px solid #ffffff1f; border-radius: 16px; color: var(--text);
-  background: rgba(18, 19, 22, .55); backdrop-filter: blur(22px) saturate(1.2); box-shadow: 0 10px 30px #0006;
+  background: rgba(18, 19, 22, .93); box-shadow: 0 10px 30px #0006; cursor: move; user-select: none;
   scrollbar-width: none;
 }
 body.cinema #panel::-webkit-scrollbar { display: none; }
@@ -465,7 +462,7 @@ body.cinema #meta { gap: 1px 8px; }
 
 /* Märkningsraden i ren helskärm: samma mörka glas som metadatakortet. */
 body.cinema #cine-bar {
-  bottom: 16px; padding: 9px 18px; border: 1px solid #ffffff1f; border-radius: 16px; color: #ececea; background: rgba(18, 19, 22, .55); backdrop-filter: blur(22px) saturate(1.2); box-shadow: 0 10px 30px #0006;
+  bottom: 16px; padding: 9px 18px; border: 1px solid #ffffff1f; border-radius: 16px; color: #ececea; background: rgba(18, 19, 22, .85); box-shadow: 0 10px 30px #0006;
 }
 #cine-bar .stars, #cine-bar .pick { color: #f5c542; }
 
@@ -530,3 +527,6 @@ h3, #help-dlg h3, #panel h2 { font-size: var(--fs); }
 .cell .filename { color: var(--muted); }
 .cell.sel .filename, .cell.cur .filename { color: var(--text); }
 #filterbar .fb-title { color: var(--text); }
+body.cinema #loupe #badge.pct { display: none; }
+body.cinema #panel input, body.cinema #panel textarea, body.cinema #panel select { cursor: auto; }
+body.cinema #panel #meta { user-select: text; cursor: auto; }

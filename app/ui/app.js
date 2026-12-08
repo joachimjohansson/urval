@@ -248,7 +248,7 @@ function load(id, prio) {
 
 async function show() {
   const p = view[cur];
-  showZoomFilename(zoomed ? p : null);
+  $('badge').className = '';
   $('sharp-region').hidden = true;
   if (!p) { $('stage').replaceChildren(); $('badge').textContent = ''; return; }
   const near = [];
@@ -343,6 +343,7 @@ async function toggleZoom() {
   if (mode !== 'loupe' || !p || isVideo(p) || two) return; // shortcut: ingen 100 % i jämförelsen
   zoomed = !zoomed;
   showRegion();
+  status();
   if (!zoomed) { fulls.clear(); show(); return; }
   await zoomIn({ x: 0.5, y: 0.5 });
 }
@@ -364,13 +365,6 @@ function zoomBox(img, cssWidth, rel) {
   $('stage').replaceChildren(box);
   box.scrollLeft = rel.x * box.scrollWidth - box.clientWidth / 2;
   box.scrollTop = rel.y * box.scrollHeight - box.clientHeight / 2;
-}
-
-function showZoomFilename(photo) {
-  const label = $('zoom-filename');
-  label.textContent = photo ? filename(photo.name) : '';
-  label.title = photo?.name ?? '';
-  label.hidden = !photo;
 }
 
 // 100 %-bilderna hämtas och avkodas även för grannarna, så att bildbytet inzoomat går direkt. Att göra en 100 %
@@ -406,7 +400,7 @@ function prefetchFull() {
 
 async function zoomIn(rel) {
   const p = view[cur];
-  showZoomFilename(p);
+  $('badge').className = '';
   $('badge').textContent = RAW.test(p.name) ? 'Laddar full upplösning (RAW-avkodning kan ta några sekunder)…' : 'Laddar full upplösning…';
   let img, fromRaw = false, preview = false;
   try {
@@ -431,7 +425,9 @@ async function zoomIn(rel) {
   // Har man dragit i förhandsvisningen under tiden behålls det stället.
   zoomBox(img, img.naturalWidth / devicePixelRatio, preview ? zoomCenter() : rel); // 100 % = en bildpunkt per skärmpunkt
   prefetchFull();
-  $('badge').textContent = `100 % · ${fromRaw ? `RAW-avkodad, ${settings.cameraLook ? 'kamerans färger' : 'neutrala färger'}` : RAW.test(p.name) ? 'Kamerans inbäddade JPEG' : p.pair?.length ? 'Kamerans JPEG' : 'Originalfil'} ${img.naturalWidth}×${img.naturalHeight}`;
+  $('badge').textContent = '100 %';
+  $('badge').className = 'pct'; // i ren helskärm döljs rutan och procenten står i raden med märkningen
+  status();
 }
 
 function setMode(m) {
@@ -738,6 +734,7 @@ function enterCinema() {
   if (panelOpen) togglePanel();
   if (mode !== 'loupe') setMode('loupe');
   document.body.classList.add('cinema');
+  restorePanelPlace();
   cineBar();
   layout();
 }
@@ -746,9 +743,37 @@ function exitCinema() {
   const was = cinema;
   cinema = null;
   document.body.classList.remove('cinema');
+  $('panel').style.cssText = '';
   if (was.panel && !panelOpen) togglePanel();
   if (was.mode !== 'loupe') setMode(was.mode);
   layout();
+}
+function placePanel(x, y) {
+  const panel = $('panel'), width = panel.offsetWidth || 280;
+  const left = Math.max(0, Math.min(x, innerWidth - width)), top = Math.max(0, Math.min(y, innerHeight - 60));
+  Object.assign(panel.style, { left: `${left}px`, top: `${top}px`, right: 'auto', maxHeight: `${innerHeight - top - 8}px` });
+}
+function restorePanelPlace() {
+  try { const at = JSON.parse(localStorage.getItem('cinema-panel')); if (at) placePanel(at.x, at.y); } catch { /* standardplatsen */ }
+}
+{
+  const panel = $('panel');
+  let grab = null;
+  panel.addEventListener('pointerdown', (e) => {
+    // Fält, knappar och filens metadata (som man kan vilja kopiera) fungerar som vanligt.
+    if (!cinema || e.button || e.target.closest('input, textarea, select, button, summary, label, a, code, #meta')) return;
+    const r = panel.getBoundingClientRect();
+    grab = { x: e.clientX - r.left, y: e.clientY - r.top };
+    panel.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  panel.addEventListener('pointermove', (e) => { if (grab) placePanel(e.clientX - grab.x, e.clientY - grab.y); });
+  for (const type of ['pointerup', 'pointercancel']) panel.addEventListener(type, () => {
+    if (!grab) return;
+    grab = null;
+    try { localStorage.setItem('cinema-panel', JSON.stringify({ x: parseFloat(panel.style.left), y: parseFloat(panel.style.top) })); } catch { /* bara den här gången */ }
+  });
+  addEventListener('resize', () => { if (cinema) restorePanelPlace(); });
 }
 function cineBar() {
   const p = view[cur], bar = $('cine-bar');
@@ -761,6 +786,7 @@ function cineBar() {
     p.flag === 'pick' ? part('⚑ vald', 'pick') : p.flag === 'reject' ? part('✕ avvisad', 'reject') : null,
     p.conflicts?.length ? part('⚠ konflikt', 'warn') : null,
     p.sharp?.flagged ? part('oskarp?', 'warn') : null,
+    zoomed ? part('100 %', 'count') : null,
     part(`${cur + 1} / ${view.length}`, 'count'),
   ].filter(Boolean));
 }
