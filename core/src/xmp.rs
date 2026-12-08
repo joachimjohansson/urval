@@ -185,12 +185,14 @@ fn apply_theirs(c: &Connection, id: i64, field: &str, v: &str) -> rusqlite::Resu
     .map(|_| ())
 }
 
-fn load(c: &Connection) -> rusqlite::Result<Vec<Row>> {
+/// Alla importerade filer, eller bara `only`.
+fn load(c: &Connection, only: Option<i64>) -> rusqlite::Result<Vec<Row>> {
     let mut s = c.prepare(&format!(
         "SELECT f.id, f.dest_rel, f.rating, f.color, f.flag, f.xmp_dirty,
                 x.size, x.mtime_ns, x.hash, x.seen, x.base, {}
-         FROM file f LEFT JOIN xmp_state x ON x.file_id = f.id WHERE f.state = 'committed' ORDER BY f.id",
-        TEXT_FIELDS.iter().map(|f| format!("f.{}", f.key)).collect::<Vec<_>>().join(", ")
+         FROM file f LEFT JOIN xmp_state x ON x.file_id = f.id WHERE f.state = 'committed' {} ORDER BY f.id",
+        TEXT_FIELDS.iter().map(|f| format!("f.{}", f.key)).collect::<Vec<_>>().join(", "),
+        only.map_or(String::new(), |id| format!("AND f.id = {id}"))
     ))?;
     let rows = s.query_map([], |r| {
         let state = match r.get::<_, Option<i64>>(6)? {
@@ -250,7 +252,7 @@ fn sync_files(c: &mut Connection, job: &Path, et: &mut ExifTool, progress: &mut 
     if crate::rename::lock_path(job).exists() {
         return Ok(Report::default());
     }
-    let rows = load(c).map_err(|e| e.to_string())?;
+    let rows = load(c, None).map_err(|e| e.to_string())?;
     let mut rep = Report::default();
     // (rad, relativ sökväg, full sökväg, finns, ändrad utanför appen)
     let mut work = vec![];
@@ -355,7 +357,7 @@ fn sync_files(c: &mut Connection, job: &Path, et: &mut ExifTool, progress: &mut 
         rep.pulled += pulled as usize;
         let seen = theirs.clone().unwrap_or_else(|| spec().iter().map(|s| (s.0.to_string(), String::new())).collect());
         let embed = embeds(&r.dest_rel).then(|| job.join(&r.dest_rel));
-        pending.push(Pending { id: r.id, rel, sidecar: p, exists, embed, to_write, seen, new_base });
+        pending.push(Pending { id: r.id, rel, sidecar: p, exists, embed, to_write, seen, new_base, ours: r.ours });
     }
     tx.commit().map_err(|e| e.to_string())?;
 
@@ -445,7 +447,10 @@ fn commit(c: &mut Connection, pending: &[Pending], idx: &[usize], errs: Vec<(usi
         if w.sidecar.exists() {
             save_state(&tx, w.id, &w.rel, &w.sidecar, &seen, &w.new_base)?;
         }
-        tx.execute("UPDATE file SET xmp_dirty = 0 WHERE id = ?1", [w.id]).map_err(|e| e.to_string())?;
+        // Det som sparats medan filen skrevs är inte skrivet: då står den kvar som ändrad till nästa varv.
+        if load(&tx, Some(w.id)).map_err(|e| e.to_string())?.first().is_some_and(|now| now.ours == w.ours) {
+            tx.execute("UPDATE file SET xmp_dirty = 0 WHERE id = ?1", [w.id]).map_err(|e| e.to_string())?;
+        }
     }
     tx.commit().map_err(|e| e.to_string())
 }
@@ -461,6 +466,8 @@ struct Pending {
     to_write: Fields,
     seen: Fields,
     new_base: Fields,
+    /// Katalogens värden när filen lästes.
+    ours: Fields,
 }
 
 /// Skriver samma fält till alla filerna i ett ExifTool-anrop; vid fel en och en. Ett resultat per fil.

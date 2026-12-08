@@ -190,3 +190,39 @@ fn the_name_is_also_the_photographer_in_the_tags_other_programs_read() {
         assert!(exif(&mut et, &["-s3", tag], &image).contains("Åke Fotograf"), "{tag}");
     }
 }
+
+/// En ändring som sparas medan filerna skrivs får inte räknas som skriven.
+#[test]
+fn an_edit_made_during_the_write_still_reaches_the_file() {
+    let Some((_t, j)) = job("under", 60) else { return };
+    let mut et = ExifTool::start().unwrap();
+    let mut c = db::open(&j).unwrap();
+    xmp::sync(&mut c, &j, &mut et).unwrap();
+    let id = ids(&c);
+    query::set_text(&mut c, &id, "city", "Oslo").unwrap();
+    let mut first = true;
+    xmp::sync_with(&mut c, &j, &mut et, &mut |_| {
+        if std::mem::take(&mut first) {
+            query::set_text(&mut db::open(&j).unwrap(), &[id[59]], "city", "Bergen").unwrap();
+        }
+    })
+    .unwrap();
+    xmp::sync(&mut c, &j, &mut et).unwrap();
+    for p in ["IMG_0059.JPG", "IMG_0059.JPG.xmp"] {
+        assert_eq!(exif(&mut et, &["-s3", "-XMP-photoshop:City"], &j.join(p)).trim(), "Bergen", "{p}");
+    }
+}
+
+#[test]
+fn a_long_name_with_swedish_letters_is_written_without_errors() {
+    let Some((_t, j)) = job("langt", 1) else { return };
+    let mut et = ExifTool::start().unwrap();
+    let mut c = db::open(&j).unwrap();
+    xmp::sync(&mut c, &j, &mut et).unwrap();
+    let name = "Åsa-Märta Öhrström von Längdenström-Åkesson";
+    stamp::apply(&mut c, &j, &Settings { name: name.into(), ..Settings::default() }, &mut et).unwrap();
+    let rep = xmp::sync(&mut c, &j, &mut et).unwrap();
+    assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+    assert_eq!(xmp::pending(&c).unwrap().0, 0);
+    assert_eq!(exif(&mut et, &["-s3", "-XMP-dc:Creator"], &j.join("IMG_0000.JPG")).trim(), name);
+}
