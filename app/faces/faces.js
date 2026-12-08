@@ -21,7 +21,7 @@
     .face.unsure::after { content: '?'; position: absolute; right: 2px; bottom: 2px; line-height: 1; padding: 1px 4px; border-radius: 4px; background: var(--dialog); }
   ` }));
 
-  let state = { enabled: false, left: 0, error: null }, people = [], toldError = '';
+  let state = { enabled: false, left: 0, error: null, auto: false }, people = [], toldError = '', asked = false;
   // Markeringen (picked) gäller ansikten och överlever att listan ritas om.
   const open = new Set(), skipped = new Set(), picked = new Set(), crops = new Map();
   const key = (f) => `${f.folder}:${f.id}`;
@@ -38,17 +38,27 @@
     }
     show();
   }
+  const autoBox = el('input', { type: 'checkbox', onchange: () => setAuto(autoBox.checked) });
   const status = button('Ansikten: av', () => { status.blur(); openFaces(); }, { id: 'faces', className: 'link', title: 'Ansiktsförslag: personer i jobbet' });
   $('sharp').after(status);
   $('settings-open').before(button('Ansiktsförslag…', openFaces, { id: 'faces-open' }));
 
   async function poll() {
-    if (!all.length) return;
     try { state = await invoke('faces_status'); } catch { return; }
     paintStatus();
     if (state.error && state.error !== toldError) { toldError = state.error; toast(`Ansiktsförslagen: ${state.error}`, 8000); }
+    // Frågan ställs en gång, med ett jobb öppet och ingen annan dialog framme.
+    if (all.length && state.auto === null && !asked && !document.querySelector('dialog[open]')) {
+      asked = true;
+      setAuto(await confirm('Slå på ansiktsminnet? Urval analyserar då ansikten i varje mapp du öppnar och föreslår namn på personer du namngett förut. Det är biometriska uppgifter, avsedda för dina egna privata bilder: stäng av det för varje kunduppdrag. Avtrycken sparas bara på den här datorn.'));
+    }
+  }
+  async function setAuto(on) {
+    try { await invoke('faces_auto', { on }); } catch (err) { return fail(err); }
+    await poll();
   }
   function paintStatus() {
+    autoBox.checked = !!state.auto;
     status.textContent = !state.enabled ? 'Ansikten: av' : state.left ? `Ansikten: ${state.left} kvar` : 'Ansikten: på';
   }
   setInterval(poll, 2000);
@@ -154,7 +164,7 @@
     const count = new Set(g.faces.map((f) => f.photo)).size;
     const faceCount = `${g.faces.length} ansikten`;
     const what = g.loose ? `Utsorterade · ${faceCount}`
-      : g.person ? `${g.person} · ${confirmed.length} bekräftade${unsure.length ? ` + ${unsure.length} förslag` : ''}`
+      : g.person ? `${g.person}${confirmed.length ? ` · ${confirmed.length} bekräftade` : '?'}${unsure.length ? ` · ${unsure.length} förslag` : ''}`
         : faceCount;
     const head = el('div', { className: 'row' },
       el('b', { textContent: `${what} · ${count} ${count === 1 ? 'bild' : 'bilder'}` }),
@@ -174,14 +184,19 @@
       // I en namngiven grupp ändrar namnfältet bara bekräftade ansikten; förslagen bekräftas för sig.
       const save = async () => {
         const value = own.value.trim();
-        if (value === g.person) return;
+        // En grupp ur minnet har inget bekräftat än: namnet gäller då alla ansikten i den.
+        if (confirmed.length ? value === g.person : !value) return;
         if (!value && !await confirm(`Ta bort namnet ${g.person} från gruppens bilder?`)) return;
-        name(g.person ? confirmed : g.faces, value);
+        name(confirmed.length ? confirmed : g.faces, value);
       };
       own.onkeydown = (e) => { if (e.key === 'Enter') save(); };
       const actions = el('div', { className: 'row' }, own, button('Namnge', save));
       if (g.person && unsure.length) actions.append(button(`Bekräfta ${unsure.length} förslag`, () => name(unsure, g.person)));
       actions.append(button('Hoppa över', () => { skipped.add(g.uid); paint(); }));
+      if (g.person) actions.append(button('Glöm personen', async () => {
+        if (!await confirm(`Glöm ${g.person}? Ansiktsavtrycken för namnet raderas i alla mappar och det går inte att ångra. Namnet som redan står i bilderna ligger kvar.`)) return;
+        change('faces_forget', { name: g.person });
+      }));
       out.append(actions);
     }
     if (expanded || g.loose) {
@@ -216,8 +231,10 @@
   settings.insertBefore(el('fieldset', {},
     el('legend', { textContent: 'Ansiktsdata' }),
     el('p', { className: 'muted', textContent: 'Avtryck och utsnitt sparas bara på den här datorn, utanför jobbmapparna. Radering gäller alla jobb. Namn som redan står i bilderna ligger kvar.' }),
+    el('label', {}, autoBox, ' Analysera ansikten automatiskt och känn igen personer mellan mappar'),
     el('div', { className: 'row' }, button('Radera alla ansiktsdata', async () => {
-      if (!await confirm('Radera alla ansiktsdata för alla jobb? Det går inte att ångra.')) return;
+      if (!await confirm('Radera alla ansiktsdata för alla jobb? Det går inte att ångra. Det automatiska stängs av, och vilka mappar du stängt av glöms.')) return;
+      asked = true;
       try { await invoke('faces_delete_all'); } catch (err) { return fail(err); }
       toast('Ansiktsdata raderade.');
       poll();

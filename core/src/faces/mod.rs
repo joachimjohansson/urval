@@ -6,7 +6,8 @@ pub use model::{Found, Models};
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
-pub struct Store(Connection);
+/// En mapps ansiktsfil. Andra värdet: automatisk analys är påslagen för mappar utan eget val.
+pub struct Store(Connection, bool);
 
 #[derive(Clone, Default)]
 pub struct Face {
@@ -45,9 +46,7 @@ impl Store {
     /// En fil per jobb, namngiven efter jobbmappens sökväg.
     fn open_in(dir: &Path, job: &Path) -> Result<Store, String> {
         std::fs::create_dir_all(dir).map_err(text)?;
-        let key = std::path::absolute(job).map_err(text)?.to_string_lossy().to_lowercase();
-        let key = xxhash_rust::xxh3::xxh3_128(key.trim_end_matches(['\\', '/']).as_bytes());
-        let c = Connection::open(dir.join(format!("{key:032x}.db"))).map_err(text)?;
+        let c = Connection::open(file_in(dir, job)?).map_err(text)?;
         c.busy_timeout(std::time::Duration::from_secs(30)).map_err(text)?;
         // secure_delete: borttagna avtryck ska skrivas över, inte ligga kvar i filen.
         c.execute_batch(
@@ -59,11 +58,12 @@ impl Store {
                  person TEXT NOT NULL DEFAULT '', excluded INTEGER NOT NULL DEFAULT 0);",
         )
         .map_err(text)?;
-        Ok(Store(c))
+        Ok(Store(c, auto_in(dir) == Some(true)))
     }
 
+    /// Mappens eget val gäller; utan val avgör den automatiska analysen.
     pub fn enabled(&self) -> bool {
-        self.0.query_row("SELECT value = 'on' FROM setting WHERE key = 'enabled'", [], |r| r.get(0)).unwrap_or(false)
+        self.0.query_row("SELECT value = 'on' FROM setting WHERE key = 'enabled'", [], |r| r.get(0)).unwrap_or(self.1)
     }
 
     pub fn set_enabled(&self, on: bool) -> Result<(), String> {
@@ -80,6 +80,8 @@ impl Store {
         Ok(rows
             .into_iter()
             .filter(|r| r.id == r.lead && !seen.contains(&r.lead) && !r.path.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
+            // Analysen får inte ladda ner filer som bara finns i molnet; de tas när de finns på datorn.
+            .filter(|r| !r.path.metadata().is_ok_and(|m| crate::volume::cloud_only(&m)))
             .map(|r| (r.key, r.path))
             .collect())
     }
@@ -104,8 +106,7 @@ impl Store {
         let mut s = self.0.prepare("SELECT id, image, quality, yaw, embedding, person, excluded FROM face ORDER BY id").map_err(text)?;
         let rows = s
             .query_map([], |r| {
-                let blob: Vec<u8> = r.get(4)?;
-                let embedding = blob.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+                let embedding = floats(&r.get::<_, Vec<u8>>(4)?);
                 Ok(Face { id: r.get(0)?, image: r.get(1)?, quality: r.get(2)?, yaw: r.get(3)?, embedding, person: r.get(5)?, excluded: r.get(6)? })
             })
             .map_err(text)?;
@@ -159,6 +160,77 @@ impl Store {
         }
         tx.commit().map_err(text)
     }
+}
+
+fn file_in(dir: &Path, job: &Path) -> Result<PathBuf, String> {
+    let key = std::path::absolute(job).map_err(text)?.to_string_lossy().to_lowercase();
+    let key = xxhash_rust::xxh3::xxh3_128(key.trim_end_matches(['\\', '/']).as_bytes());
+    Ok(dir.join(format!("{key:032x}.db")))
+}
+
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "db")).collect()
+}
+
+/// Automatisk analys och minne mellan mappar: None tills användaren svarat.
+pub fn auto() -> Option<bool> {
+    auto_in(&dir())
+}
+
+fn auto_in(dir: &Path) -> Option<bool> {
+    std::fs::read_to_string(dir.join("automatiskt")).ok().map(|s| s == "on")
+}
+
+pub fn set_auto(on: bool) -> Result<(), String> {
+    set_auto_in(&dir(), on)
+}
+
+fn set_auto_in(dir: &Path, on: bool) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(text)?;
+    std::fs::write(dir.join("automatiskt"), if on { "on" } else { "off" }).map_err(text)
+}
+
+/// Minnet: namngivna ansikten ur andra mappar än de öppna. Mappar där funktionen stängts av räknas inte.
+/// Läses direkt ur mapparnas filer, så att det aldrig kan bli inaktuellt.
+pub fn known(open: &[PathBuf]) -> Vec<Face> {
+    known_in(&dir(), open)
+}
+
+fn known_in(dir: &Path, open: &[PathBuf]) -> Vec<Face> {
+    let skip: Vec<PathBuf> = open.iter().filter_map(|j| file_in(dir, j).ok()).collect();
+    let read = |file: &Path| -> rusqlite::Result<Vec<Face>> {
+        let c = Connection::open(file)?;
+        c.busy_timeout(std::time::Duration::from_secs(5))?;
+        let mut s = c.prepare(
+            "SELECT quality, yaw, embedding, person FROM face
+             WHERE person != '' AND NOT EXISTS (SELECT 1 FROM setting WHERE key = 'enabled' AND value = 'off')",
+        )?;
+        let rows = s.query_map([], |r| {
+            Ok(Face { quality: r.get(0)?, yaw: r.get(1)?, embedding: floats(&r.get::<_, Vec<u8>>(2)?), person: r.get(3)?, ..Face::default() })
+        })?;
+        rows.collect()
+    };
+    // En trasig fil hoppas över; minnet är bara förslag.
+    files_in(dir).iter().filter(|f| !skip.contains(f)).filter_map(|f| read(f).ok()).flatten().collect()
+}
+
+/// Raderar personens avtryck i alla mappar. Namn som redan står i bilderna rörs inte.
+pub fn forget(name: &str) -> Result<(), String> {
+    forget_in(&dir(), name)
+}
+
+fn forget_in(dir: &Path, name: &str) -> Result<(), String> {
+    for file in files_in(dir) {
+        let c = Connection::open(file).map_err(text)?;
+        c.busy_timeout(std::time::Duration::from_secs(30)).map_err(text)?;
+        c.execute_batch("PRAGMA secure_delete = ON").map_err(text)?;
+        c.execute("DELETE FROM face WHERE person = ?1", [name]).map_err(text)?;
+    }
+    Ok(())
+}
+
+fn floats(blob: &[u8]) -> Vec<f32> {
+    blob.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
 }
 
 struct Image {
@@ -445,6 +517,37 @@ mod tests {
         }
         out.sort();
         out
+    }
+
+    #[test]
+    fn memory_follows_names_between_folders_and_can_be_forgotten() {
+        let (data, job) = (Temp::new("minne-data"), Temp::new("minne-jobb"));
+        let [a, b, c] = ["a", "b", "c"].map(|n| job.0.join(n));
+        let open = |dir: &PathBuf| Store::open_in(&data.0, dir).unwrap();
+        assert_eq!(auto_in(&data.0), None, "inte tillfrågad än");
+        assert!(!open(&a).enabled());
+        set_auto_in(&data.0, true).unwrap();
+        assert!(open(&a).enabled(), "automatiskt gäller mappar utan eget val");
+        for (dir, axis, name) in [(&a, 0, "Anna"), (&b, 1, "Bo"), (&c, 2, "Cia")] {
+            let s = open(dir);
+            s.put("h", &[found(axis), found(axis + 10)]).unwrap();
+            let id = s.faces().unwrap()[0].id;
+            s.set_person(&[id], name).unwrap();
+        }
+        open(&c).set_enabled(false).unwrap();
+        assert!(!open(&c).enabled(), "en avstängd mapp förblir avstängd");
+        let names = |skip: &[PathBuf]| {
+            let mut n: Vec<String> = known_in(&data.0, skip).into_iter().map(|f| f.person).collect();
+            n.sort();
+            n
+        };
+        assert_eq!(names(&[]), ["Anna", "Bo"], "bara namngivna ansikten, och inte ur avstängda mappar");
+        assert_eq!(names(&[a.clone()]), ["Bo"], "det öppna jobbet räknas inte två gånger");
+        forget_in(&data.0, "Bo").unwrap();
+        assert_eq!(names(&[]), ["Anna"]);
+        assert_eq!(open(&b).faces().unwrap().len(), 1, "avtrycket raderas, inte bara namnet");
+        delete_all_in(&data.0).unwrap();
+        assert_eq!(auto_in(&data.0), None);
     }
 
     #[test]

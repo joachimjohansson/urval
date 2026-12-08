@@ -57,6 +57,8 @@ Du valde B den 2026-12-07.
 
 Slår du på **Känn igen personer mellan jobb** (avstängt från början) föreslås en person som du namngett tidigare med frågetecken tills du svarat.
 
+**Ändrat 2026-12-08:** igenkänningen mellan jobb och automatisk analys är ett och samma val, som Urval frågar om en gång. Är det på analyseras varje mapp som öppnas, utom mappar där funktionen stängts av och filer som bara finns i molnet. Minnet har ingen egen fil: det läses ur de namngivna ansiktena i mapparnas ansiktsfiler, så att det inte kan bli inaktuellt. **Glöm person** raderar avtrycken i alla mappar.
+
 Tillfälle blir ett vanligt textfält bland nyhetsfälten, och kan fyllas i för många bilder på en gång. Plats finns redan (platsfält och GPS med ortnamn).
 
 ## Vad som skrivs i filerna

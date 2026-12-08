@@ -1105,7 +1105,7 @@ Gjorda utan tangentbord och kortläsare: `cargo run --release --example bench --
 
 - Bakom Cargo-flaggan `faces`, avstängd i alla releaser. Eget bygge med `app/package.ps1 -Faces`, laddas aldrig upp.
 - Hittar och grupperar ansikten inom ett jobb; bekräftade namn skrivs i `PersonInImage`. Avtrycken ligger utanför jobbmappen.
-- Kvar: ansiktsrutor i XMP och igenkänning mellan jobb. Design: `docs/superpowers/specs/2026-12-07-ansiktsforslag-design.md`.
+- Igenkänning mellan mappar och automatisk analys byggda 2026-12-08, med Glöm person. Kvar: ansiktsrutor i XMP. Design: `docs/superpowers/specs/2026-12-07-ansiktsforslag-design.md`.
 
 ### Status bildregistret, etapp 1 (2026-12-08, `core/` och `app/`)
 

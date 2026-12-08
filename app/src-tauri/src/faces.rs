@@ -23,6 +23,8 @@ pub struct Status {
     enabled: bool,
     left: usize,
     error: Option<String>,
+    /// Automatisk analys och minne mellan mappar; None tills användaren svarat.
+    auto: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -112,10 +114,11 @@ fn dirs(st: &AppState) -> Result<Vec<PathBuf>, String> {
 
 #[tauri::command(async)]
 pub fn faces_status(st: State<AppState>, faces: State<FaceState>) -> Result<Status, String> {
-    let dirs = dirs(&st)?;
+    // Utan öppet jobb behövs svaret ändå: kryssrutan i Inställningar visar det automatiska.
+    let dirs = dirs(&st).unwrap_or_default();
     let enabled = !dirs.is_empty() && dirs.iter().all(|d| Store::open(d).is_ok_and(|s| s.enabled()));
     let error = faces.models.try_lock().ok().and_then(|m| m.as_ref().and_then(|r| r.as_ref().err().cloned()));
-    Ok(Status { enabled, left: faces.left.load(Ordering::SeqCst), error })
+    Ok(Status { enabled, left: faces.left.load(Ordering::SeqCst), error, auto: faces::auto() })
 }
 
 #[tauri::command(async)]
@@ -139,8 +142,34 @@ pub fn faces_set(on: bool, app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Slår på eller av automatisk analys och minne mellan mappar.
+#[tauri::command(async)]
+pub fn faces_auto(on: bool, app: tauri::AppHandle) -> Result<(), String> {
+    if on {
+        models(&app)?;
+    }
+    faces::set_auto(on)?;
+    stop(&app);
+    let st = app.state::<AppState>();
+    let gen = st.generation.load(Ordering::SeqCst);
+    // Startar bara i mappar där analysen nu är på.
+    for (folder, dir) in dirs(&st).unwrap_or_default().iter().enumerate() {
+        start(&app, folder, dir, gen)?;
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn faces_forget(name: String, app: tauri::AppHandle) -> Result<(), String> {
+    let state = app.state::<FaceState>();
+    let _write = state.write.lock().unwrap();
+    faces::forget(&name)
+}
+
 #[tauri::command(async)]
 pub fn faces_people(st: State<AppState>) -> Result<Vec<Person>, String> {
+    // Minnet läses innan jobbet låses.
+    let known = if faces::auto() == Some(true) { faces::known(&dirs(&st)?) } else { vec![] };
     let g = st.job.lock().unwrap();
     let job = g.as_ref().ok_or("inget jobb öppet")?;
     // Ansiktenas id är egna per mapp; i grupperingen får de löpnummer.
@@ -156,10 +185,17 @@ pub fn faces_people(st: State<AppState>) -> Result<Vec<Person>, String> {
         }
     }
     let mut refs: Vec<Option<FaceDto>> = refs.into_iter().map(Some).collect();
+    // Ihågkomna ansikten ligger sist och saknar ref: de drar till sig förslag men visas aldrig själva.
+    for mut face in known {
+        face.id = all.len() as i64;
+        all.push(face);
+    }
     let mut out: Vec<Person> = faces::group(&all)
         .into_iter()
-        .map(|g| Person { person: g.person, loose: false, faces: g.ids.iter().filter_map(|&i| refs[i as usize].take()).collect() })
+        .map(|g| Person { person: g.person, loose: false, faces: g.ids.iter().filter_map(|&i| refs.get_mut(i as usize)?.take()).collect() })
+        .filter(|p: &Person| !p.faces.is_empty())
         .collect();
+    out.sort_by_key(|p| std::cmp::Reverse(p.faces.len()));
     let loose: Vec<FaceDto> = all.iter().filter(|f| f.excluded).filter_map(|f| refs[f.id as usize].take()).collect();
     if !loose.is_empty() {
         out.push(Person { person: String::new(), loose: true, faces: loose });

@@ -1677,7 +1677,7 @@ fn main() {
             register::register_snapshot_in, register::register_restore,
             #[cfg(feature = "faces")] faces::faces_status, #[cfg(feature = "faces")] faces::faces_set, #[cfg(feature = "faces")] faces::faces_people,
             #[cfg(feature = "faces")] faces::faces_crops, #[cfg(feature = "faces")] faces::faces_name, #[cfg(feature = "faces")] faces::faces_exclude,
-            #[cfg(feature = "faces")] faces::faces_delete_all
+            #[cfg(feature = "faces")] faces::faces_delete_all, #[cfg(feature = "faces")] faces::faces_auto, #[cfg(feature = "faces")] faces::faces_forget
         ])
         .run(tauri::generate_context!())
         .expect("kunde inte starta Urval");
