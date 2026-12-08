@@ -76,9 +76,15 @@ impl Store {
 
     /// Bilder som inte analyserats: (bildens nyckel, sökväg). Ett par RAW+JPEG räknas en gång, video och sidofiler inte alls.
     pub fn pending(&self, catalog: &Connection, job: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+        let rows = images(catalog, job)?;
+        // En gång per mapp: TIFF-filer utan ansikten prövas om, eftersom vissa inte gick att avkoda före 0.4.58.
+        if self.0.execute("INSERT OR IGNORE INTO setting (key, value) VALUES ('tiff', '1')", []).map_err(text)? > 0 {
+            for r in rows.iter().filter(|r| r.path.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("tif") || x.eq_ignore_ascii_case("tiff"))) {
+                self.0.execute("DELETE FROM done WHERE image = ?1 AND NOT EXISTS (SELECT 1 FROM face WHERE image = ?1)", [&r.key]).map_err(text)?;
+            }
+        }
         let done: std::collections::HashSet<String> =
             self.0.prepare("SELECT image FROM done").and_then(|mut s| s.query_map([], |r| r.get(0))?.collect()).map_err(text)?;
-        let rows = images(catalog, job)?;
         // Är någon fil i paret analyserad räknas hela paret som klart.
         let seen: std::collections::HashSet<i64> = rows.iter().filter(|r| done.contains(&r.key)).map(|r| r.lead).collect();
         Ok(rows
@@ -555,6 +561,24 @@ mod tests {
         assert_eq!(open(&b).faces().unwrap().len(), 1, "avtrycket raderas, inte bara namnet");
         delete_all_in(&data.0).unwrap();
         assert_eq!(auto_in(&data.0), None);
+    }
+
+    #[test]
+    fn a_tiff_without_faces_is_tried_once_more() {
+        let (data, job) = (Temp::new("tiff-data"), Temp::new("tiff-jobb"));
+        let c = crate::db::open(&job.0).unwrap();
+        c.execute_batch(
+            "INSERT INTO source (id, volume, root, path) VALUES (1, 'local', 'k', 'k');
+             INSERT INTO camera (id, make, model, serial) VALUES (1, 'M', 'X', '1');
+             INSERT INTO file (id, source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, hash, dest_rel)
+                 VALUES (1, 1, 'A.tiff', 'A.tiff', 1, 1, 'committed', 1, 0, 0, 'h', 'A.tiff');",
+        )
+        .unwrap();
+        let s = Store::open_in(&data.0, &job.0).unwrap();
+        s.put("1:0", &[]).unwrap();
+        assert_eq!(s.pending(&c, &job.0).unwrap().len(), 1);
+        s.put("1:0", &[]).unwrap();
+        assert!(s.pending(&c, &job.0).unwrap().is_empty(), "bara en gång");
     }
 
     #[test]

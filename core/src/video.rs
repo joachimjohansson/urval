@@ -171,13 +171,13 @@ pub fn frame_jpeg(path: &Path, duration_ms: i64) -> Result<Vec<u8>, String> {
     Ok(out.stdout)
 }
 
-/// Tar bort `jxl_to_jpeg`s tillfälliga filer som blivit kvar för att programmet stängdes mitt i en avkodning.
+/// Tar bort `bytes_to_jpeg`s tillfälliga filer som blivit kvar för att programmet stängdes mitt i en avkodning.
 /// Åldersgränsen skyddar filer som ett annat Urval just nu avkodar.
 pub fn remove_stale_jxl(dir: &Path, min_age: std::time::Duration) {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = e.file_name();
-        let ours = name.to_str().and_then(|n| n.strip_prefix("urval-")?.strip_suffix(".jxl")?.split_once('-')).is_some_and(|(pid, n)| digits(pid) && digits(n));
+        let ours = name.to_str().and_then(|n| n.strip_prefix("urval-")?.rsplit_once('.').filter(|(_, e)| ["jxl", "tif"].contains(e))?.0.split_once('-')).is_some_and(|(pid, n)| digits(pid) && digits(n));
         let old = || e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a >= min_age);
         if ours && old() {
             let _ = std::fs::remove_file(e.path());
@@ -187,16 +187,64 @@ pub fn remove_stale_jxl(dir: &Path, min_age: std::time::Duration) {
 
 /// En JPEG XL-bild som JPEG, via FFmpeg (Adobes förlustiga DNG har sina förhandsvisningar i JPEG XL).
 pub(crate) fn jxl_to_jpeg(jxl: &[u8]) -> Result<Vec<u8>, String> {
+    bytes_to_jpeg(jxl, "jxl").map_err(|e| format!("JPEG XL kunde inte avkodas ({e})"))
+}
+
+/// TIFF utan RowsPerStrip (278) är giltig, med hela bilden i en remsa, men FFmpeg avvisar den. Ger en kopia i minnet
+/// där uppgiften är tillagd; originalet läses bara. None = filen har inte det felet.
+fn with_rows_per_strip(file: &[u8]) -> Option<Vec<u8>> {
+    let le = match file.get(..4)? {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    let u16_at = |o: usize| file.get(o..o + 2).map(|b| if le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) });
+    let u32_at = |o: usize| file.get(o..o + 4).map(|b| if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) });
+    let ifd = u32_at(4)? as usize;
+    let count = u16_at(ifd)? as usize;
+    let entry = |i: usize| ifd + 2 + 12 * i;
+    let mut entries = (0..count).map(|i| Some((u16_at(entry(i))?, file.get(entry(i)..entry(i + 1))?.to_vec()))).collect::<Option<Vec<_>>>()?;
+    let find = |tag: u16| (0..count).map(entry).find(|&o| u16_at(o) == Some(tag));
+    let strips = find(273)?;
+    if find(278).is_some() || u32_at(strips + 4)? != 1 {
+        return None;
+    }
+    let length = find(257)?;
+    let height = if u16_at(length + 2)? == 3 { u16_at(length + 8)? as u32 } else { u32_at(length + 8)? };
+    let next = file.get(entry(count)..entry(count) + 4)?;
+    let b16 = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+    let b32 = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+    entries.push((278, [&b16(278)[..], &b16(4), &b32(1), &b32(height)].concat()));
+    entries.sort_by_key(|e| e.0);
+    let mut out = file.to_vec();
+    out.resize(out.len() + out.len() % 2, 0); // en IFD börjar på jämn adress
+    let at = u32::try_from(out.len()).ok()?;
+    out[4..8].copy_from_slice(&b32(at));
+    out.extend_from_slice(&b16(entries.len() as u16));
+    entries.iter().for_each(|e| out.extend_from_slice(&e.1));
+    out.extend_from_slice(next);
+    Some(out)
+}
+
+/// En TIFF som JPEG. Klarar FFmpeg den inte prövas en rättad kopia; annars gäller det första felet.
+pub(crate) fn tiff_to_jpeg(path: &Path) -> Result<Vec<u8>, String> {
+    frame_jpeg(path, 0).or_else(|first| match std::fs::read(path).ok().and_then(|b| with_rows_per_strip(&b)) {
+        Some(fixed) => bytes_to_jpeg(&fixed, "tif").map_err(|_| first),
+        None => Err(first),
+    })
+}
+
+fn bytes_to_jpeg(bytes: &[u8], ext: &str) -> Result<Vec<u8>, String> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let tmp = std::env::temp_dir().join(format!("urval-{}-{}.jxl", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    std::fs::write(&tmp, jxl).map_err(|e| e.to_string())?;
+    let tmp = std::env::temp_dir().join(format!("urval-{}-{}.{ext}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
     let out = command("ffmpeg").and_then(|mut c| {
         c.args(["-v", "error", "-i"]).arg(&tmp).args(["-frames:v", "1", "-q:v", "2", "-f", "mjpeg", "-pix_fmt", "yuvj420p", "pipe:1"]).output().map_err(|e| e.to_string())
     });
     let _ = std::fs::remove_file(&tmp);
     let out = out?;
     if !out.status.success() || out.stdout.is_empty() {
-        return Err(format!("JPEG XL kunde inte avkodas ({})", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
     Ok(out.stdout)
 }
@@ -238,6 +286,29 @@ pub fn make_proxy(path: &Path, out: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_tiff_without_rows_per_strip_gets_it_and_others_are_left_alone() {
+        // 2×2 RGB8, en remsa, ingen tagg 278.
+        let tags: [(u16, u16, u32, u32); 7] = [(256, 3, 1, 2), (257, 3, 1, 2), (258, 3, 1, 8), (262, 3, 1, 2), (273, 4, 1, 98), (277, 3, 1, 3), (279, 4, 1, 12)];
+        let mut file = b"II*\0\x08\0\0\0".to_vec();
+        file.extend((tags.len() as u16).to_le_bytes());
+        for (tag, kind, count, value) in tags {
+            file.extend([tag.to_le_bytes(), kind.to_le_bytes()].concat());
+            file.extend([count.to_le_bytes(), value.to_le_bytes()].concat());
+        }
+        file.extend([0; 4]);
+        assert_eq!(file.len(), 98);
+        file.extend([200; 12]);
+        let fixed = super::with_rows_per_strip(&file).expect("ska rättas");
+        let ifd = u32::from_le_bytes(fixed[4..8].try_into().unwrap()) as usize;
+        let found: Vec<u16> = (0..8).map(|i| u16::from_le_bytes(fixed[ifd + 2 + 12 * i..][..2].try_into().unwrap())).collect();
+        assert_eq!(found, [256, 257, 258, 262, 273, 277, 278, 279]);
+        assert_eq!(&fixed[98..110], &[200; 12], "bilddatan ligger kvar");
+        assert!(super::with_rows_per_strip(&fixed).is_none(), "har redan uppgiften");
+        assert!(super::with_rows_per_strip(b"II*\0\xff\xff\xff\xff").is_none());
+        assert!(super::with_rows_per_strip(b"inte en bild").is_none());
+    }
+
     use super::*;
     #[test]
     fn only_old_leftover_jxl_files_are_removed() {

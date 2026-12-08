@@ -63,6 +63,8 @@ Slår du på **Känn igen personer mellan jobb** (avstängt från början) före
 
 **Ändrat 2026-12-08:** ansikten som inte kommer med i någon grupp (en onamngiven grupp kräver tre) visas under **Övriga ansikten**, där de kan markeras och namnges. Förut syntes de inte alls.
 
+**Ändrat 2026-12-08:** filnamnet visas när man håller musen över ett ansikte. TIFF-filer utan ansikten analyseras om en gång, eftersom vissa inte gick att avkoda före 0.4.58.
+
 Tillfälle blir ett vanligt textfält bland nyhetsfälten, och kan fyllas i för många bilder på en gång. Plats finns redan (platsfält och GPS med ortnamn).
 
 ## Vad som skrivs i filerna

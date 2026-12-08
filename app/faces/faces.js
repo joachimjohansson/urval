@@ -30,7 +30,7 @@
   const kind = (g) => g.loose ? 'loose' : g.other ? 'other' : '';
   const key = (f) => `${f.folder}:${f.id}`;
   const ref = (f) => [f.folder, f.id];
-  let uids = 0, anchor = null, syncs = [];
+  let uids = 0, anchor = null, syncs = [], names = new Map();
   // Visar markeringen i alla grupper utan att rita om listan.
   const sync = () => syncs.forEach((f) => f());
   // Klick markerar ett ansikte, Ctrl-klick lägger till eller tar bort, Skift-klick markerar raden från förra klicket.
@@ -158,6 +158,7 @@
     const shown = people.filter((g) => !skipped.has(g.uid));
     note.textContent = `${shown.length ? 'Skriv ett namn för att sätta det på gruppens bilder. Kontrollera ansiktena först: förslagen kan vara fel.' : 'Inga grupper att visa än.'}${state.left ? ` ${state.left} bilder återstår att analysera; grupperna kan ändras tills det är klart.` : ''}`;
     syncs = [];
+    names = new Map(all.map((p) => [p.id, p.name]));
     list.replaceChildren(...shown.map(section));
     if (skipped.size) list.append(button(`Visa ${skipped.size} ${skipped.size === 1 ? 'dold grupp' : 'dolda grupper'}`, () => { skipped.clear(); paint(); }));
     sync();
@@ -179,7 +180,7 @@
       const b = button('', (e) => {
         select(e, f, g, visible);
         if (!expanded) { open.add(g.uid); paint(); } else sync();
-      }, { className: `face${suggestion ? ' unsure' : ''}`, title: suggestion ? 'Förslag, inte bekräftat' : 'Ctrl-klick: flera. Skift-klick: en serie.' });
+      }, { className: `face${suggestion ? ' unsure' : ''}`, title: `${names.get(f.photo) ?? ''}\n${suggestion ? 'Förslag, inte bekräftat' : 'Ctrl-klick: flera. Skift-klick: en serie.'}` });
       b.setAttribute('aria-pressed', String(picked.has(key(f))));
       b.append(img);
       return b;

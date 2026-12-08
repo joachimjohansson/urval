@@ -151,7 +151,8 @@ pub(crate) fn source_jpeg(path: &Path, io: &Io) -> Result<(Vec<u8>, u8), String>
     if is_ffmpeg_still(path) {
         // FFmpeg vänder själv bilden enligt filens orientering (HEIF irot, TIFF Orientation), så den blir 1 här.
         // shortcut: en FFmpeg-process per bild (cirka 0,3 s för 12 MP HEIC); libheif m.fl. om rutnätet blir för långsamt.
-        return io.read(|| crate::video::frame_jpeg(path, 0)).map(|b| (b, 1));
+        let tiff = ext == "tif" || ext == "tiff";
+        return io.read(|| if tiff { crate::video::tiff_to_jpeg(path) } else { crate::video::frame_jpeg(path, 0) }).map(|b| (b, 1));
     }
     Err(format!("{}: formatet har ingen förhandsvisning än", path.display()))
 }
