@@ -59,6 +59,8 @@ Slår du på **Känn igen personer mellan jobb** (avstängt från början) före
 
 **Ändrat 2026-12-08:** igenkänningen mellan jobb och automatisk analys är ett och samma val, som Urval frågar om en gång. Är det på analyseras varje mapp som öppnas, utom mappar där funktionen stängts av och filer som bara finns i molnet. Minnet har ingen egen fil: det läses ur de namngivna ansiktena i mapparnas ansiktsfiler, så att det inte kan bli inaktuellt. **Glöm person** raderar avtrycken i alla mappar.
 
+**Ändrat 2026-12-08:** i dialogen markerar klick ett ansikte, Ctrl-klick enskilda och Skift-klick en serie. **Hoppa över** heter **Dölj gruppen**, gäller hela gruppen, visas inte medan ansikten i den är markerade och går att ångra. Namnfälten ger förslag ur den öppna mappen och registret.
+
 Tillfälle blir ett vanligt textfält bland nyhetsfälten, och kan fyllas i för många bilder på en gång. Plats finns redan (platsfält och GPS med ortnamn).
 
 ## Vad som skrivs i filerna

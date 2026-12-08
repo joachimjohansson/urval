@@ -1990,7 +1990,7 @@ function personField(value) {
 
 function labelPersons() {
   const mixed = edit?.mixed;
-  [...personsBox.children].forEach((f, i, all) => { f.placeholder = i < all.length - 1 ? '' : mixed ? 'Lägg till på alla markerade' : 'Namn'; });
+  [...personsBox.children].forEach((f, i, all) => { f.placeholder = i < all.length - 1 ? '' : mixed ? 'Lägg till på alla' : 'Namn'; });
 }
 
 function renderPersons() {
