@@ -557,6 +557,14 @@ fn parts(p: &Path) -> Option<(String, String)> {
 }
 
 /// Ögonblicksbilderna i molnmappen, nyast först.
+/// Alla personfält i registret, för namnförslagen.
+pub fn persons(dir: &Path) -> Result<Vec<String>, String> {
+    let r = Register::open(dir)?;
+    let mut s = r.c.prepare("SELECT persons FROM image WHERE persons != ''").map_err(text)?;
+    let rows = s.query_map([], |r| r.get(0)).map_err(text)?;
+    rows.collect::<rusqlite::Result<_>>().map_err(text)
+}
+
 pub fn snapshots(from: &Path) -> Vec<PathBuf> {
     let mut found: Vec<(String, PathBuf)> = std::fs::read_dir(from.join(FOLDER))
         .into_iter()

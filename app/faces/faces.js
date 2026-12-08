@@ -16,6 +16,7 @@
     #people-list section { display: grid; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
     #people-list .row { justify-content: flex-start; flex-wrap: wrap; }
     .face { padding: 0; border: 2px solid transparent; border-radius: 6px; line-height: 0; position: relative; }
+    #people-list .row[hidden], #people-list button[hidden] { display: none; }
     .face img { width: 56px; height: 56px; border-radius: 4px; background: var(--line); }
     .face[aria-pressed="true"] { border-color: var(--accent); }
     .face.unsure::after { content: '?'; position: absolute; right: 2px; bottom: 2px; line-height: 1; padding: 1px 4px; border-radius: 4px; background: var(--dialog); }
@@ -26,7 +27,22 @@
   const open = new Set(), skipped = new Set(), picked = new Set(), crops = new Map();
   const key = (f) => `${f.folder}:${f.id}`;
   const ref = (f) => [f.folder, f.id];
-  let uids = 0;
+  let uids = 0, anchor = null, syncs = [];
+  // Visar markeringen i alla grupper utan att rita om listan.
+  const sync = () => syncs.forEach((f) => f());
+  // Klick markerar ett ansikte, Ctrl-klick lägger till eller tar bort, Skift-klick markerar raden från förra klicket.
+  function select(e, face, group, row) {
+    const from = anchor?.uid === group.uid ? row.findIndex((f) => key(f) === anchor.key) : -1;
+    const to = row.indexOf(face);
+    if (e.shiftKey && from >= 0) {
+      picked.clear();
+      for (const f of row.slice(Math.min(from, to), Math.max(from, to) + 1)) picked.add(key(f));
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) picked.has(key(face)) ? picked.delete(key(face)) : picked.add(key(face));
+    else { picked.clear(); picked.add(key(face)); }
+    anchor = { uid: group.uid, key: key(face) };
+  }
 
   // Samma väg in från statusraden och Verktyg-menyn.
   async function openFaces() {
@@ -136,7 +152,10 @@
     const scroll = list.scrollTop;
     const shown = people.filter((g) => !skipped.has(g.uid));
     note.textContent = `${shown.length ? 'Skriv ett namn för att sätta det på gruppens bilder. Kontrollera ansiktena först: förslagen kan vara fel.' : 'Inga grupper att visa än.'}${state.left ? ` ${state.left} bilder återstår att analysera; grupperna kan ändras tills det är klart.` : ''}`;
+    syncs = [];
     list.replaceChildren(...shown.map(section));
+    if (skipped.size) list.append(button(`Visa ${skipped.size} ${skipped.size === 1 ? 'dold grupp' : 'dolda grupper'}`, () => { skipped.clear(); paint(); }));
+    sync();
     list.scrollTop = scroll;
   }
 
@@ -151,11 +170,10 @@
       if (crops.has(key(f))) img.src = crops.get(key(f));
       images.push([f, img]);
       const suggestion = !!g.person && !f.confirmed;
-      const b = button('', () => {
-        picked.has(key(f)) ? picked.delete(key(f)) : picked.add(key(f));
-        b.setAttribute('aria-pressed', String(picked.has(key(f))));
-        if (!expanded) { open.add(g.uid); paint(); }
-      }, { className: `face${suggestion ? ' unsure' : ''}`, title: suggestion ? 'Förslag, inte bekräftat' : '' });
+      const b = button('', (e) => {
+        select(e, f, g, visible);
+        if (!expanded) { open.add(g.uid); paint(); } else sync();
+      }, { className: `face${suggestion ? ' unsure' : ''}`, title: suggestion ? 'Förslag, inte bekräftat' : 'Ctrl-klick: flera. Skift-klick: en serie.' });
       b.setAttribute('aria-pressed', String(picked.has(key(f))));
       b.append(img);
       return b;
@@ -179,9 +197,28 @@
       button(expanded ? 'Fäll ihop' : `Alla ${faceCount}`, () => { expanded ? open.delete(g.uid) : open.add(g.uid); paint(); }));
     const out = el('section', { className: g.loose ? 'loose' : '' }, head, el('div', { className: 'row' }, ...faces));
 
+    {
+      const other = el('input', { placeholder: g.loose ? 'Namn' : 'Annat namn', ariaLabel: 'Namn på de markerade ansiktena' });
+      suggestNames(other);
+      const chosen = () => g.faces.filter((f) => picked.has(key(f)));
+      const marked = () => { const c = chosen(); if (!c.length) toast('Klicka på ansiktena först.'); return c; };
+      const move = () => { const c = marked(), value = other.value.trim(); if (c.length && value) name(c, value); };
+      other.onkeydown = (e) => { if (e.key === 'Enter') move(); };
+      const label = el('span', { className: 'muted' });
+      const row = el('div', { className: 'row marked' }, label, other, button(g.loose ? 'Namnge' : 'Flytta', move));
+      if (!g.loose) row.append(button('Hör inte hit', () => { const c = marked(); if (c.length) exclude(c); }));
+      syncs.push(() => {
+        const n = chosen().length;
+        out.querySelectorAll('.face').forEach((b, i) => b.setAttribute('aria-pressed', String(picked.has(key(visible[i])))));
+        label.textContent = `${n} ${n === 1 ? 'markerat' : 'markerade'}:`;
+        row.hidden = !n && !g.loose;
+      });
+      out.append(row);
+    }
     // Knapparna ligger under ansiktena, där man är när man har tittat igenom dem.
     if (!g.loose) {
       const own = el('input', { value: g.person, placeholder: 'Namn', ariaLabel: 'Namn på personen' });
+      suggestNames(own);
       // I en namngiven grupp ändrar namnfältet bara bekräftade ansikten; förslagen bekräftas för sig.
       const save = async () => {
         const value = own.value.trim();
@@ -193,26 +230,15 @@
       own.onkeydown = (e) => { if (e.key === 'Enter') save(); };
       const actions = el('div', { className: 'row' }, own, button('Namnge', save));
       if (g.person && unsure.length) actions.append(button(`Bekräfta ${unsure.length} förslag`, () => name(unsure, g.person)));
-      actions.append(button('Hoppa över', () => { skipped.add(g.uid); paint(); }));
+      // Dölj gäller hela gruppen och visas därför inte medan ansikten i den är markerade.
+      const hide = button('Dölj gruppen', () => { skipped.add(g.uid); paint(); });
+      syncs.push(() => { hide.hidden = g.faces.some((f) => picked.has(key(f))); });
+      actions.append(hide);
       if (g.person) actions.append(button('Glöm personen', async () => {
         if (!await confirm(`Glöm ${g.person}? Ansiktsavtrycken för namnet raderas i alla mappar och det går inte att ångra. Namnet som redan står i bilderna ligger kvar.`)) return;
         change('faces_forget', { name: g.person });
       }));
       out.append(actions);
-    }
-    if (expanded || g.loose) {
-      const other = el('input', { placeholder: g.loose ? 'Namn' : 'Annat namn', ariaLabel: 'Namn på de markerade ansiktena' });
-      const marked = () => {
-        const chosen = g.faces.filter((f) => picked.has(key(f)));
-        if (!chosen.length) toast('Klicka på ansiktena först.');
-        return chosen;
-      };
-      const move = () => { const chosen = marked(), value = other.value.trim(); if (chosen.length && value) name(chosen, value); };
-      other.onkeydown = (e) => { if (e.key === 'Enter') move(); };
-      const row = el('div', { className: 'row' },
-        el('span', { className: 'muted', textContent: 'Markerade ansikten:' }), other, button(g.loose ? 'Namnge' : 'Flytta', move));
-      if (!g.loose) row.append(button('Hör inte hit', () => { const chosen = marked(); if (chosen.length) exclude(chosen); }));
-      out.append(row);
     }
     return out;
   }

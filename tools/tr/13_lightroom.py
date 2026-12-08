@@ -18,4 +18,6 @@ T = [
 ("Skift", "Shift", "Umschalt", "Maj", "Mayús", "Maiusc", "Shift"),
 ("Ange en leveransmapp.", "Choose a delivery folder.", "Geben Sie einen Lieferordner an.", "Indiquez un dossier de livraison.", "Indica una carpeta de entrega.", "Indica una cartella di consegna.", "Ορίστε φάκελο παράδοσης."),
 ("flera skiljs med komma", "separate several with commas", "mehrere durch Komma trennen", "séparés par des virgules", "separados por comas", "separati da virgole", "χωρίστε με κόμμα"),
+("Lägg till på alla markerade", "Add to all selected", "Zu allen ausgewählten hinzufügen", "Ajouter à tous les sélectionnés", "Añadir a todos los seleccionados", "Aggiungi a tutti i selezionati", "Προσθήκη σε όλες τις επιλεγμένες"),
+("Person", "Person", "Person", "Personne", "Persona", "Persona", "Πρόσωπο"),
 ]

@@ -528,3 +528,11 @@ dialog.instant[open], dialog.instant[open]::backdrop { animation: none; }
 .problems li.hint { color: var(--muted); }
 /* Stäng syns hela tiden i de långa dialogerna. */
 dialog .row.foot { position: sticky; bottom: -20px; margin-bottom: -20px; padding: 12px 0 20px; background: var(--dialog); }
+/* Personfältet: ett fält per namn */
+#edit .persons { display: grid; grid-template-columns: minmax(0, 44%) minmax(0, 1fr); align-items: start; gap: 8px; color: var(--muted); overflow-wrap: anywhere; }
+#edit .persons > span { padding-top: 4px; }
+.persons-list { display: grid; gap: 4px; }
+.name-hits { position: fixed; inset: auto; margin: 0; padding: 4px; border: 1px solid var(--field-line); border-radius: 6px; background: var(--dialog); color: var(--text); max-width: min(360px, 90vw); box-shadow: 0 6px 18px rgb(0 0 0 / .25); }
+.name-hits:popover-open { display: grid; }
+.name-hits button { justify-content: start; text-align: left; border: 0; background: none; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.name-hits button:hover, .name-hits button[aria-selected="true"] { background: var(--accent); color: #fff; }

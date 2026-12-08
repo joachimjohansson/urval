@@ -1889,7 +1889,7 @@ invoke('text_fields').then((fs) => {
       Object.assign(inp, { name: f.key, spellcheck: false, placeholder: f.list ? 'flera skiljs med komma' : '' });
     }
     lab.append(inp);
-    box.append(lab);
+    box.append(f.key === 'persons' ? splitPersons(lab, inp) : lab);
     TEXT_FIELDS.push(f.key);
     FIELD_NAMES[f.key] = f.label;
     if (edit) populateEditField(f.key, targets());
@@ -1900,6 +1900,104 @@ invoke('text_fields').then((fs) => {
   $('news-vars').textContent = fs.map((f) => `{${f.var}}`).join(' ');
   schedulePanel();
 }).catch((e) => fail(`Nyhetsfälten kunde inte läsas: ${e}`));
+// ---------- namnförslag och personfält ----------
+// "Ibrahimovic" ska hitta Ibrahimović: accenter och versaler räknas inte.
+const foldName = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+let personNames = [];
+
+/// Förslag under ett namnfält. Pil ner och Enter (eller Tabb) väljer, liksom ett klick; inget väljs av sig självt,
+/// så att ett nytt namn som liknar ett gammalt kan skrivas.
+function suggestNames(input) {
+  let box = null, at = -1;
+  const close = () => { box?.remove(); box = null; at = -1; };
+  // change skickas också: ett värde satt av programmet ger ingen när fältet lämnas, och då skulle det inte sparas.
+  const pick = (name) => { close(); input.value = name; for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true })); };
+  const show = () => {
+    close();
+    const q = foldName(input.value.trim());
+    if (!q) return;
+    const hits = personNames.map((n) => [n, foldName(n)]).filter(([, f]) => f !== q && f.includes(q))
+      .sort(([, a], [, b]) => !a.startsWith(q) - !b.startsWith(q)).slice(0, 8);
+    if (!hits.length) return;
+    box = el('div', 'name-hits');
+    box.popover = 'manual';
+    box.setAttribute('role', 'listbox');
+    for (const [name] of hits) {
+      const b = el('button', '', name);
+      Object.assign(b, { type: 'button', tabIndex: -1, onmousedown: (e) => { e.preventDefault(); pick(name); } });
+      b.setAttribute('role', 'option');
+      box.append(b);
+    }
+    // Inne i en öppen dialog, annars går listan inte att klicka i.
+    (input.closest('dialog') ?? document.body).append(box);
+    box.showPopover();
+    const r = input.getBoundingClientRect();
+    box.style.minWidth = `${r.width}px`;
+    box.style.left = `${Math.min(r.left, innerWidth - box.offsetWidth - 8)}px`;
+    box.style.top = `${r.bottom + box.offsetHeight + 4 > innerHeight ? r.top - box.offsetHeight - 2 : r.bottom + 2}px`;
+  };
+  input.autocomplete = 'off';
+  input.addEventListener('focus', async () => { personNames = await invoke('person_names').catch(() => personNames); });
+  input.addEventListener('input', (e) => { if (e.isTrusted) show(); });
+  input.addEventListener('blur', close);
+  input.addEventListener('keydown', (e) => {
+    if (!box) return;
+    const items = [...box.children];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      at = (at + (e.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + items.length) % items.length;
+      items.forEach((b, i) => b.setAttribute('aria-selected', String(i === at)));
+      e.preventDefault();
+    } else if (e.key === 'Escape') {
+      close();
+      e.preventDefault();
+      e.stopPropagation();
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      // Enter går sedan vidare till fältets vanliga Enter, som sparar.
+      if (at >= 0) pick(items[at].textContent); else close();
+    }
+  });
+}
+
+const splitNames = (s) => s.split(/[,;]/).map((n) => n.trim()).filter(Boolean);
+const personsBox = el('div', 'persons-list');
+
+/// Personfältet visas som ett fält per namn och alltid ett tomt. Det dolda fältet `persons` är det som sparas.
+function splitPersons(label, input) {
+  const row = el('div', 'persons');
+  input.type = 'hidden';
+  row.append(el('span', '', label.firstChild.textContent.trim()), personsBox, input);
+  personsBox.addEventListener('focusout', (e) => { if (!personsBox.contains(e.relatedTarget)) setTimeout(() => { if (!personsBox.contains(document.activeElement)) renderPersons(); }); });
+  return row;
+}
+
+function personField(value) {
+  const f = el('input');
+  Object.assign(f, { value, spellcheck: false, ariaLabel: 'Person' });
+  suggestNames(f);
+  f.addEventListener('input', () => {
+    // Ett komma delar upp i flera fält.
+    if (/[,;]/.test(f.value)) {
+      const parts = splitNames(f.value);
+      f.value = parts.shift() ?? '';
+      f.after(...parts.map(personField));
+    }
+    editForm.elements.persons.value = [...personsBox.children].flatMap((x) => splitNames(x.value)).join(', ');
+    if (personsBox.lastElementChild.value.trim()) personsBox.append(personField(''));
+    labelPersons();
+  });
+  return f;
+}
+
+function labelPersons() {
+  const mixed = edit?.mixed;
+  [...personsBox.children].forEach((f, i, all) => { f.placeholder = i < all.length - 1 ? '' : mixed ? 'Lägg till på alla markerade' : 'Namn'; });
+}
+
+function renderPersons() {
+  personsBox.replaceChildren(...splitNames(editForm.elements.persons.value).map(personField), personField(''));
+  labelPersons();
+}
+
 const metaCache = new Map(); // id -> [[tagg, värde], ...]
 const editForm = $('edit');
 let panelOpen = false, panelTimer = 0, lastPulled = 0, lastConflicts = 0;
@@ -1987,7 +2085,12 @@ function save(draft, changes) {
   saveChain = saveChain.then(async () => {
     let failed = false;
     for (const [i, [field, value]] of changes.entries()) {
-      try { await invoke('set_text', { ids: draft.ids, field, value }); }
+      try {
+        if (field === 'persons' && draft.mixed) {
+          const old = splitNames(before[i] ?? ''), now = splitNames(value);
+          await invoke('edit_persons', { ids: draft.ids, add: now.filter((n) => !old.includes(n)), remove: old.filter((n) => !now.includes(n)) });
+        } else await invoke('set_text', { ids: draft.ids, field, value });
+      }
       catch (err) {
         failed = draft.failed = true;
         draft.values.set(field, before[i]); // står kvar som osparad
@@ -2052,6 +2155,15 @@ function populateEditField(field, photos) {
     input.placeholder = vals.size > 1 ? 'Olika värden, lämna tomt för att behålla' : input.dataset.ph;
   }
   input.value = vals.size === 1 ? [...vals][0] : '';
+  if (field === 'persons') {
+    // Olika namn på bilderna: de gemensamma visas, och ändringar läggs till eller tas bort en i taget.
+    if (edit) edit.mixed = vals.size > 1;
+    if (vals.size > 1) {
+      const [first, ...rest] = [...vals].map(splitNames);
+      input.value = first.filter((n) => rest.every((names) => names.includes(n))).join(', ');
+    }
+    renderPersons();
+  }
   edit?.values.set(field, input.value);
 }
 
@@ -2071,7 +2183,8 @@ function renderEdit() {
     // Orörda fält följer katalogen även medan man skriver i ett annat (bildtexten sätts ihop i efterhand).
     for (const f of TEXT_FIELDS) {
       const input = editForm.elements[f];
-      if (input !== document.activeElement && input.value === (edit.values.get(f) ?? '')) populateEditField(f, t);
+      const busy = f === 'persons' ? personsBox.contains(document.activeElement) : input === document.activeElement;
+      if (!busy && input.value === (edit.values.get(f) ?? '')) populateEditField(f, t);
     }
   }
   if (!edit || edit.p.id !== previousPhoto) {
@@ -2132,8 +2245,15 @@ editForm.onchange = () => saveEdit();
 // Enter sparar direkt (radbrytningar sparas ändå som mellanslag, se fields::normalize); Esc ångrar det oskrivna.
 editForm.onkeydown = (e) => {
   if (!e.target.matches('input, textarea, select')) return;
-  if (e.key === 'Escape') e.target.value = edit?.values.get(e.target.name) ?? e.target.value;
-  else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveEdit(); }
+  const person = personsBox.contains(e.target);
+  if (e.key === 'Escape') {
+    if (person) { editForm.elements.persons.value = edit?.values.get('persons') ?? ''; renderPersons(); renderSaveState(); }
+    else e.target.value = edit?.values.get(e.target.name) ?? e.target.value;
+  } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    saveEdit();
+    if (person) personsBox.lastElementChild.focus(); // nästa namn direkt
+  }
 };
 editForm.onsubmit = (e) => e.preventDefault();
 // Byter man program eller stänger fönstret utan att ha lämnat fältet sparas det ändå.

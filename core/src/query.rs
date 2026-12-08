@@ -364,3 +364,33 @@ pub fn verify(c: &Connection, job: &Path) -> rusqlite::Result<(usize, Vec<String
         .collect();
     Ok((rows.len(), bad))
 }
+
+/// Namnen ur ett antal personfält, för namnförslag: varje person en gång, i sin vanligaste stavning, de oftast
+/// förekommande först.
+pub fn person_names(values: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut seen = BTreeMap::<String, BTreeMap<String, usize>>::new();
+    for value in values {
+        for name in value.split([',', ';']).map(str::trim).filter(|n| !n.is_empty()) {
+            *seen.entry(name.to_lowercase()).or_default().entry(name.to_string()).or_default() += 1;
+        }
+    }
+    let mut out: Vec<(usize, String)> = seen
+        .into_values()
+        .map(|spellings| {
+            let total = spellings.values().sum();
+            let best = spellings.into_iter().max_by_key(|(_, n)| *n).map(|(s, _)| s).unwrap_or_default();
+            (total, best)
+        })
+        .collect();
+    out.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+    out.into_iter().map(|(_, name)| name).collect()
+}
+
+#[cfg(test)]
+mod person_tests {
+    #[test]
+    fn names_are_split_counted_and_listed_once_in_the_usual_spelling() {
+        let values = ["Anna Ek, Zlatan Ibrahimović", "zlatan ibrahimović", "Zlatan Ibrahimović; Bo", "", "Anna Ek"];
+        assert_eq!(super::person_names(values.map(String::from)), ["Zlatan Ibrahimović", "Anna Ek", "Bo"]);
+    }
+}
