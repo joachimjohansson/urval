@@ -1627,6 +1627,19 @@ fn open_issue_url(url: String) -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Utseendeläget i det egna bygget: sparar ändringarna som en fil att föra in i programmet.
+#[cfg(feature = "faces")]
+#[tauri::command(async)]
+fn style_save(text: String, app: tauri::AppHandle) -> Result<String, String> {
+    use tauri::Manager;
+    let path = match std::env::var_os("FU_STYLE") {
+        Some(p) => std::path::PathBuf::from(p),
+        None => app.path().document_dir().map_err(|e| e.to_string())?.join("urval-stil.css"),
+    };
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path.display().to_string())
+}
+
 fn main() {
     install_crash_hook();
     // Före webbvyn: dess data ligger i mappen som flyttas från det gamla namnet Fotourval.
@@ -1642,6 +1655,7 @@ fn main() {
     let builder = builder.on_page_load(|w, p| {
         if w.label() == "main" && matches!(p.event(), tauri::webview::PageLoadEvent::Finished) {
             let _ = w.eval(include_str!("../../faces/faces.js"));
+            let _ = w.eval(include_str!("../../editor/editor.js"));
         }
     });
     #[cfg(feature = "faces")]
@@ -1707,7 +1721,8 @@ fn main() {
             register::register_snapshot_in, register::register_restore,
             #[cfg(feature = "faces")] faces::faces_status, #[cfg(feature = "faces")] faces::faces_set, #[cfg(feature = "faces")] faces::faces_people,
             #[cfg(feature = "faces")] faces::faces_crops, #[cfg(feature = "faces")] faces::faces_name, #[cfg(feature = "faces")] faces::faces_exclude,
-            #[cfg(feature = "faces")] faces::faces_delete_all, #[cfg(feature = "faces")] faces::faces_auto, #[cfg(feature = "faces")] faces::faces_forget
+            #[cfg(feature = "faces")] faces::faces_delete_all, #[cfg(feature = "faces")] faces::faces_auto, #[cfg(feature = "faces")] faces::faces_forget,
+            #[cfg(feature = "faces")] style_save
         ])
         .run(tauri::generate_context!())
         .expect("kunde inte starta Urval");
