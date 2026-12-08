@@ -26,20 +26,24 @@ let cols = 1;
 const filt = { flag: new Set(), rating: 0, ratingOp: 'ge', color: new Set(), kind: new Set(), sharp: new Set(), text: '', sort: 'time', ids: null };
 const pre = new Map();    // id -> { ready, p: Promise<img> } för storbild
 const cells = new Map();  // id -> rutnätscell
+let writing = new Set();  // id:n vars metadata väntar på att skrivas till filen
 
 // ---------- hjälp ----------
-function toast(msg, ms = 4000) {
+function toast(msg, ms = 4000, error = false) {
   const t = $('toast');
+  t.classList.toggle('error', error);
   t.textContent = msg; t.hidden = false;
   clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.hidden = true), ms);
 }
+
+const fail = (msg, ms) => toast(msg, ms, true);
 
 // Fel som annars bara skulle synas i konsolen (t.ex. i en async-knapp) visas för användaren.
 // ResizeObserver-varningen är ofarlig (webbläsaren skjuter bara upp en mätning) och visas inte.
 // Användaren får ett vanligt ord och vad som hjälper; tekniken hamnar i konsolen.
 const UNEXPECTED = 'Något gick fel. Försök igen, och starta om programmet om det händer på nytt.';
-window.addEventListener('error', (e) => { if (/ResizeObserver loop/.test(e.message)) return; console.error(e.message, `rad ${e.lineno}`); toast(UNEXPECTED); });
-window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); toast(UNEXPECTED); });
+window.addEventListener('error', (e) => { if (/ResizeObserver loop/.test(e.message)) return; console.error(e.message, `rad ${e.lineno}`); fail(UNEXPECTED); });
+window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); fail(UNEXPECTED); });
 
 function status() {
   const p = view[cur];
@@ -468,20 +472,51 @@ function move(d, extend) {
   status();
 }
 
+// Ångra gäller märkningen (flagga, betyg, färg). Posterna gäller bara jobbet de gjordes i.
+const undone = [], redone = [];
+const marksOf = (list) => ({ version: jobVersion, items: list.map(({ id, rating, color, flag }) => ({ id, rating, color, flag })) });
+const saveMarks = (ids, { rating = null, color = null, flag = null }) => invoke('set_marks', { ids, rating, color, flag });
+async function stepMarks(from, to, done) {
+  if (jobOpening || trashBusy) return;
+  const entry = from.pop();
+  const items = entry?.version === jobVersion ? entry.items.map((m) => [all.find((p) => p.id === m.id), m]).filter(([p]) => p) : [];
+  if (!items.length) return toast(from === undone ? 'Inget att ångra' : 'Inget att göra om');
+  to.push(marksOf(items.map(([p]) => p)));
+  const groups = new Map(); // set_marks tar ett värde för alla id:n, så lika värden skickas tillsammans
+  for (const [p, { id, rating, color, flag }] of items) {
+    Object.assign(p, { rating, color, flag });
+    writing.add(id);
+    const key = JSON.stringify({ rating, color, flag });
+    groups.set(key, [...(groups.get(key) ?? []), id]);
+  }
+  renderGrid(); status();
+  if (two) show();
+  try {
+    for (const [key, ids] of groups) await saveMarks(ids, JSON.parse(key));
+    toast(done);
+  } catch (e) { fail(`Märkningen sparades inte: ${e}`); await refreshPhotos(); }
+}
+// Skift tillsammans med en märkningstangent går vidare till nästa bild, som i Lightroom.
+const markKey = (change) => (e) => { mark({ ...change() }); if (e?.shiftKey) move(1, false); };
+
 async function mark(change) {
   const marked = targets();
   if (!marked.length || jobOpening || trashBusy) return;
   if ('color' in change && marked.every((p) => p.color === change.color)) change.color = ''; // samma färg igen tar bort den
   const before = marked.map((p) => ({ ...p }));
-  for (const p of marked) Object.assign(p, change);
+  const entry = marksOf(before);
+  undone.push(entry); redone.length = 0;
+  if (undone.length > 100) undone.shift();
+  for (const p of marked) { Object.assign(p, change); writing.add(p.id); }
   renderGrid(); status();
   if (two) show(); // jämförelsens bildtexter visar märkningen
   try {
-    await invoke('set_marks', { ids: marked.map((p) => p.id), rating: change.rating ?? null, color: change.color ?? null, flag: change.flag ?? null });
+    await saveMarks(marked.map((p) => p.id), change);
   } catch (e) {
+    if (undone.at(-1) === entry) undone.pop();
     marked.forEach((p, k) => Object.assign(p, before[k]));
     renderGrid(); status();
-    toast(`Märkningen sparades inte: ${e}`);
+    fail(`Märkningen sparades inte: ${e}`);
   }
 }
 
@@ -500,64 +535,85 @@ const ACTIONS = [
   { id: 'up', group: 'Bläddra och visa', label: 'Raden över', keys: ['ArrowUp'], when: 'grid', run: (e) => move(-cols, e.shiftKey) },
   { id: 'first', group: 'Bläddra och visa', label: 'Första bilden', keys: ['Home'], run: (e) => move(-cur, e.shiftKey) },
   { id: 'last', group: 'Bläddra och visa', label: 'Sista bilden', keys: ['End'], run: (e) => move(view.length - 1 - cur, e.shiftKey) },
-  { id: 'preview', group: 'Bläddra och visa', label: 'Visa bilden stort (två markerade: jämför dem)', keys: ['Space', 'Ctrl+R', 'Z'], when: 'grid', run: openPreview },
+  { id: 'preview', group: 'Bläddra och visa', label: 'Visa bilden stort (två markerade: jämför dem)', keys: ['E', 'Space', 'Enter', 'Z'], when: 'grid', run: openPreview },
+  { id: 'grid-view', group: 'Bläddra och visa', label: 'Visa rutnätet', keys: ['G'], when: 'loupe', run: () => setMode('grid') },
   { id: 'close', group: 'Bläddra och visa', label: 'Tillbaka (ur 100 %, sedan till rutnätet)', keys: ['Escape'], when: 'loupe', run: () => (zoomed ? toggleZoom() : cinema ? exitCinema() : setMode('grid')) },
-  { id: 'zoom', group: 'Bläddra och visa', label: '100 % av och på (dra med musen för att flytta)', keys: ['Z', '*'], when: 'loupe', run: () => toggleZoom() },
-  { id: 'zoomin', group: 'Bläddra och visa', label: 'Zooma in till 100 %', keys: ['+'], when: 'loupe', run: () => zoomed || toggleZoom() },
-  { id: 'zoomout', group: 'Bläddra och visa', label: 'Zooma ut', keys: ['-'], when: 'loupe', run: () => zoomed && toggleZoom() },
+  { id: 'zoom', group: 'Bläddra och visa', label: '100 % av och på (dra med musen för att flytta)', keys: ['Z', 'Space'], when: 'loupe', run: () => (isVideo(view[cur]) ? playPause() : toggleZoom()) },
+  { id: 'zoomin', group: 'Bläddra och visa', label: 'Zooma in till 100 %', keys: ['+', 'Ctrl++'], when: 'loupe', run: () => zoomed || toggleZoom() },
+  { id: 'zoomout', group: 'Bläddra och visa', label: 'Zooma ut', keys: ['-', 'Ctrl+-'], when: 'loupe', run: () => zoomed && toggleZoom() },
+  { id: 'bigger', group: 'Bläddra och visa', label: 'Större miniatyrer', keys: ['+', '='], when: 'grid', run: () => resizeCells(20) },
+  { id: 'smaller', group: 'Bläddra och visa', label: 'Mindre miniatyrer', keys: ['-'], when: 'grid', run: () => resizeCells(-20) },
+  { id: 'two-port', group: 'Bläddra och visa', label: 'Jämför två bilder, bredvid varandra', keys: ['C'], run: () => { if (mode === 'grid') openPreview(); twoUp('row'); } },
   { id: 'two-land', group: 'Bläddra och visa', label: 'Jämför två bilder, ovanför varandra', keys: ['V'], when: 'loupe', run: () => twoUp('column') },
-  { id: 'two-port', group: 'Bläddra och visa', label: 'Jämför två bilder, bredvid varandra', keys: ['H'], when: 'loupe', run: () => twoUp('row') },
-  { id: 'one-up', group: 'Bläddra och visa', label: 'En bild', keys: ['O'], when: 'loupe', run: () => { if (two) { two = null; show(); } } },
+  { id: 'one-up', group: 'Bläddra och visa', label: 'En bild', keys: ['E', 'O'], when: 'loupe', run: () => { if (two) { two = null; show(); } } },
   { id: 'pane', group: 'Bläddra och visa', label: 'Byt aktiv bild i jämförelsen', keys: ['Tab'], when: 'loupe', run: switchPane },
-  { id: 'swap', group: 'Bläddra och visa', label: 'Byt plats på bilderna i jämförelsen', keys: ['G', '/'], when: 'loupe', run: () => { if (two) { two.ids.reverse(); two.active ^= 1; show(); } } },
-  { id: 'play', group: 'Bläddra och visa', label: 'Spela eller pausa video', keys: ['Space', 'A'], when: 'loupe', run: () => { const v = $('stage').querySelector('video'); if (v) v.paused ? v.play() : v.pause(); } },
+  { id: 'swap', group: 'Bläddra och visa', label: 'Byt plats på bilderna i jämförelsen', keys: ['ArrowDown'], when: 'loupe', run: () => { if (two) { two.ids.reverse(); two.active ^= 1; show(); } } },
+  { id: 'play', group: 'Bläddra och visa', label: 'Spela eller pausa video', keys: ['A'], when: 'loupe', run: playPause },
   { id: 'fullscreen', group: 'Bläddra och visa', label: 'Helskärm av och på', keys: ['F'], run: toggleFullscreen },
+  { id: 'panels', group: 'Bläddra och visa', label: 'Visa eller dölj sidopanelerna', keys: ['Tab'], run: togglePanels },
+  { id: 'panel-left', group: 'Bläddra och visa', label: 'Visa eller dölj mappar och filter', keys: ['F7'], run: () => toggleSide('left') },
+  { id: 'panel-right', group: 'Bläddra och visa', label: 'Visa eller dölj metadata', keys: ['F8'], run: () => toggleSide('right') },
 
-  { id: 'tag', group: 'Märkning', label: 'Välj av och på (tagga)', keys: ['T'], run: () => toggleFlag('pick') },
-  { id: 'tag-on', group: 'Märkning', label: 'Välj', keys: ['+'], when: 'grid', run: () => mark({ flag: 'pick' }) },
-  { id: 'tag-off', group: 'Märkning', label: 'Ta bort valet', keys: ['-'], when: 'grid', run: () => mark({ flag: '' }) },
-  { id: 'reject', group: 'Märkning', label: 'Avvisa av och på', keys: ['X'], run: () => toggleFlag('reject') },
-  ...[0, 1, 2, 3, 4, 5].map((n) => ({ id: `rate${n}`, group: 'Märkning', label: n ? `${n} ${n > 1 ? 'stjärnor' : 'stjärna'}` : 'Ta bort betyget', keys: [`Alt+${n}`, `${n}`], run: () => mark({ rating: n }) })),
-  ...COLOR_ORDER.map((c, k) => ({ id: `color${k + 1}`, group: 'Märkning', label: `Färg ${COLOR_NAME[c]}`, keys: [`Ctrl+${k + 1}`], run: () => mark({ color: c }) })),
+  { id: 'tag-on', group: 'Märkning', label: 'Välj', keys: ['P'], run: markKey(() => ({ flag: 'pick' })) },
+  { id: 'reject', group: 'Märkning', label: 'Avvisa', keys: ['X'], run: markKey(() => ({ flag: 'reject' })) },
+  { id: 'tag-off', group: 'Märkning', label: 'Ta bort flaggan', keys: ['U'], run: markKey(() => ({ flag: '' })) },
+  { id: 'tag', group: 'Märkning', label: 'Välj av och på (tagga)', keys: ['`'], run: () => toggleFlag('pick') },
+  ...[0, 1, 2, 3, 4, 5].map((n) => ({ id: `rate${n}`, group: 'Märkning', label: n ? `${n} ${n > 1 ? 'stjärnor' : 'stjärna'}` : 'Ta bort betyget', keys: [`${n}`, `Alt+${n}`], run: markKey(() => ({ rating: n })) })),
+  { id: 'rate-down', group: 'Märkning', label: 'Ett betyg lägre', keys: ['['], run: () => view[cur] && mark({ rating: Math.max(0, view[cur].rating - 1) }) },
+  { id: 'rate-up', group: 'Märkning', label: 'Ett betyg högre', keys: [']'], run: () => view[cur] && mark({ rating: Math.min(5, view[cur].rating + 1) }) },
+  ...COLOR_ORDER.map((c, k) => ({ id: `color${k + 1}`, group: 'Märkning', label: `Färg ${COLOR_NAME[c]}`, keys: [k < 4 ? `${6 + k}` : 'Ctrl+5'], run: markKey(() => ({ color: c })) })),
   { id: 'color0', group: 'Märkning', label: 'Ta bort färgen', keys: ['Ctrl+0'], run: () => mark({ color: '' }) },
+  { id: 'undo', group: 'Märkning', label: 'Ångra märkningen', keys: ['Ctrl+Z'], run: () => stepMarks(undone, redone, 'Märkningen är ångrad') },
+  { id: 'redo', group: 'Märkning', label: 'Gör om märkningen', keys: ['Ctrl+Y', 'Ctrl+Shift+Z'], run: () => stepMarks(redone, undone, 'Märkningen är gjord igen') },
 
   { id: 'sel-all', group: 'Markera', label: 'Markera alla visade bilder', keys: ['Ctrl+A'], when: 'grid', run: () => $('select-all').click() },
   { id: 'sel-none', group: 'Markera', label: 'Avmarkera alla', keys: ['Ctrl+D'], when: 'grid', run: () => selectWhere(() => false) },
   { id: 'sel-invert', group: 'Markera', label: 'Invertera markeringen', keys: ['Ctrl+Shift+O'], when: 'grid', run: () => selectWhere((p) => !sel.has(p.id)) },
-  { id: 'sel-tagged', group: 'Markera', label: 'Markera valda', keys: ['Ctrl+T'], when: 'grid', run: () => selectWhere((p) => p.flag === 'pick') },
+  { id: 'sel-tagged', group: 'Markera', label: 'Markera valda', keys: ['Ctrl+Alt+A'], when: 'grid', run: () => selectWhere((p) => p.flag === 'pick') },
   { id: 'sel-add', group: 'Markera', label: 'Lägg till bilden i markeringen', keys: ['W'], run: () => { if (view[cur]) { sel.add(view[cur].id); renderGrid(); status(); } } },
-  { id: 'sel-remove', group: 'Markera', label: 'Ta bort bilden ur markeringen', keys: ['D'], run: () => { if (view[cur]) { sel.delete(view[cur].id); renderGrid(); status(); } } },
-  { id: 'trash', group: 'Markera', label: 'Flytta avvisade bilder till Papperskorgen', keys: ['Delete'], run: () => $('trash-open').click() },
+  { id: 'sel-remove', group: 'Markera', label: 'Ta bort bilden ur markeringen', keys: ['/', 'D'], run: () => { if (view[cur]) { sel.delete(view[cur].id); renderGrid(); status(); } } },
+  { id: 'trash', group: 'Markera', label: 'Flytta avvisade bilder till Papperskorgen', keys: ['Ctrl+Backspace', 'Delete'], run: () => $('trash-open').click() },
   ...COLOR_ORDER.map((c, k) => ({ id: `sel-color${k + 1}`, group: 'Markera', label: `Markera färg ${COLOR_NAME[c]}`, keys: [`Ctrl+Shift+${k + 1}`], when: 'grid', run: () => selectWhere((p) => p.color === c) })),
   ...[1, 2, 3, 4, 5].map((n) => ({ id: `sel-rate${n}`, group: 'Markera', label: `Markera ${n} ${n > 1 ? 'stjärnor' : 'stjärna'}`, keys: [`Alt+Shift+${n}`], when: 'grid', run: () => selectWhere((p) => p.rating === n) })),
   { id: 'sel-rated', group: 'Markera', label: 'Markera alla med betyg', keys: ['Alt+Shift+6'], when: 'grid', run: () => selectWhere((p) => p.rating > 0) },
   { id: 'sel-unrated', group: 'Markera', label: 'Markera alla utan betyg', keys: ['Alt+Shift+0'], when: 'grid', run: () => selectWhere((p) => !p.rating) },
 
   // Före Metadata i listan: I i rutnätet växlar informationen, I i storbilden öppnar metadatapanelen.
-  { id: 'grid-info', group: 'Visa', label: 'Information på miniatyrerna: filnamn, mer, ingen', keys: ['I'], when: 'grid', run: () => cycleGridInfo() },
-  { id: 'view-all', group: 'Visa', label: 'Visa alla (filter av)', keys: ['F1'], run: () => resetFilters() },
+  { id: 'grid-info', group: 'Visa', label: 'Information på miniatyrerna: filnamn, mer, ingen', keys: ['J', 'I'], when: 'grid', run: () => cycleGridInfo() },
+  { id: 'view-all', group: 'Visa', label: 'Visa alla (filter av)', keys: ['Ctrl+L'], run: () => resetFilters() },
   { id: 'view-sel', group: 'Visa', label: 'Visa bara de markerade', keys: ['Shift+F2'], run: () => sel.size && changeFilter(() => { filt.ids = new Set(sel); }) },
   { id: 'view-tagged', group: 'Visa', label: 'Visa valda', keys: ['F3'], run: () => changeFilter(() => { filt.flag = new Set(['pick']); }) },
   { id: 'view-untagged', group: 'Visa', label: 'Visa ej valda', keys: ['F4'], run: () => changeFilter(() => { filt.flag = new Set(['none', 'reject']); }) },
   { id: 'refresh', group: 'Visa', label: 'Läs om mappen', keys: ['F5'], run: () => $('dir').value && openJob($('dir').value, { keepPlace: true }) },
 
-  { id: 'panel-left', group: 'Bläddra och visa', label: 'Visa eller dölj mappar och filter', keys: ['['], run: () => toggleSide('left') },
-  { id: 'panel-right', group: 'Bläddra och visa', label: 'Visa eller dölj metadata', keys: [']'], run: () => toggleSide('right') },
-  { id: 'meta', group: 'Verktyg', label: 'Metadata', keys: ['Shift+I', 'I'], run: () => togglePanel() },
+  { id: 'meta', group: 'Verktyg', label: 'Metadata', keys: ['I', 'Shift+I'], run: () => togglePanel() },
   { id: 'keywords', group: 'Verktyg', label: 'Nyckelord', keys: ['Ctrl+K'], run: () => showKeywords() },
-  { id: 'rename', group: 'Verktyg', label: 'Byt namn', keys: ['F2', 'M', 'Ctrl+M', 'Enter'], when: 'grid', run: () => $('ren-open').click() },
-  { id: 'export', group: 'Verktyg', label: 'Exportera och skicka', keys: ['Ctrl+E', 'Ctrl+Shift+E', 'U', 'Ctrl+U', 'Ctrl+Alt+X'], run: () => $('exp-open').click() },
+  { id: 'rename', group: 'Verktyg', label: 'Byt namn', keys: ['F2'], when: 'grid', run: () => $('ren-open').click() },
+  { id: 'reveal', group: 'Verktyg', label: 'Visa i Utforskaren', keys: ['Ctrl+R'], run: () => targets().length && CTX.reveal() },
+  { id: 'export', group: 'Verktyg', label: 'Exportera och skicka', keys: ['Ctrl+Shift+E'], run: () => $('exp-open').click() },
   { id: 'open', group: 'Verktyg', label: 'Öppna mapp', keys: ['Ctrl+O'], run: () => $('browse').click() },
-  { id: 'import', group: 'Verktyg', label: 'Importera bilder', keys: ['Ctrl+I', 'Ctrl+Shift+I', 'Ctrl+Alt+I'], run: () => $('import-open').click() },
+  { id: 'import', group: 'Verktyg', label: 'Importera bilder', keys: ['Ctrl+Shift+I'], run: () => $('import-open').click() },
   { id: 'search', group: 'Verktyg', label: 'Sök', keys: ['Ctrl+F'], run: () => $('search').focus() },
   { id: 'replace', group: 'Verktyg', label: 'Sök och ersätt i texterna', keys: ['Ctrl+Shift+F'], run: () => openReplace() },
   { id: 'live', group: 'Verktyg', label: 'Live från kameran', keys: ['Ctrl+Alt+G'], run: () => liveOpen() },
   { id: 'codes', group: 'Verktyg', label: 'Kodersättningar', keys: ['Ctrl+Alt+C'], run: () => openSettings('codes') },
   { id: 'settings', group: 'Verktyg', label: 'Inställningar', keys: ['Ctrl+,'], run: () => openSettings() },
   { id: 'quit', group: 'Verktyg', label: 'Avsluta Urval', keys: ['Ctrl+Q'], run: () => quitApp() },
-  { id: 'help', group: 'Verktyg', label: 'Hjälp och kortkommandon', keys: ['?'], run: () => openHelp() },
+  { id: 'help', group: 'Verktyg', label: 'Hjälp och kortkommandon', keys: ['F1', 'Ctrl+/', '?'], run: () => openHelp() },
   { id: 'report', hidden: true, keys: ['F9'], run: () => saveReport() },
 ];
+function playPause() { const v = $('stage').querySelector('video'); if (v) v.paused ? v.play() : v.pause(); }
+function resizeCells(step) {
+  const range = $('zoom-range');
+  range.value = +range.value + step;
+  range.dispatchEvent(new Event('input'));
+}
+// Tab döljer och visar båda sidopanelerna, som i Lightroom.
+function togglePanels() {
+  const hide = !folded.left || (!folded.right && panelOpen);
+  if (folded.left !== hide) toggleSide('left');
+  if (hide ? !folded.right && panelOpen : folded.right) toggleSide('right');
+}
 
 function keymap() {
   let custom = {};
@@ -565,7 +621,10 @@ function keymap() {
   return ACTIONS.map((a) => ({ ...a, keys: custom[a.id] ?? a.keys }));
 }
 let KEYS = keymap();
-const shortcut = (id) => KEYS.find((a) => a.id === id).keys[0] ?? '';
+// Tangentnamnen som de visas: piltecken och svenska ord (översätts som övrig text).
+const KEY_TEXT = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc', Space: 'Mellanslag', Backspace: 'Backsteg', Shift: 'Skift' };
+const keyLabel = (k) => k.split(/(?<!\+)\+(?=.)/).map((part) => (window.trText ?? String)(KEY_TEXT[part] ?? part)).join('+');
+const shortcut = (id) => keyLabel(KEYS.find((a) => a.id === id).keys[0] ?? '');
 function updateShortcutLabels() {
   for (const b of document.querySelectorAll('[data-shortcut]')) {
     const key = shortcut(b.dataset.shortcut);
@@ -579,6 +638,8 @@ updateShortcutLabels();
 /// Tangenten som text, t.ex. `Ctrl+Shift+1`, `Alt+3`, `T`, `Space`, `+`. Siffror läses från tangentens plats, så att
 /// Skift+1 blir `Shift+1` och inte `!`. Skift skrivs inte för tecken som kräver Skift på tangentbordet (`?`, `*`).
 function keyName(e) {
+  // AltGr (t.ex. [ och ] på svenskt tangentbord) räknas inte som Ctrl+Alt.
+  if (e.getModifierState('AltGraph') && /^[^a-zåäö0-9]$/i.test(e.key)) return e.key;
   let k = e.key;
   if (/^(Digit|Numpad)\d$/.test(e.code)) k = e.code.slice(-1);
   else if (k === ' ') k = 'Space';
@@ -586,7 +647,7 @@ function keyName(e) {
   const shift = e.shiftKey && (k.length > 1 || /^[A-Z0-9]$/.test(k));
   return [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', shift && 'Shift', k].filter(Boolean).join('+');
 }
-const actionFor = (name) => KEYS.find((a) => a.keys.includes(name) && (!a.when || a.when === mode) && (a.id !== 'pane' || two));
+const actionFor = (name) => KEYS.find((a) => a.keys.includes(name) && (!a.when || a.when === mode) && (a.id !== 'pane' || two) && (a.id !== 'swap' || two));
 
 document.addEventListener('keydown', (e) => {
   const tag = e.target.tagName;
@@ -597,7 +658,8 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if ((tag === 'BUTTON' || tag === 'SUMMARY' || tag === 'VIDEO') && (e.key === 'Enter' || e.key === ' ')) return;
-  if (e.key === 'Tab' && (e.shiftKey || (e.target !== document.body && !e.target.closest('#loupe')))) return;
+  // Skift+Tab och Tab från en kontroll flyttar fokus som vanligt; Tab från rutnätet eller bilden är ett kommando.
+  if (e.key === 'Tab' && (e.shiftKey || (e.target !== document.body && e.target !== grid && !e.target.closest('#loupe')))) return;
   if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
   const name = keyName(e);
   // Skift med en tangent som inte har en egen Skift-åtgärd (t.ex. pilarna) betyder "utöka markeringen".
@@ -620,7 +682,7 @@ function renderKeys() {
       t.insertRow().append(th);
     }
     const r = t.insertRow();
-    const keys = el('th', 'kbd', a.keys.join(', ') || '–');
+    const keys = el('th', 'kbd', a.keys.map(keyLabel).join(', ') || '–');
     const change = el('button', 'link', 'Ändra');
     change.type = 'button';
     change.onclick = () => recordKey(a, keys);
@@ -952,7 +1014,7 @@ async function openJob(d, { resetView = false, keepPlace = false } = {}) {
     await invoke('activate_job', { requestId });
   } catch (e) {
     if (requestId === folderRequest) {
-      toast(e);
+      fail(e);
       if (!jobVersion) $('welcome-message').textContent = 'Mappen kunde inte öppnas. Välj en annan mapp eller försök igen under Arkiv › Senaste mappar.';
     }
     return false;
@@ -1674,7 +1736,7 @@ const CTX = {
   reject: () => mark({ flag: 'reject' }),
   unflag: () => mark({ flag: '' }),
   lightroom: () => openInLightroom(targets().map((p) => p.id)),
-  reveal: () => invoke('reveal_original', { id: targets()[0].id }).catch((err) => toast(String(err))),
+  reveal: () => invoke('reveal_original', { id: targets()[0].id }).catch((err) => fail(String(err))),
   export: () => $('exp-open').click(),
   backup: () => openExportAs('', '', 'original'),
   social: () => { openExportAs('', '', 'jpeg'); $('exp-social').focus(); },
@@ -1788,7 +1850,7 @@ invoke('text_fields').then((fs) => {
   editForm.elements.city.parentElement.after($('city-suggest'));
   $('news-vars').textContent = fs.map((f) => `{${f.var}}`).join(' ');
   schedulePanel();
-}).catch((e) => toast(`Nyhetsfälten kunde inte läsas: ${e}`));
+}).catch((e) => fail(`Nyhetsfälten kunde inte läsas: ${e}`));
 const metaCache = new Map(); // id -> [[tagg, värde], ...]
 const editForm = $('edit');
 let panelOpen = false, panelTimer = 0, lastPulled = 0, lastConflicts = 0;
@@ -1850,7 +1912,7 @@ async function pendingMetadata() {
   await saveEdit();
   if (!editChanges().length) return false;
   if (!panelOpen) togglePanel();
-  toast('Metadata kunde inte sparas. Rätta fältet, eller tryck Esc i det för att ångra.');
+  fail('Metadata kunde inte sparas. Rätta fältet, eller tryck Esc i det för att ångra.');
   return true;
 }
 
@@ -1880,7 +1942,7 @@ function save(draft, changes) {
       catch (err) {
         failed = draft.failed = true;
         draft.values.set(field, before[i]); // står kvar som osparad
-        toast(`Inte sparat: ${err} Texten var: ${value}`, 15000);
+        fail(`Inte sparat: ${err} Texten var: ${value}`, 15000);
       }
     }
     await refreshPhotos();
@@ -2083,8 +2145,8 @@ async function resolveSelected(keepTheirs) {
   if (jobOpening) return;
   const ids = new Set(targets().filter((p) => p.conflicts?.length).map((p) => p.id));
   let list = [];
-  try { list = (await invoke('conflicts')).filter((c) => ids.has(c.id)); } catch (e) { toast(`Konflikterna kunde inte läsas: ${e}`); return; }
-  try { for (const c of list) await invoke('resolve', { id: c.id, field: c.field, keepTheirs }); } catch (e) { toast(`Konflikten löstes inte: ${e}`); return; }
+  try { list = (await invoke('conflicts')).filter((c) => ids.has(c.id)); } catch (e) { fail(`Konflikterna kunde inte läsas: ${e}`); return; }
+  try { for (const c of list) await invoke('resolve', { id: c.id, field: c.field, keepTheirs }); } catch (e) { fail(`Konflikten löstes inte: ${e}`); return; }
   await refreshPhotos();
   toast(`Löste ${list.length} ${list.length === 1 ? 'konflikt' : 'konflikter'}: ${keepTheirs ? 'XMP-filens' : 'Urvals'} värden gäller.`);
 }
@@ -2104,7 +2166,7 @@ async function openInLightroom(ids) {
       toast(`Skickade ${n} ${n === 1 ? 'bild' : 'bilder'} till Lightroom.`);
       return;
     } catch (e) {
-      if (String(e) !== 'NO_LIGHTROOM') { toast(String(e)); return; }
+      if (String(e) !== 'NO_LIGHTROOM') { fail(String(e)); return; }
       const exe = await window.__TAURI__.dialog.open({ title: 'Välj Lightroom.exe', filters: [{ name: 'Program', extensions: ['exe'] }] });
       if (!exe) return;
       localStorage.setItem('lightroom', exe);
@@ -2115,7 +2177,7 @@ $('lr-open').onclick = () => { $('lr-open').closest('details').open = false; ope
 
 async function resolveConflict(c, keepTheirs) {
   if (jobOpening) return;
-  try { await invoke('resolve', { id: c.id, field: c.field, keepTheirs }); } catch (e) { toast(`Konflikten löstes inte: ${e}`); return; }
+  try { await invoke('resolve', { id: c.id, field: c.field, keepTheirs }); } catch (e) { fail(`Konflikten löstes inte: ${e}`); return; }
   await refreshPhotos();
 }
 
@@ -2153,7 +2215,7 @@ setInterval(async () => {
 // Klick på XMP-status: visa felet, eller gå till första bilden med konflikt.
 $('xmp').onclick = (e) => {
   e.currentTarget.blur();
-  if (e.currentTarget.title) return toast(e.currentTarget.title);
+  if (e.currentTarget.title) return fail(e.currentTarget.title);
   const i = view.findIndex((p) => p.conflicts?.length);
   if (i < 0) return;
   cur = i;
@@ -2172,7 +2234,7 @@ $('search').oninput = (e) => {
 $('cams-open').onclick = async (e) => {
   e.currentTarget.blur();
   let list;
-  try { list = await invoke('cameras'); } catch (err) { toast(err); return; }
+  try { list = await invoke('cameras'); } catch (err) { fail(err); return; }
   const rows = $('cams-rows');
   rows.replaceChildren();
   for (const c of list) {
@@ -2196,7 +2258,7 @@ $('cams').addEventListener('close', async () => {
   for (const inp of $('cams-rows').querySelectorAll('input')) {
     const ms = Math.round(parseFloat(inp.value || '0') * 1000);
     if (Number.isFinite(ms) && ms !== +inp.dataset.orig) {
-      try { latest = await invoke('set_offset', { camera: +inp.dataset.id, ms }); } catch (err) { toast(`Korrigeringen sparades inte: ${err}`); }
+      try { latest = await invoke('set_offset', { camera: +inp.dataset.id, ms }); } catch (err) { fail(`Korrigeringen sparades inte: ${err}`); }
     }
   }
   if (latest) { all = latest; applyFilter(); } // ny ordning; markören står kvar på samma bild
@@ -2295,7 +2357,7 @@ async function renApply(action) {
     if (i >= 0) { cur = i; status(); }
     toast(action === 'run' ? 'Namnbytet är klart' : action === 'undo' ? 'Namnbytet är ångrat' : action === 'resume' ? 'Det avbrutna namnbytet är slutfört' : 'Det avbrutna namnbytet är tillbakarullat');
   } catch (err) {
-    toast(`Namnbytet: ${err}`);
+    fail(`Namnbytet: ${err}`);
   }
   for (const b of $('ren').querySelectorAll('button')) b.disabled = false;
   await renPreview();
@@ -2435,7 +2497,7 @@ $('crash-send').onclick = async () => {
   const url = (r) => `https://github.com/joachimjohansson/urval/issues/new?title=${encodeURIComponent(`Krasch i Urval ${version}`)}&body=${encodeURIComponent(body(r))}`;
   let r = report;
   while (url(r).length > 7000 && r.length > 200) r = `${r.slice(0, Math.floor(r.length * 0.8))}\n… (avkortad)`;
-  try { await invoke('open_issue_url', { url: url(r) }); } catch (err) { return toast(`Kunde inte öppna webbläsaren: ${err}`); }
+  try { await invoke('open_issue_url', { url: url(r) }); } catch (err) { return fail(`Kunde inte öppna webbläsaren: ${err}`); }
   invoke('crash_clear').catch(() => {});
   $('crash-dlg').close();
 };
@@ -2451,7 +2513,7 @@ async function checkUpdate(manual) {
   try { u = await updater.check(); } catch (err) {
     // Ansiktsbygget har med flit ingen uppdaterare (se main.rs).
     if (String(err).includes('plugin updater not found')) return checkInstaller(manual);
-    return manual && toast(`Kunde inte söka efter uppdatering: ${err}`);
+    return manual && fail(`Kunde inte söka efter uppdatering: ${err}`);
   }
   if (!u) return manual && toast('Du har den senaste versionen.');
   pendingUpdate = u;
@@ -2527,7 +2589,7 @@ $('dng-open').onclick = async (e) => {
   const targets = sel.size > 1 ? view.filter((p) => sel.has(p.id)) : view;
   dngIds = targets.map((p) => p.id);
   let n, bytes;
-  try { [n, bytes] = await invoke('dng_plan', { ids: dngIds }); } catch (err) { return toast(err); }
+  try { [n, bytes] = await invoke('dng_plan', { ids: dngIds }); } catch (err) { return fail(err); }
   $('dng-how').textContent = `${settings.dngLossy ? 'förlustig komprimering' : 'förlustfritt'}, förhandsvisning ${settings.dngPreview === 'full' ? 'i full storlek' : 'mellanstor'}`;
   if (!n) return toast('Inga RAW-filer att konvertera bland bilderna som visas (DNG-filer hoppas över).');
   // Förlustfri DNG blev 51–102 % av originalet i provet (Fuji runt 60 %, Canon runt 85 %); en grov uppskattning.
@@ -2578,7 +2640,7 @@ $('exp-open').onclick = () => {
   clearTimeout(expTimer);
   $('exp-progress').hidden = true;
   $('exp').showModal();
-  const socialPresets = invoke('social_presets').catch((e) => { toast(`Snabbinställningarna kunde inte läsas: ${e}`); return []; });
+  const socialPresets = invoke('social_presets').catch((e) => { fail(`Snabbinställningarna kunde inte läsas: ${e}`); return []; });
   Promise.all([invoke('profiles'), invoke('destinations'), socialPresets]).then(([ps, ds, presets]) => {
     expProfiles = ps;
     expDests = ds;
@@ -2603,7 +2665,7 @@ $('exp-open').onclick = () => {
     t.replaceChildren(new Option('Mapp på datorn', ''), ...ds.map((d) => new Option(d.name, d.name)));
     t.value = ds.some((d) => d.name === keepT) ? keepT : '';
     expTargetChanged();
-  }).catch((e) => toast(`Profiler eller mottagare kunde inte läsas: ${e}`)).finally(expPreview);
+  }).catch((e) => fail(`Profiler eller mottagare kunde inte läsas: ${e}`)).finally(expPreview);
 };
 
 window.__TAURI__.event.listen('export-progress', (e) => {
@@ -2674,7 +2736,7 @@ async function renderQueue() {
     const btn = el('button', '', 'Lita på servern');
     btn.type = 'button';
     btn.onclick = async () => {
-      try { await invoke('queue_action', { action: 'trust', ids: [], dest: e.dest, fingerprint: e.host_key }); } catch (err) { toast(String(err)); }
+      try { await invoke('queue_action', { action: 'trust', ids: [], dest: e.dest, fingerprint: e.host_key }); } catch (err) { fail(String(err)); }
       renderQueue();
     };
     const fp = el('code', '', e.host_key);
@@ -2707,7 +2769,7 @@ async function renderQueue() {
         out.hidden = false;
         out.select();
         await navigator.clipboard.writeText(out.value).then(() => toast('Länken är kopierad.'), () => {});
-      } catch (err) { toast(String(err)); }
+      } catch (err) { fail(String(err)); }
       btn.disabled = false;
     };
     row.append(el('span', '', `${dest}: ${dir || 'Min enhet'}`), btn, out);
@@ -2733,7 +2795,7 @@ $('queue').onclick = (e) => {
   renderQueue();
 };
 $('q-retry').onclick = async () => {
-  try { await invoke('queue_action', { action: 'retry', ids: [], dest: '', fingerprint: '' }); } catch (e) { toast(String(e)); }
+  try { await invoke('queue_action', { action: 'retry', ids: [], dest: '', fingerprint: '' }); } catch (e) { fail(String(e)); }
   renderQueue();
 };
 
@@ -2787,7 +2849,7 @@ async function dstOpen(select) {
     const [ds, ps] = await Promise.all([invoke('destinations'), invoke('profiles')]);
     dstList = ds;
     $('dst-form').elements.profile.replaceChildren(new Option('Ingen', ''), ...ps.map((p) => new Option(p.name, p.name)));
-  } catch (e) { toast(String(e)); return; }
+  } catch (e) { fail(String(e)); return; }
   const pick = $('dst-pick');
   pick.replaceChildren(...dstList.map((d) => new Option(d.name, d.name)), new Option('Ny mottagare…', ''));
   pick.value = dstList.some((d) => d.name === select) ? select : dstList[0]?.name ?? '';
@@ -2889,7 +2951,7 @@ function liveShowStatus(s) {
 async function liveOpen() {
   if (!all.length) return toast('Öppna ett jobb först');
   let s, ds, ps;
-  try { [s, ds, ps] = await Promise.all([invoke('live_settings'), invoke('destinations'), invoke('profiles')]); } catch (e) { toast(String(e)); return; }
+  try { [s, ds, ps] = await Promise.all([invoke('live_settings'), invoke('destinations'), invoke('profiles')]); } catch (e) { fail(String(e)); return; }
   const f = $('live-form').elements, c = s.config;
   f.port.value = c.port;
   f.user.value = c.user;
@@ -2966,7 +3028,7 @@ $('sharp').onclick = async (e) => {
   if (!all.length) return;
   const on = !sharpOn;
   if (on && !await confirm('Slå på skärpebedömning för jobbet? Bilderna bedöms i bakgrunden när inget annat behöver datorn. Bedömningen flaggar bara bilder att granska; den ändrar aldrig betyg, val eller avvisning.')) return;
-  try { ({ enabled: sharpOn, left: sharpLeft } = await invoke('set_sharp', { on })); } catch (err) { toast(String(err)); }
+  try { ({ enabled: sharpOn, left: sharpLeft } = await invoke('set_sharp', { on })); } catch (err) { fail(String(err)); }
   sharpShow();
 };
 window.__TAURI__.event.listen('sharp-result', (e) => {
@@ -3059,7 +3121,7 @@ async function saveReport() {
   const q = (p) => all8[Math.min(all8.length - 1, Math.floor((p / 100) * all8.length))];
   const report = { when: new Date().toISOString(), job: $('dir').value, photos: all.length, mode, arrow_keys: keydowns, over_16ms: d.length,
     p50: q(50), p95: q(95), p99: q(99), max: d.at(-1) ?? 0, ua: navigator.userAgent, entries: timings };
-  try { toast(`Rapport sparad: ${await invoke('save_report', { json: JSON.stringify(report, null, 2) })}`); } catch (e) { toast(e); }
+  try { toast(`Rapport sparad: ${await invoke('save_report', { json: JSON.stringify(report, null, 2) })}`); } catch (e) { fail(e); }
 }
 
 (async () => {
@@ -3095,10 +3157,10 @@ async function saveReport() {
 $('codes-load').onclick = async () => {
   const p = await window.__TAURI__.dialog.open({ title: 'Kodfil (t.ex. från Photo Mechanic)', filters: [{ name: 'Text', extensions: ['txt', 'tsv', 'csv'] }] });
   if (!p) return;
-  try { $('codes-text').value = await invoke('codes_import', { path: p }); $('codes-status').textContent = 'Inläst; spara för att använda koderna.'; } catch (e) { toast(e); }
+  try { $('codes-text').value = await invoke('codes_import', { path: p }); $('codes-status').textContent = 'Inläst; spara för att använda koderna.'; } catch (e) { fail(e); }
 };
 $('codes-save').onclick = async () => {
-  try { $('codes-status').textContent = `${await invoke('codes_save', { text: $('codes-text').value })} koder sparade.`; } catch (e) { toast(e); }
+  try { $('codes-status').textContent = `${await invoke('codes_save', { text: $('codes-text').value })} koder sparade.`; } catch (e) { fail(e); }
 };
 
 let wmCurrent = null;
@@ -3112,7 +3174,7 @@ function wmShow(w) {
 }
 async function wmSave(change) {
   const w = { ...wmCurrent, ...change };
-  try { await invoke('watermark_save', { wm: w }); wmShow(w); } catch (e) { toast(e); wmShow(wmCurrent); }
+  try { await invoke('watermark_save', { wm: w }); wmShow(w); } catch (e) { fail(e); wmShow(wmCurrent); }
 }
 $('wm-pick').onclick = async () => {
   const p = await window.__TAURI__.dialog.open({ title: 'Vattenmärke', filters: [{ name: 'PNG', extensions: ['png'] }] });
