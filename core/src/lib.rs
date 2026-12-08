@@ -18,6 +18,7 @@ pub mod fields;
 pub mod gdrive;
 pub mod geo;
 pub mod import;
+pub mod installer;
 pub mod legacy;
 pub mod live;
 pub mod look;

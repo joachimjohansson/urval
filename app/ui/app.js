@@ -2425,8 +2425,8 @@ async function checkUpdate(manual) {
   let u;
   try { u = await updater.check(); } catch (err) {
     // Ansiktsbygget har med flit ingen uppdaterare (se main.rs).
-    const own = String(err).includes('plugin updater not found');
-    return manual && toast(own ? 'Det här egna bygget uppdateras inte självt, eftersom den publika versionen skulle ersätta det. Kör en nyare installationsfil för att uppdatera.' : `Kunde inte söka efter uppdatering: ${err}`, own ? 12000 : undefined);
+    if (String(err).includes('plugin updater not found')) return checkInstaller(manual);
+    return manual && toast(`Kunde inte söka efter uppdatering: ${err}`);
   }
   if (!u) return manual && toast('Du har den senaste versionen.');
   pendingUpdate = u;
@@ -2436,10 +2436,36 @@ async function checkUpdate(manual) {
   if (!document.querySelector('dialog[open]')) $('update-dlg').showModal();
   else if (manual) toast(`Version ${u.version} finns. Stäng dialogen och sök igen.`);
 }
+// Det egna bygget: en nyare installationsfil i en mapp som användaren valt en gång.
+async function checkInstaller(manual, choose) {
+  let dir = localStorage.getItem('installer-folder');
+  if (choose || !dir) {
+    if (!manual) return;
+    const picked = await chooseFolder('Välj mappen där installationsfilerna läggs', dir || '');
+    if (!picked) return;
+    localStorage.setItem('installer-folder', dir = picked);
+  }
+  let version = null, problem = '';
+  try { version = await invoke('newer_installer', { dir, show: false }); } catch (err) { problem = String(err); }
+  if (!manual && !version) return;
+  if (document.querySelector('dialog[open]')) return manual && toast(version ? `Version ${version} finns. Stäng dialogen och sök igen.` : 'Stäng dialogen och sök igen.');
+  pendingUpdate = null;
+  $('update-title').textContent = version ? 'Ny version' : 'Uppdatering';
+  $('update-text').textContent = problem ? `Kunde inte läsa mappen: ${problem}`
+    : version ? `Version ${version} finns i ${dir}. Stäng Urval innan du kör filen, och vänta först tills inget skrivs till bildfilerna.`
+      : `Ingen nyare installationsfil i ${dir}.`;
+  $('update-progress').hidden = true; $('update-status').textContent = '';
+  $('update-folder').hidden = false;
+  $('update-install').hidden = !version; $('update-install').textContent = 'Visa filen'; $('update-install').disabled = false;
+  $('update-close').disabled = false; $('update-close').textContent = version ? 'Senare' : 'Stäng';
+  $('update-dlg').showModal();
+}
+$('update-folder').onclick = () => { $('update-dlg').close(); checkInstaller(true, true); };
 $('update-check').onclick = (e) => { e.currentTarget.blur(); checkUpdate(true); };
 $('update-close').onclick = () => { if (!updating) $('update-dlg').close(); };
 $('update-dlg').addEventListener('cancel', (e) => { if (updating) e.preventDefault(); });
 $('update-install').onclick = async () => {
+  if (!pendingUpdate) return invoke('newer_installer', { dir: localStorage.getItem('installer-folder'), show: true }).catch((err) => { $('update-status').textContent = String(err); });
   if (dngRunning || expBusy || jobOpening) return ($('update-status').textContent = 'Vänta tills konverteringen, exporten eller mappöppningen är klar.');
   updating = true;
   $('update-install').disabled = true; $('update-close').disabled = true;

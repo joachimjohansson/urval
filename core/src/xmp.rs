@@ -289,6 +289,11 @@ pub fn sync_held(c: &mut Connection, job: &Path, et: &mut ExifTool) -> Result<Re
                     }
                     o
                 }
+                // Sidecarfilen har redan vårt värde men basen inte: förra skrivningen kan ha avbrutits före bildfilen.
+                (b, Some(t)) if r.dirty && t == o && b.as_ref() != Some(&o) && (b.is_some() || !o.is_empty()) && embeds(&r.dest_rel) => {
+                    to_write.insert(f.into(), o.clone());
+                    o
+                }
                 (_, Some(t)) if t == o => t,
                 (None, Some(t)) if o.is_empty() => {
                     apply_theirs(c, r.id, f, &t).map_err(|e| e.to_string())?;

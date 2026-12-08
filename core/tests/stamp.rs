@@ -132,3 +132,22 @@ fn files_that_only_exist_in_the_cloud_are_left_alone() {
     assert_eq!(stamp::apply(&mut c, &j, &settings(), &mut et).unwrap(), 1);
     assert_eq!(get(&c, ids(&c)[1], "creator"), "");
 }
+
+/// Programmet stängdes (eller bildfilen var låst) efter sidecarfilen men före själva bilden: nästa synk skriver klart.
+#[test]
+fn an_interrupted_write_is_finished_in_the_image_too() {
+    let Some((_t, j)) = job("avbrott", 2) else { return };
+    let mut et = ExifTool::start().unwrap();
+    let mut c = db::open(&j).unwrap();
+    let id = ids(&c);
+    xmp::sync(&mut c, &j, &mut et).unwrap(); // IMG_0000 har ett känt tillstånd ...
+    c.execute("DELETE FROM xmp_state WHERE file_id = ?1", [id[1]]).unwrap(); // ... IMG_0001 inget alls
+    query::set_text(&mut c, &id, "city", "Oslo").unwrap();
+    for k in 0..2 {
+        exif(&mut et, &["-overwrite_original", "-XMP-photoshop:City=Oslo"], &j.join(format!("IMG_{k:04}.JPG.xmp")));
+    }
+    xmp::sync(&mut c, &j, &mut et).unwrap();
+    for k in 0..2 {
+        assert_eq!(exif(&mut et, &["-s3", "-XMP-photoshop:City"], &j.join(format!("IMG_{k:04}.JPG"))).trim(), "Oslo", "IMG_{k:04}");
+    }
+}

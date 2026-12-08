@@ -1452,6 +1452,20 @@ fn reveal_original(id: i64, st: State<AppState>) -> Result<(), String> {
     if !path.exists() {
         return Err(format!("{} finns inte längre", path.display()));
     }
+    reveal(&path)
+}
+
+/// Letar efter en nyare installationsfil i mappen och markerar den i Utforskaren om `show`.
+#[tauri::command]
+fn newer_installer(dir: String, show: bool, app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let found = urval_core::installer::newer(std::path::Path::new(&dir), &app.package_info().version.to_string())?;
+    if let (true, Some((_, path))) = (show, &found) {
+        reveal(path)?;
+    }
+    Ok(found.map(|f| f.0))
+}
+
+fn reveal(path: &std::path::Path) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -1631,7 +1645,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![fill_dimensions, low_disk, list_dirs, move_images, open_in_lightroom,
-            open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, place_search, stamp_get, stamp_save, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, crash_report, crash_clear, open_issue_url, reveal_original, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, place_search, stamp_get, stamp_save, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, crash_report, crash_clear, open_issue_url, reveal_original, newer_installer, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run,
             duplicate_search::find_duplicates, duplicate_search::cancel_duplicates,
