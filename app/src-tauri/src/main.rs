@@ -39,7 +39,7 @@ struct PreparedJob {
 
 #[derive(Default)]
 struct FolderOpen {
-    latest: u32,
+    latest: u64,
     prepared: Option<PreparedJob>,
 }
 
@@ -543,7 +543,7 @@ fn live_status(st: State<AppState>) -> LiveStatus {
 }
 
 #[tauri::command]
-async fn open_job(dir: String, request_id: u32, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
+async fn open_job(dir: String, request_id: u64, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
         discard_folder_open(request_id, &st)?;
@@ -566,7 +566,7 @@ async fn open_job(dir: String, request_id: u32, app: tauri::AppHandle) -> Result
     }).await.map_err(|e| e.to_string())?
 }
 
-fn discard_folder_open(request_id: u32, st: &AppState) -> Result<(), String> {
+fn discard_folder_open(request_id: u64, st: &AppState) -> Result<(), String> {
     let previous = {
         let mut opening = st.folder_open.lock().unwrap();
         if request_id <= opening.latest { return Err("Mappöppningen avbröts".into()); }
@@ -580,12 +580,12 @@ fn discard_folder_open(request_id: u32, st: &AppState) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn cancel_open_job(request_id: u32, st: State<'_, AppState>) -> Result<(), String> {
+async fn cancel_open_job(request_id: u64, st: State<'_, AppState>) -> Result<(), String> {
     discard_folder_open(request_id, &st)
 }
 
 #[tauri::command]
-async fn activate_job(request_id: u32, app: tauri::AppHandle) -> Result<(), String> {
+async fn activate_job(request_id: u64, app: tauri::AppHandle) -> Result<(), String> {
     let st = app.state::<AppState>();
     let (previous, previous_live, dirs, warm_items, gen) = {
         let mut opening = st.folder_open.lock().unwrap();

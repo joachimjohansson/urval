@@ -103,6 +103,10 @@ pub fn apply(c: &mut Connection, job: &Path, s: &Settings, et: &mut ExifTool) ->
             if !r.get::<_, bool>(13).map_err(text)? && job.join(crate::xmp::sidecar_rel(&rel)).exists() {
                 continue;
             }
+            // Filer som bara finns i molnet (eller saknas) rörs inte: att skriva i dem skulle ladda ner dem.
+            if std::fs::metadata(job.join(&rel)).map_or(true, |m| crate::volume::cloud_only(&m)) {
+                continue;
+            }
             let year = crate::meta::civil(r.get(2).map_err(text)?).0;
             let estimated: bool = r.get(3).map_err(text)?;
             let rights = crate::fields::normalize("rights", &s.rights.replace("{år}", &year.to_string()).replace("{namn}", &name));

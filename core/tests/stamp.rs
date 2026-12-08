@@ -120,3 +120,15 @@ fn without_a_name_nothing_is_touched_and_the_sentence_is_built_from_what_exists(
     assert_eq!(stamp::compose("", "", "", "", Some(2016)), "", "bara ett årtal är ingen bildtext");
     assert_eq!(stamp::compose("Anna", "Går det?", "", "Norge", Some(2016)), "Anna. Går det? Norge, 2016.");
 }
+
+#[cfg(windows)]
+#[test]
+fn files_that_only_exist_in_the_cloud_are_left_alone() {
+    let Some((_t, j)) = job("moln", 2) else { return };
+    let mut et = ExifTool::start().unwrap();
+    // Ett importerat jobb behåller raderna som de är även när OneDrive tömt filen.
+    assert!(Command::new("attrib").arg("+O").arg(j.join("IMG_0001.JPG")).status().unwrap().success());
+    let mut c = db::open(&j).unwrap();
+    assert_eq!(stamp::apply(&mut c, &j, &settings(), &mut et).unwrap(), 1);
+    assert_eq!(get(&c, ids(&c)[1], "creator"), "");
+}

@@ -12,7 +12,7 @@ const filename = (path) => path.slice(Math.max(path.lastIndexOf('/'), path.lastI
 let all = [];             // alla bilder i jobbet, i tidslinjens ordning
 let jobVersion = 0, jobOpening = false, trashBusy = false, duplicateBusy = false;
 // Börjar på klockan: efter en omladdning (språkbyte) får numren inte börja om under backendens senaste.
-let folderRequest = Math.floor(Date.now() / 1000), jobActivating = false;
+let folderRequest = Date.now(), jobActivating = false;
 let view = [];            // de som passerar filtret
 let cur = 0;              // index i view
 let anchor = 0;           // start för Shift-markering
