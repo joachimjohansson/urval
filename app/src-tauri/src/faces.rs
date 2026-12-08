@@ -37,6 +37,8 @@ pub struct FaceDto {
 #[derive(Serialize)]
 pub struct Person {
     person: String,
+    /// Ansikten som sorterats ut ("Hör inte hit"). De visas för sig, så att de kan få ett namn.
+    loose: bool,
     faces: Vec<FaceDto>,
 }
 
@@ -154,10 +156,15 @@ pub fn faces_people(st: State<AppState>) -> Result<Vec<Person>, String> {
         }
     }
     let mut refs: Vec<Option<FaceDto>> = refs.into_iter().map(Some).collect();
-    Ok(faces::group(&all)
+    let mut out: Vec<Person> = faces::group(&all)
         .into_iter()
-        .map(|g| Person { person: g.person, faces: g.ids.iter().filter_map(|&i| refs[i as usize].take()).collect() })
-        .collect())
+        .map(|g| Person { person: g.person, loose: false, faces: g.ids.iter().filter_map(|&i| refs[i as usize].take()).collect() })
+        .collect();
+    let loose: Vec<FaceDto> = all.iter().filter(|f| f.excluded).filter_map(|f| refs[f.id as usize].take()).collect();
+    if !loose.is_empty() {
+        out.push(Person { person: String::new(), loose: true, faces: loose });
+    }
+    Ok(out)
 }
 
 #[tauri::command(async)]

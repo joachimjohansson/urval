@@ -116,9 +116,9 @@ impl Store {
         self.0.query_row("SELECT crop FROM face WHERE id = ?1", [id], |r| r.get(0)).map_err(text)
     }
 
-    /// Tomt namn tar bort namnet.
+    /// Tomt namn tar bort namnet. Ett utsorterat ansikte kommer med igen.
     pub fn set_person(&self, ids: &[i64], name: &str) -> Result<(), String> {
-        self.update("UPDATE face SET person = ?2 WHERE id = ?1", ids, |id| vec![id.into(), name.trim().to_string().into()])
+        self.update("UPDATE face SET person = ?2, excluded = 0 WHERE id = ?1", ids, |id| vec![id.into(), name.trim().to_string().into()])
     }
 
     pub fn exclude(&self, ids: &[i64]) -> Result<(), String> {
@@ -397,6 +397,10 @@ mod tests {
         s.exclude(&[id]).unwrap();
         let f = s.faces().unwrap();
         assert!(f[0].excluded && f[0].person.is_empty());
+        s.set_person(&[id], "Bo").unwrap();
+        let f = s.faces().unwrap();
+        assert!(!f[0].excluded, "ett utsorterat ansikte som får ett namn är med igen");
+        assert_eq!(group(&f)[0].person, "Bo");
         assert_eq!(files(&job.0).iter().filter(|p| !p.contains("catalog.db")).collect::<Vec<_>>(), before.iter().filter(|p| !p.contains("catalog.db")).collect::<Vec<_>>(), "inget nytt i jobbmappen");
     }
 

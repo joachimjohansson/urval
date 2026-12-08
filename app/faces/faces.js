@@ -22,11 +22,11 @@
   ` }));
 
   let state = { enabled: false, left: 0, error: null }, people = [], toldError = '';
-  const open = new Set(), skipped = new Set(), crops = new Map();
+  // Markeringen (picked) gäller ansikten och överlever att listan ritas om.
+  const open = new Set(), skipped = new Set(), picked = new Set(), crops = new Map();
   const key = (f) => `${f.folder}:${f.id}`;
   const ref = (f) => [f.folder, f.id];
-  // En grupp känns igen på namnet, onamngivna på sitt första ansikte.
-  const groupKey = (g) => g.person || key(g.faces[0]);
+  let uids = 0;
 
   // Samma väg in från statusraden och Verktyg-menyn.
   async function openFaces() {
@@ -71,8 +71,10 @@
   document.body.append(dialog);
 
   async function show() {
+    people = [];
     open.clear();
     skipped.clear();
+    picked.clear();
     list.replaceChildren();
     note.textContent = 'Läser…';
     dialog.showModal();
@@ -80,29 +82,56 @@
   }
 
   async function load() {
-    try { people = await invoke('faces_people'); } catch (err) { return fail(err); }
+    let fresh;
+    try { fresh = await invoke('faces_people'); } catch (err) { return fail(err); }
+    // En grupp behåller sin plats så länge dialogen är öppen, även när ansikten kommer och går.
+    const free = new Set(fresh), kept = [];
+    for (const old of people) {
+      const had = new Set(old.faces.map(key));
+      const shared = (g) => g.faces.filter((f) => had.has(key(f))).length;
+      const rest = [...free].filter((g) => g.loose === old.loose);
+      const same = old.loose ? rest[0]
+        : (old.person && rest.find((g) => g.person === old.person)) || rest.filter(shared).sort((a, b) => shared(b) - shared(a))[0];
+      if (!same) continue;
+      same.uid = old.uid;
+      free.delete(same);
+      kept.push(same);
+    }
+    for (const g of free) g.uid = g.loose ? 'loose' : ++uids;
+    people = [...kept, ...free].sort((a, b) => a.loose - b.loose);
     paint();
   }
 
   async function change(command, args) {
-    try { await invoke(command, args); } catch (err) { return fail(err); }
+    try { await invoke(command, args); } catch (err) { fail(err); return false; }
     await refreshPhotos();
     await load();
+    return true;
+  }
+  async function name(faces, value) {
+    if (await change('faces_name', { faces: faces.map(ref), name: value })) faces.forEach((f) => picked.delete(key(f)));
+    paint();
+  }
+  // Utsorterade ansikten förblir markerade längst ner, där de kan få ett annat namn.
+  async function exclude(faces) {
+    open.add('loose');
+    if (!await change('faces_exclude', { faces: faces.map(ref) })) return;
+    const box = list.querySelector('section.loose');
+    box?.scrollIntoView({ block: 'nearest' });
+    box?.querySelector('input')?.focus();
   }
 
   function paint() {
     const scroll = list.scrollTop;
-    const shown = people.filter((g) => !skipped.has(groupKey(g)));
-    note.textContent = `${shown.length ? 'Skriv ett namn för att sätta det på gruppens bilder. Kontrollera ansiktena först: förslagen kan vara fel.' : 'Inga grupper att visa än.'}${state.left ? ` ${state.left} bilder återstår att analysera.` : ''}`;
+    const shown = people.filter((g) => !skipped.has(g.uid));
+    note.textContent = `${shown.length ? 'Skriv ett namn för att sätta det på gruppens bilder. Kontrollera ansiktena först: förslagen kan vara fel.' : 'Inga grupper att visa än.'}${state.left ? ` ${state.left} bilder återstår att analysera; grupperna kan ändras tills det är klart.` : ''}`;
     list.replaceChildren(...shown.map(section));
     list.scrollTop = scroll;
   }
 
   function section(g) {
-    const id = groupKey(g);
-    const expanded = open.has(id);
+    const expanded = open.has(g.uid);
     const confirmed = g.faces.filter((f) => f.confirmed), unsure = g.faces.filter((f) => !f.confirmed);
-    const selected = new Set();
     const images = [];
     // Förslagen visas alla även hopfällt, så att man ser vad man bekräftar.
     const visible = expanded ? g.faces : g.person ? [...confirmed.slice(0, 10), ...unsure] : g.faces.slice(0, 10);
@@ -112,28 +141,23 @@
       images.push([f, img]);
       const suggestion = !!g.person && !f.confirmed;
       const b = button('', () => {
-        if (!expanded) { open.add(id); return paint(); }
-        selected.has(f) ? selected.delete(f) : selected.add(f);
-        b.setAttribute('aria-pressed', String(selected.has(f)));
+        picked.has(key(f)) ? picked.delete(key(f)) : picked.add(key(f));
+        b.setAttribute('aria-pressed', String(picked.has(key(f))));
+        if (!expanded) { open.add(g.uid); paint(); }
       }, { className: `face${suggestion ? ' unsure' : ''}`, title: suggestion ? 'Förslag, inte bekräftat' : '' });
+      b.setAttribute('aria-pressed', String(picked.has(key(f))));
       b.append(img);
       return b;
     });
     loadCrops(images);
 
-    const name = el('input', { value: g.person, placeholder: 'Namn', ariaLabel: 'Namn på personen' });
-    // I en namngiven grupp ändrar namnfältet bara bekräftade ansikten; förslagen bekräftas för sig.
-    const save = async () => {
-      const value = name.value.trim();
-      if (value === g.person) return;
-      if (!value && !await confirm(`Ta bort namnet ${g.person} från gruppens bilder?`)) return;
-      change('faces_name', { faces: (g.person ? confirmed : g.faces).map(ref), name: value });
-    };
-    name.onkeydown = (e) => { if (e.key === 'Enter') save(); };
-
     const count = new Set(g.faces.map((f) => f.photo)).size;
+    const faceCount = `${g.faces.length} ansikten`;
+    const what = g.loose ? `Utsorterade · ${faceCount}`
+      : g.person ? `${g.person} · ${confirmed.length} bekräftade${unsure.length ? ` + ${unsure.length} förslag` : ''}`
+        : faceCount;
     const head = el('div', { className: 'row' },
-      el('b', { textContent: `${g.person ? `${g.person} · ` : ''}${count} ${count === 1 ? 'bild' : 'bilder'}` }),
+      el('b', { textContent: `${what} · ${count} ${count === 1 ? 'bild' : 'bilder'}` }),
       button('Visa bilderna', () => {
         dialog.close();
         changeFilter(() => { clearFilters(); filt.ids = new Set(g.faces.map((f) => f.photo)); });
@@ -141,21 +165,38 @@
         ensureVisible();
         grid.focus();
       }),
-      button(expanded ? 'Fäll ihop' : `Alla ${g.faces.length} ansikten`, () => { expanded ? open.delete(id) : open.add(id); paint(); }));
-    // Knapparna ligger under ansiktena, där man är när man har tittat igenom dem.
-    const actions = el('div', { className: 'row' }, name, button('Namnge', save));
-    if (g.person && unsure.length) actions.append(button(`Bekräfta ${unsure.length} förslag`, () => change('faces_name', { faces: unsure.map(ref), name: g.person })));
-    actions.append(button('Hoppa över', () => { skipped.add(id); paint(); }));
+      button(expanded ? 'Fäll ihop' : `Alla ${faceCount}`, () => { expanded ? open.delete(g.uid) : open.add(g.uid); paint(); }));
+    const out = el('section', { className: g.loose ? 'loose' : '' }, head, el('div', { className: 'row' }, ...faces));
 
-    const out = el('section', {}, head, el('div', { className: 'row' }, ...faces), actions);
-    if (expanded) {
-      const other = el('input', { placeholder: 'Annat namn', ariaLabel: 'Flytta markerade till namn' });
-      const picked = () => { if (!selected.size) toast('Klicka på ansiktena först.'); return [...selected].map(ref); };
-      const move = () => { const chosen = picked(), value = other.value.trim(); if (chosen.length && value) change('faces_name', { faces: chosen, name: value }); };
+    // Knapparna ligger under ansiktena, där man är när man har tittat igenom dem.
+    if (!g.loose) {
+      const own = el('input', { value: g.person, placeholder: 'Namn', ariaLabel: 'Namn på personen' });
+      // I en namngiven grupp ändrar namnfältet bara bekräftade ansikten; förslagen bekräftas för sig.
+      const save = async () => {
+        const value = own.value.trim();
+        if (value === g.person) return;
+        if (!value && !await confirm(`Ta bort namnet ${g.person} från gruppens bilder?`)) return;
+        name(g.person ? confirmed : g.faces, value);
+      };
+      own.onkeydown = (e) => { if (e.key === 'Enter') save(); };
+      const actions = el('div', { className: 'row' }, own, button('Namnge', save));
+      if (g.person && unsure.length) actions.append(button(`Bekräfta ${unsure.length} förslag`, () => name(unsure, g.person)));
+      actions.append(button('Hoppa över', () => { skipped.add(g.uid); paint(); }));
+      out.append(actions);
+    }
+    if (expanded || g.loose) {
+      const other = el('input', { placeholder: g.loose ? 'Namn' : 'Annat namn', ariaLabel: 'Namn på de markerade ansiktena' });
+      const marked = () => {
+        const chosen = g.faces.filter((f) => picked.has(key(f)));
+        if (!chosen.length) toast('Klicka på ansiktena först.');
+        return chosen;
+      };
+      const move = () => { const chosen = marked(), value = other.value.trim(); if (chosen.length && value) name(chosen, value); };
       other.onkeydown = (e) => { if (e.key === 'Enter') move(); };
-      out.append(el('div', { className: 'row' },
-        el('span', { className: 'muted', textContent: 'Markerade ansikten:' }), other, button('Flytta', move),
-        button('Hör inte hit', () => { const chosen = picked(); if (chosen.length) change('faces_exclude', { faces: chosen }); })));
+      const row = el('div', { className: 'row' },
+        el('span', { className: 'muted', textContent: 'Markerade ansikten:' }), other, button(g.loose ? 'Namnge' : 'Flytta', move));
+      if (!g.loose) row.append(button('Hör inte hit', () => { const chosen = marked(); if (chosen.length) exclude(chosen); }));
+      out.append(row);
     }
     return out;
   }
