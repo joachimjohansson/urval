@@ -46,7 +46,6 @@
           <button id="menu-preview" data-shortcut="preview" data-label="Förstora förhandsvisningen">Förstora förhandsvisningen</button>
           <button id="menu-info" data-shortcut="grid-info">Visa bildinfo</button>
           <button id="menu-left" data-shortcut="panel-left" data-label="Mappar">Mappar</button>
-          <button id="menu-right" data-shortcut="panel-right" data-label="Förhandsvisning och metadata">Förhandsvisning och metadata</button>
           <button id="panel-toggle" aria-pressed="false" data-shortcut="meta">Metadata</button>
           <button id="menu-keywords" data-shortcut="keywords">Nyckelord</button>
         </div>
@@ -81,7 +80,7 @@
     </div>
     <div id="side-toggles" class="group">
       <button id="toggle-left" class="icon" aria-pressed="true" data-shortcut="panel-left" data-label="Visa eller dölj mappar och filter" title="Mappar ( [ )" aria-label="Visa eller dölj mappar och filter"><svg class="ic"><use href="#i-side-l"/></svg></button>
-      <button id="toggle-right" class="icon" aria-pressed="true" data-shortcut="panel-right" data-label="Visa eller dölj förhandsvisning och metadata" title="Förhandsvisning och metadata ( ] )" aria-label="Visa eller dölj förhandsvisning och metadata"><svg class="ic"><use href="#i-side-r"/></svg></button>
+      <button id="toggle-right" class="icon" aria-pressed="true" data-shortcut="panel-right" data-label="Visa eller dölj metadata" title="Metadata ( ] )" aria-label="Visa eller dölj metadata"><svg class="ic"><use href="#i-side-r"/></svg></button>
     </div>
   </header>
   <nav id="crumbs" aria-label="Sökväg" hidden></nav>
@@ -129,7 +128,7 @@
       </div>
       <div id="empty" hidden><p id="empty-message">Inga bilder matchar filtret.</p><button id="empty-reset">Visa alla bilder</button></div>
     </main>
-    <div id="split" role="separator" aria-orientation="vertical" aria-label="Ändra bredden på förhandsvisningen" tabindex="0"></div>
+    <div id="split" role="separator" aria-orientation="vertical" aria-label="Ändra bredden på metadatapanelen" tabindex="0"></div>
     <div id="right">
       <section id="preview" aria-label="Förhandsvisning">
         <div id="loupe">
@@ -141,27 +140,29 @@
       </section>
     <aside id="panel" hidden aria-label="Metadata">
       <h2 id="panel-title">Metadata</h2>
+      <span id="edit-scope" role="status"></span>
       <div id="conflicts"></div>
       <form id="edit">
         <fieldset id="edit-fields" aria-label="Redigera metadata" disabled>
-          <label>Bildtext <textarea name="caption" rows="3" placeholder="Enter sparar"></textarea></label>
+          <label>Bildtext <textarea name="caption" rows="3"></textarea></label>
           <div id="main-fields"></div>
           <div id="city-suggest" hidden></div>
           <label>Nyckelord <input name="keywords" placeholder="bröllop, kyrka"></label>
-          <label>Kreatör <input name="creator"></label>
-          <label>Upphovsrätt <input name="rights" placeholder="© 2026 Namn"></label>
           <details id="news">
-            <summary>Nyhetsfält (IPTC)</summary>
+            <summary>Fler fält</summary>
+            <label>Kreatör <input name="creator"></label>
+            <label>Upphovsrätt <input name="rights" placeholder="© 2026 Namn"></label>
             <div id="news-fields"></div>
             <p class="muted">Ett värde med { } är en mall som fylls i per bild, t.ex. <code>{STAD}, {land} – {datum:MMMM D}</code>. Variabler: fältens namn (<span id="news-vars"></span>), {plats}, {datum:…}, {ap_datum}, {fil}, {kamera}, {serienummer}, {iso}, {bländare}, {slutartid}, {brännvidd}, {objektiv}. Versaler ger versalt värde. Kodersättningar skrivs <code>\kod\</code>.</p>
+            <button type="button" id="gps-open" title="Position från en spårlogg (GPX) och ortnamn">GPS…</button>
           </details>
-          <div class="row"><button type="submit">Spara</button><button type="button" id="edit-discard" hidden>Förkasta ändringar</button><span class="grow"></span><button type="button" id="gps-open" title="Position från en spårlogg (GPX) och ortnamn">GPS…</button></div>
         </fieldset>
-        <span id="edit-scope" role="status"></span>
       </form>
-      <h3>Filens metadata</h3>
+      <details id="file-meta">
+      <summary>Filens metadata</summary>
       <input id="meta-filter" type="search" placeholder="Filtrera, t.ex. ISO eller Lens" aria-label="Filtrera metadata">
       <div id="meta"></div>
+      </details>
     </aside>
     </div>
   </div>
@@ -527,7 +528,7 @@
       <h2>Så fungerar Urval</h2>
       <ol class="steps">
         <li><b>Öppna en mapp.</b> Skriv sökvägen och tryck Enter, eller klicka på Välj mapp. Bilderna visas där de ligger; inget kopieras.</li>
-        <li><b>Gallra.</b> Markera en bild så visas den till höger. Flagga den eller sätt betyg och färg; Mellanslag förstorar förhandsvisningen.</li>
+        <li><b>Gallra.</b> Flagga en bild eller sätt betyg och färg. Dubbelklick, Mellanslag eller Z visar den stort.</li>
         <li><b>Lämna vidare.</b> Filtrera fram de valda och använd Exportera, Byt namn eller Till DNG. Märkningen skrivs också till XMP, så Lightroom ser den.</li>
       </ol>
       <h3>Kortkommandon</h3>

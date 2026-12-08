@@ -1,5 +1,5 @@
 {
   "identifier": "default",
   "windows": ["main"],
-  "permissions": ["core:default", "core:window:allow-set-theme", "core:window:allow-set-fullscreen", "dialog:allow-open", "dialog:allow-message", "updater:default"]
+  "permissions": ["core:default", "core:window:allow-set-theme", "core:window:allow-set-fullscreen", "core:window:allow-destroy", "dialog:allow-open", "dialog:allow-message", "updater:default"]
 }

@@ -500,7 +500,7 @@ const ACTIONS = [
   { id: 'up', group: 'Bläddra och visa', label: 'Raden över', keys: ['ArrowUp'], when: 'grid', run: (e) => move(-cols, e.shiftKey) },
   { id: 'first', group: 'Bläddra och visa', label: 'Första bilden', keys: ['Home'], run: (e) => move(-cur, e.shiftKey) },
   { id: 'last', group: 'Bläddra och visa', label: 'Sista bilden', keys: ['End'], run: (e) => move(view.length - 1 - cur, e.shiftKey) },
-  { id: 'preview', group: 'Bläddra och visa', label: 'Förstora förhandsvisningen (två markerade: jämför dem)', keys: ['Space', 'Ctrl+R'], when: 'grid', run: openPreview },
+  { id: 'preview', group: 'Bläddra och visa', label: 'Förstora förhandsvisningen (två markerade: jämför dem)', keys: ['Space', 'Ctrl+R', 'Z'], when: 'grid', run: openPreview },
   { id: 'close', group: 'Bläddra och visa', label: 'Tillbaka (ur 100 %, sedan till rutnätet)', keys: ['Escape'], when: 'loupe', run: () => (zoomed ? toggleZoom() : cinema ? exitCinema() : setMode('grid')) },
   { id: 'zoom', group: 'Bläddra och visa', label: '100 % av och på (dra med musen för att flytta)', keys: ['Z', '*'], when: 'loupe', run: () => toggleZoom() },
   { id: 'zoomin', group: 'Bläddra och visa', label: 'Zooma in till 100 %', keys: ['+'], when: 'loupe', run: () => zoomed || toggleZoom() },
@@ -542,7 +542,7 @@ const ACTIONS = [
   { id: 'refresh', group: 'Visa', label: 'Läs om mappen', keys: ['F5'], run: () => $('dir').value && openJob($('dir').value, { keepPlace: true }) },
 
   { id: 'panel-left', group: 'Bläddra och visa', label: 'Visa eller dölj mappar och filter', keys: ['['], run: () => toggleSide('left') },
-  { id: 'panel-right', group: 'Bläddra och visa', label: 'Visa eller dölj förhandsvisning och metadata', keys: [']'], run: () => toggleSide('right') },
+  { id: 'panel-right', group: 'Bläddra och visa', label: 'Visa eller dölj metadata', keys: [']'], run: () => toggleSide('right') },
   { id: 'meta', group: 'Verktyg', label: 'Metadata', keys: ['Shift+I', 'I'], run: () => togglePanel() },
   { id: 'keywords', group: 'Verktyg', label: 'Nyckelord', keys: ['Ctrl+K'], run: () => showKeywords() },
   { id: 'rename', group: 'Verktyg', label: 'Byt namn', keys: ['F2', 'M', 'Ctrl+M', 'Enter'], when: 'grid', run: () => $('ren-open').click() },
@@ -815,13 +815,15 @@ function applyFold() {
   }
 }
 function toggleSide(side) {
+  // Högerspalten är metadatapanelen: är den avstängd ska knappen slå på den, inte fälla in tomrum.
+  if (side === 'right' && !panelOpen && !folded.right) return togglePanel();
   folded[side] = !folded[side];
   try { localStorage.setItem(`hide-${side}`, folded[side] ? 1 : 0); } catch { /* bara den här gången */ }
   applyFold();
 }
 for (const side of ['left', 'right']) {
   $(`toggle-${side}`).onclick = (e) => { toggleSide(side); e.currentTarget.blur(); };
-  $(`menu-${side}`).onclick = () => toggleSide(side);
+  if ($(`menu-${side}`)) $(`menu-${side}`).onclick = () => toggleSide(side);
 }
 applyFold();
 
@@ -897,7 +899,7 @@ function renderCrumbs(path) {
   }));
 }
 
-// Bredden på förhandsvisningen: dra i skiljelinjen eller använd pilarna när den har fokus.
+// Bredden på metadatapanelen: dra i skiljelinjen eller använd pilarna när den har fokus.
 {
   const split = $('split'), root = document.documentElement;
   const setWidth = (w) => {
@@ -905,7 +907,7 @@ function renderCrumbs(path) {
     root.style.setProperty('--right', `${w}px`);
     try { localStorage.setItem('right-width', w); } catch { /* bara den här gången */ }
   };
-  setWidth(+localStorage.getItem('right-width') || 340);
+  setWidth(+localStorage.getItem('right-width') || 300);
   split.addEventListener('pointerdown', (e) => { split.setPointerCapture(e.pointerId); split.classList.add('drag'); });
   split.addEventListener('pointermove', (e) => { if (split.hasPointerCapture(e.pointerId)) setWidth(innerWidth - e.clientX); });
   split.addEventListener('pointerup', () => split.classList.remove('drag'));
@@ -933,7 +935,7 @@ function renderCrumbs(path) {
 
 async function openJob(d, { resetView = false, keepPlace = false } = {}) {
   d = d.trim();
-  if (!d || jobActivating || trashBusy || pendingMetadata()) return false;
+  if (!d || jobActivating || trashBusy || await pendingMetadata()) return false;
   const requestId = ++folderRequest;
   jobOpening = true;
   $('folder-cancel').disabled = false;
@@ -1131,7 +1133,7 @@ $('empty-reset').onclick = resetFilters;
 // Kom igång visas när ingen mapp är öppen.
 function quitApp() {
   if (dngRunning || expBusy || trashBusy) return toast('Vänta tills pågående arbete är klart innan du avslutar.');
-  invoke('quit');
+  saveEdit().finally(() => invoke('quit'));
 }
 $('quit-open').onclick = (e) => { e.currentTarget.closest('details').open = false; quitApp(); };
 $('about-open').onclick = async (e) => {
@@ -1312,9 +1314,9 @@ async function previewImport(args, version) {
   }
 }
 
-function openImport() {
+async function openImport() {
   if (importDialog.open || jobOpening || trashBusy || expBusy || dngRunning || choosingFolder
-      || document.querySelector('dialog[open]') || pendingMetadata()) return false;
+      || document.querySelector('dialog[open]') || await pendingMetadata() || importDialog.open) return false;
   importSources.clear();
   $('import-job').value = '';
   $('import-destination').value = '';
@@ -1326,8 +1328,8 @@ function openImport() {
   importDialog.showModal();
   return true;
 }
-$('import-open').onclick = () => {
-  if (!openImport()) return;
+$('import-open').onclick = async () => {
+  if (!await openImport()) return;
   for (const { path, label } of importCards) {
     if (importCards.length === 1 || pendingCards.has(path)) addImportSource(path, label);
   }
@@ -1422,8 +1424,8 @@ async function pollImportCards() {
       renderImportSources();
       if ([...importSources.keys()].some((path) => oldPaths.has(path) && !newPaths.has(path))) queueImportPreview();
     }
-    if (!pendingCards.size || jobOpening || editSaving || editChanges().length || appMenu.querySelector('details[open]')) return;
-    if (importDialog.open || openImport()) {
+    if (!pendingCards.size || jobOpening || saving || editChanges().length || appMenu.querySelector('details[open]')) return;
+    if (importDialog.open || await openImport()) {
       for (const { path, label } of found) if (pendingCards.has(path)) addImportSource(path, label);
       pendingCards.clear();
     }
@@ -1574,8 +1576,8 @@ $('trash-open').onclick = () => {
 };
 
 /// Flyttar de avvisade bilderna bland `ids` till Papperskorgen efter en bekräftelse med `question`.
-function openTrash(ids, question) {
-  if (jobOpening || trashBusy || pendingMetadata()) return;
+async function openTrash(ids, question) {
+  if (jobOpening || trashBusy || await pendingMetadata()) return;
   if (!ids.length) return;
 
   const dialog = $('trash-dialog');
@@ -1782,7 +1784,6 @@ invoke('text_fields').then((fs) => {
   }
   // Det som bildtexten byggs av ligger framme, resten under Nyhetsfält.
   for (const k of ['persons', 'headline', 'city', 'province', 'country']) $('main-fields').append(editForm.elements[k].parentElement);
-  editForm.elements.city.addEventListener('change', suggestPlace);
   editForm.elements.city.parentElement.after($('city-suggest'));
   $('news-vars').textContent = fs.map((f) => `{${f.var}}`).join(' ');
   schedulePanel();
@@ -1790,7 +1791,9 @@ invoke('text_fields').then((fs) => {
 const metaCache = new Map(); // id -> [[tagg, värde], ...]
 const editForm = $('edit');
 let panelOpen = false, panelTimer = 0, lastPulled = 0, lastConflicts = 0;
-let edit = null, editSaving = false;
+// Fält sparas när man lämnar dem (eller trycker Enter, byter bild eller stänger).
+let edit = null, saving = 0, saveChain = Promise.resolve(), saved = null; // saved: { ids, round } efter senaste sparningen
+let xmpState = { round: 0, pending: 0, error: null };
 
 function targets() {
   const p = view[cur];
@@ -1841,12 +1844,67 @@ function editChanges() {
   return changes;
 }
 
-function pendingMetadata() {
-  if (editSaving) { toast('Metadata sparas. Vänta tills det är klart.'); return true; }
+/// Sparar det som skrivits och säger till om något ändå inte gick att spara.
+async function pendingMetadata() {
+  await saveEdit();
   if (!editChanges().length) return false;
   if (!panelOpen) togglePanel();
-  toast('Spara eller förkasta metadataändringarna först.');
+  toast('Metadata kunde inte sparas. Rätta fältet, eller tryck Esc i det för att ångra.');
   return true;
+}
+
+function saveEdit() {
+  return save(edit, editChanges());
+}
+
+/// Sparar fälten på bilderna i `draft`, ett anrop i taget i den ordning de kom.
+function save(draft, changes) {
+  if (!changes.length || jobOpening) return saveChain;
+  if (!draft.ids.length) { toast('Markera bilderna som texten ska sparas på.'); return saveChain; }
+  const before = changes.map(([field]) => draft.values.get(field));
+  for (const [field, value] of changes) draft.values.set(field, value); // så att inget sparas två gånger
+  saving++;
+  saved = null;
+  saveChain = saveChain.then(async () => {
+    let failed = false;
+    for (const [i, [field, value]] of changes.entries()) {
+      try { await invoke('set_text', { ids: draft.ids, field, value }); }
+      catch (err) {
+        failed = draft.failed = true;
+        draft.values.set(field, before[i]); // står kvar som osparad
+        toast(`Inte sparat: ${err} Texten var: ${value}`, 15000);
+      }
+    }
+    await refreshPhotos();
+    const s = await invoke('xmp_status').catch(() => null);
+    if (!failed) {
+      saved = { ids: draft.ids.join(), round: s?.round ?? 0 };
+      if (draft.ids.length > 1) toast(`Metadata sparad för ${draft.label}.`);
+    }
+    saving--;
+    schedulePanel();
+  });
+  renderSaveState();
+  const city = changes.find(([field]) => field === 'city');
+  if (city) saveChain.then(() => suggestPlace(draft.ids.slice(), city[1].trim()));
+  return saveChain;
+}
+
+function renderSaveState() {
+  const n = edit?.ids.length ?? 0, dirty = editChanges().length > 0;
+  // Skrivet när synken gått ett helt varv efter sparningen och inget väntar.
+  const writing = saved && !(xmpState.round >= saved.round + 2 && !xmpState.pending);
+  const [text, cls] = saving ? ['Sparar …', 'busy']
+    : dirty && edit.failed ? ['Inte sparat. Rätta fältet, eller tryck Esc i det.', 'dirty']
+    : dirty ? [n > 1 ? `Sparas på ${n} bilder när du lämnar fältet` : 'Sparas när du lämnar fältet', 'dirty']
+    : xmpState.error ? ['Inte skrivet till filen, se XMP längst ner', 'dirty']
+    : xmpState.pending ? [`Skriver till filerna, ${xmpState.pending} kvar …`, 'busy']
+    : writing ? ['Skriver till filen …', 'busy']
+    : saved && saved.ids === edit?.ids.join() ? ['✓ Sparat i filen', 'done']
+    : [n > 1 ? `Gäller ${n} bilder` : '', ''];
+  const line = $('edit-scope');
+  if (line.textContent !== text) line.textContent = text;
+  line.className = cls;
 }
 
 function populateEditField(field, photos) {
@@ -1862,70 +1920,63 @@ function populateEditField(field, photos) {
 
 function renderEdit() {
   const t = targets(), ids = t.map((p) => p.id);
-  const typed = editChanges();
   const same = edit && edit.ids.length === ids.length && ids.every((id, i) => id === edit.ids[i]);
+  // Byter man bild med osparad text sparas den på de bilder den skrevs för.
+  if (edit && !same) saveEdit();
   const previousPhoto = edit?.p.id;
-  // Inskriven, osparad text följer markeringen: det som sparas hamnar på de bilder som är markerade just då.
-  if (!editSaving && (!same || (!typed.length && !editForm.contains(document.activeElement)))) {
-    const p = t.find((photo) => photo === view[cur]) ?? t[0] ?? (typed.length ? edit.p : null);
-    edit = p ? { ids, p, values: new Map(), label: ids.length > 1 ? `${ids.length} markerade bilder` : ids.length ? p.name : 'ingen bild' } : null;
+  const p = t.find((photo) => photo === view[cur]) ?? t[0];
+  if (!same) {
+    $('city-suggest').hidden = true;
+    edit = p ? { ids, p, values: new Map(), label: ids.length > 1 ? `${ids.length} markerade bilder` : p.name } : null;
     for (const f of TEXT_FIELDS) populateEditField(f, t);
-    for (const [field, value] of typed) editForm.elements[field].value = value;
-  } else if (!editSaving && edit) {
+  } else if (!saving) {
+    edit.p = p;
     // Orörda fält följer katalogen även medan man skriver i ett annat (bildtexten sätts ihop i efterhand).
     for (const f of TEXT_FIELDS) {
       const input = editForm.elements[f];
-      if (same && input !== document.activeElement && input.value === (edit.values.get(f) ?? '')) populateEditField(f, t);
+      if (input !== document.activeElement && input.value === (edit.values.get(f) ?? '')) populateEditField(f, t);
     }
   }
-  const dirty = editChanges().length > 0;
   if (!edit || edit.p.id !== previousPhoto) {
     $('conflicts').replaceChildren();
     $('meta').replaceChildren();
   }
   $('panel-title').textContent = edit?.label ?? 'Ingen bild';
-  $('edit-fields').disabled = !edit || editSaving || jobOpening;
-  $('edit-discard').hidden = !dirty;
-  $('gps-open').disabled = dirty || editSaving;
-  const scope = $('edit-scope');
-  const message = editSaving ? 'Sparar …' : dirty ? `Osparade ändringar för ${edit.label}` : edit?.ids.length > 1 ? `Gäller ${edit.ids.length} bilder` : '';
-  if (scope.textContent !== message) scope.textContent = message;
+  $('edit-fields').disabled = !edit || jobOpening;
+  renderSaveState();
 }
 
 // ---------- ortsförslag ----------
 // Ett uppslag när orten är ifylld (inte medan man skriver). Fält som redan ändrats för hand lämnas.
-async function suggestPlace() {
-  const box = $('city-suggest'), city = editForm.elements.city, name = city.value.trim();
+async function suggestPlace(ids, name) {
+  const box = $('city-suggest'), city = editForm.elements.city;
   box.hidden = true;
   box.replaceChildren();
   if (!name) return;
-  const ids = edit?.ids.slice();
-  if (!ids?.length) return;
+  const fields = ['province', 'country', 'country_code'];
+  const stored = (f) => ids.map((id) => all.find((p) => p.id === id)?.[f] ?? '').join('|');
+  const was = fields.map(stored);
   let found;
   try { found = await invoke('place_search', { name, lang: window.__lang ?? 'sv' }); } catch (err) { return toast(String(err)); }
   const current = () => city.value.trim() === name && edit?.ids.join() === ids.join();
-  if (!current()) return; // något annat har hänt under tiden
-  // Sparar bara ortsfälten, så att man kan skriva vidare i ett annat fält medan uppslaget pågår.
-  const fill = async (place, force) => {
+  if (!current()) {
+    // Man har hunnit till en annan bild: fyll ändå i där orten skrevs, om inget ändrats där under tiden.
+    if (found.length === 1 && ids.every((id) => all.find((p) => p.id === id)?.city === name)) {
+      save({ ids, values: new Map() }, fields.map((f, i) => [f, found[0][i + 1]]).filter(([f], i) => stored(f) === was[i]));
+    }
+    return;
+  }
+  const fill = (place, force) => {
     box.hidden = true;
     if (!current()) return;
-    const [, province, country, code] = place;
-    const save = [['city', name]];
-    for (const [field, value] of [['province', province], ['country', country], ['country_code', code]]) {
+    const changes = [];
+    for (const [i, field] of fields.entries()) {
       const input = editForm.elements[field];
       if (!force && input.value !== (edit.values.get(field) ?? '')) continue;
-      input.value = value;
-      save.push([field, value]);
+      input.value = place[i + 1];
+      changes.push([field, place[i + 1]]);
     }
-    const draft = edit;
-    try {
-      for (const [field, value] of save) {
-        await invoke('set_text', { ids, field, value });
-        draft.values.set(field, value);
-      }
-    } catch (err) { toast(`Ändringar återstår att spara: ${err}`); }
-    await refreshPhotos();
-    renderEdit();
+    save(edit, changes); // bara ortsfälten, så att man kan skriva vidare i ett annat fält
   };
   if (found.length === 1) return fill(found[0], false);
   if (!found.length) return;
@@ -1938,14 +1989,21 @@ async function suggestPlace() {
   box.hidden = false;
 }
 
-editForm.oninput = editForm.onchange = renderEdit;
-// Enter sparar även i bildtexten och i listrutorna (radbrytningar sparas ändå som mellanslag, se fields::normalize).
+editForm.oninput = () => { if (edit) edit.failed = false; renderEdit(); };
+editForm.onchange = () => saveEdit();
+// Enter sparar direkt (radbrytningar sparas ändå som mellanslag, se fields::normalize); Esc ångrar det oskrivna.
 editForm.onkeydown = (e) => {
-  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !e.target.matches('textarea, select')) return;
-  e.preventDefault();
-  editForm.requestSubmit();
+  if (!e.target.matches('input, textarea, select')) return;
+  if (e.key === 'Escape') e.target.value = edit?.values.get(e.target.name) ?? e.target.value;
+  else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveEdit(); }
 };
-$('edit-discard').onclick = () => { edit = null; schedulePanel(); };
+editForm.onsubmit = (e) => e.preventDefault();
+// Byter man program eller stänger fönstret utan att ha lämnat fältet sparas det ändå.
+window.addEventListener('blur', () => saveEdit());
+window.__TAURI__.window?.getCurrentWindow?.().onCloseRequested(async () => {
+  await Promise.race([saveEdit(), new Promise((r) => setTimeout(r, 3000))]);
+});
+$('file-meta').ontoggle = () => schedulePanel();
 
 async function renderPanel() {
   if (jobOpening) return;
@@ -1970,6 +2028,7 @@ async function renderPanel() {
       box.append(d);
     }
   }
+  if (!$('file-meta').open) return; // filens alla taggar läses bara när de visas
   let m = metaCache.get(p.id);
   if (!m) {
     $('meta').textContent = 'Läser metadata…';
@@ -2033,30 +2092,6 @@ async function resolveConflict(c, keepTheirs) {
   await refreshPhotos();
 }
 
-editForm.onsubmit = async (e) => {
-  e.preventDefault();
-  renderEdit();
-  const changes = editChanges();
-  if (!changes.length || editSaving || jobOpening) return;
-  if (!edit.ids.length) return toast('Markera bilderna som texten ska sparas på.');
-  const draft = edit;
-  editSaving = true;
-  renderEdit();
-  let error;
-  try {
-    for (const [field, value] of changes) {
-      await invoke('set_text', { ids: draft.ids, field, value });
-      draft.values.set(field, value); // vid ett delvis sparat formulär återstår bara de osparade fälten
-    }
-  } catch (err) { error = err; }
-  await refreshPhotos();
-  if (!error) edit = null;
-  editSaving = false;
-  schedulePanel();
-  if (error) toast(`Ändringar återstår att spara: ${error}`);
-  else toast(`Metadata sparad för ${draft.label}.`);
-};
-
 /// Läser om märkning och text från katalogen (efter XMP-synk eller textändring) utan att ändra ordning eller markör.
 async function refreshPhotos() {
   if (jobOpening) return;
@@ -2074,9 +2109,11 @@ setInterval(async () => {
   if (!all.length) return;
   let s;
   try { s = await invoke('xmp_status'); } catch { return; }
+  xmpState = s;
+  renderSaveState();
   const b = $('xmp');
-  b.className = `link${s.error ? ' err' : s.conflicts ? ' warn' : ''}`;
-  b.textContent = s.error ? 'XMP: fel' : s.conflicts ? `XMP: ${s.conflicts} ${s.conflicts > 1 ? 'konflikter' : 'konflikt'}` : s.pending ? `XMP: ${s.pending} väntar` : 'XMP: sparat';
+  b.className = `link${s.error ? ' err' : s.conflicts ? ' warn' : s.pending ? ' busy' : ''}`;
+  b.textContent = s.error ? 'XMP: fel' : s.conflicts ? `XMP: ${s.conflicts} ${s.conflicts > 1 ? 'konflikter' : 'konflikt'}` : s.pending ? `Skriver till filer: ${s.pending} kvar` : 'XMP: sparat';
   b.title = s.error ?? '';
   if (s.pulled !== lastPulled || s.conflicts !== lastConflicts) {
     lastPulled = s.pulled;
@@ -2429,7 +2466,7 @@ function dngSaved(before, after) {
 }
 $('dng-open').onclick = async (e) => {
   e.currentTarget.blur();
-  if (jobOpening || pendingMetadata()) return;
+  if (jobOpening || await pendingMetadata()) return;
   const targets = sel.size > 1 ? view.filter((p) => sel.has(p.id)) : view;
   dngIds = targets.map((p) => p.id);
   let n, bytes;

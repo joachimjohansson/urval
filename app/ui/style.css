@@ -512,3 +512,28 @@ input, textarea, [contenteditable], #panel, dialog, #toast { user-select: text; 
 #main-fields { display: contents; }
 #settings-stamp label { display: flex; align-items: center; gap: 8px; }
 #stamp-name, #stamp-rights { flex: 1; }
+
+/* Högerspalten i rutnätet är bara metadata; stor bild visas med dubbelklick, Mellanslag eller Z. */
+body:not(.expanded) #preview { display: none; }
+body:not(.expanded) #panel { flex: 1 1 auto; border-top: 0; }
+body:not(.expanded) #right:has(> #panel[hidden]), body:not(.expanded):has(#panel[hidden]) #split { display: none; }
+
+/* Smal panel: etiketten till vänster om fältet. */
+#panel { padding: 10px 12px; gap: 6px; }
+#panel h2 { font-size: 15px; }
+#edit, #edit-fields, #news-fields { gap: 4px; }
+#edit label { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 12px; }
+#edit label:has(textarea) { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+#edit input, #edit select, #edit textarea { padding: 3px 7px; font-size: 13px; min-height: 0; }
+#news > * + * { margin-top: 4px; }
+#news summary, #file-meta summary { cursor: pointer; color: var(--muted); font-size: 12px; margin: 6px 0 4px; }
+#file-meta[open] > * + * { margin-top: 6px; }
+#file-meta input { width: 100%; }
+#meta, #meta .k { font-size: 12px; }
+
+#edit-scope { font-size: 12px; min-height: 17px; }
+#edit-scope.busy::before, #xmp.busy::before { content: "●"; margin-right: 5px; color: var(--accent); animation: skriver 1s ease-in-out infinite alternate; }
+#edit-scope.dirty { color: var(--star); }
+#edit-scope.done { color: var(--green); }
+@keyframes skriver { to { opacity: .2; } }
+@media (prefers-reduced-motion: reduce) { #edit-scope.busy::before, #xmp.busy::before { animation: none; } }

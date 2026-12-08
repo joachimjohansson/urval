@@ -59,6 +59,8 @@ struct XmpStatus {
     conflicts: i64,
     /// Ökar varje gång andra programs ändringar har hämtats in, så att gränssnittet vet när det ska läsa om.
     pulled: u64,
+    /// Antal avslutade synkvarv, så att gränssnittet vet när det sparade är skrivet.
+    round: u64,
     error: Option<String>,
 }
 
@@ -282,6 +284,7 @@ fn start_xmp_sync(dirs: Vec<PathBuf>, gen: u64, current: Arc<AtomicU64>, status:
                 s.conflicts = conflicts;
                 s.error = error;
                 if pulled > 0 { s.pulled += 1; }
+                s.round += 1;
             }
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
