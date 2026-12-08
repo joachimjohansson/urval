@@ -125,10 +125,10 @@ const grid = $('grid'), spacer = $('spacer');
 
 let cellW = CELL;
 function layout() {
-  grid.style.setProperty('--cell', `${CELL}px`);
   cols = Math.max(1, Math.floor(grid.clientWidth / CELL));
-  cellW = Math.floor(grid.clientWidth / cols); // cellerna fyller bredden i stället för att lämna en remsa
-  spacer.style.height = `${Math.ceil(view.length / cols) * CELL}px`;
+  cellW = Math.floor(grid.clientWidth / cols); // kvadratiska celler som fyller bredden i stället för att lämna en remsa
+  grid.style.setProperty('--cell', `${cellW}px`);
+  spacer.style.height = `${Math.ceil(view.length / cols) * cellW}px`;
   renderGrid();
 }
 
@@ -173,8 +173,8 @@ function paint(el, p, i) {
 
 function renderGrid() {
   if (mode !== 'grid') return;
-  const r0 = Math.max(0, Math.floor(grid.scrollTop / CELL) - 2);
-  const r1 = Math.ceil((grid.scrollTop + grid.clientHeight) / CELL) + 2;
+  const r0 = Math.max(0, Math.floor(grid.scrollTop / cellW) - 2);
+  const r1 = Math.ceil((grid.scrollTop + grid.clientHeight) / cellW) + 2;
   const want = new Set();
   for (let i = r0 * cols; i < Math.min(view.length, r1 * cols); i++) {
     const p = view[i];
@@ -193,16 +193,16 @@ function renderGrid() {
     }
     el.dataset.i = i;
     el.style.width = `${cellW}px`;
-    el.style.transform = `translate(${(i % cols) * cellW}px, ${Math.floor(i / cols) * CELL}px)`;
+    el.style.transform = `translate(${(i % cols) * cellW}px, ${Math.floor(i / cols) * cellW}px)`;
     paint(el, p, i);
   }
   for (const [id, el] of cells) if (!want.has(id)) { el.remove(); cells.delete(id); }
 }
 
 function ensureVisible() {
-  const top = Math.floor(cur / cols) * CELL;
+  const top = Math.floor(cur / cols) * cellW;
   if (top < grid.scrollTop) grid.scrollTop = top;
-  else if (top + CELL > grid.scrollTop + grid.clientHeight) grid.scrollTop = top + CELL - grid.clientHeight;
+  else if (top + cellW > grid.scrollTop + grid.clientHeight) grid.scrollTop = top + cellW - grid.clientHeight;
 }
 
 let scrollPending = false;
