@@ -85,6 +85,12 @@ impl Store {
                 self.0.execute("DELETE FROM done WHERE image = ?1 AND NOT EXISTS (SELECT 1 FROM face WHERE image = ?1)", [&r.key]).map_err(text)?;
             }
         }
+        // En gång per mapp: bilder utan ansikten prövas om, eftersom detektorn sedan 0.5.8 också tar profiler.
+        if self.0.execute("INSERT OR IGNORE INTO setting (key, value) VALUES ('profiles', '1')", []).map_err(text)? > 0 {
+            for r in &rows {
+                self.0.execute("DELETE FROM done WHERE image = ?1 AND NOT EXISTS (SELECT 1 FROM face WHERE image = ?1)", [&r.key]).map_err(text)?;
+            }
+        }
         let done: std::collections::HashSet<String> =
             self.0.prepare("SELECT image FROM done").and_then(|mut s| s.query_map([], |r| r.get(0))?.collect()).map_err(text)?;
         // Är någon fil i paret analyserad räknas hela paret som klart.
@@ -619,6 +625,24 @@ mod tests {
              INSERT INTO camera (id, make, model, serial) VALUES (1, 'M', 'X', '1');
              INSERT INTO file (id, source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, hash, dest_rel)
                  VALUES (1, 1, 'A.tiff', 'A.tiff', 1, 1, 'committed', 1, 0, 0, 'h', 'A.tiff');",
+        )
+        .unwrap();
+        let s = Store::open_in(&data.0, &job.0).unwrap();
+        s.put("1:0", &[]).unwrap();
+        assert_eq!(s.pending(&c, &job.0).unwrap().len(), 1);
+        s.put("1:0", &[]).unwrap();
+        assert!(s.pending(&c, &job.0).unwrap().is_empty(), "bara en gång");
+    }
+
+    #[test]
+    fn images_without_faces_are_tried_again_once_for_profiles() {
+        let (data, job) = (Temp::new("profil-data"), Temp::new("profil-jobb"));
+        let c = crate::db::open(&job.0).unwrap();
+        c.execute_batch(
+            "INSERT INTO source (id, volume, root, path) VALUES (1, 'local', 'k', 'k');
+             INSERT INTO camera (id, make, model, serial) VALUES (1, 'M', 'X', '1');
+             INSERT INTO file (id, source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, hash, dest_rel)
+                 VALUES (1, 1, 'A.jpg', 'A.jpg', 1, 1, 'committed', 1, 0, 0, 'h', 'A.jpg');",
         )
         .unwrap();
         let s = Store::open_in(&data.0, &job.0).unwrap();

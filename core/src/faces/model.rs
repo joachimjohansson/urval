@@ -7,7 +7,8 @@ use tract_onnx::prelude::*;
 
 /// Var AuraFace vill ha ögonen, näsan och mungiporna i sitt 112×112-utsnitt.
 const TEMPLATE: [[f32; 2]; 5] = [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]];
-const SCORE: f32 = 0.8;
+// Lågt nog för ansikten i profil eller nedåtvända (poäng kring 0,4 i YuNet); fler felträffar hamnar bland Övriga.
+const SCORE: f32 = 0.35;
 const NMS_IOU: f32 = 0.3;
 const MIN_FACE: f32 = 40.0;
 
