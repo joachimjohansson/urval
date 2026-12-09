@@ -117,15 +117,18 @@ fn upgrade(app: &tauri::AppHandle, dir: &Path, models: &Arc<Models>) {
     }
     let files = faces::outdated(dir);
     state.upgrade.store(files.iter().map(|f| f.1).sum(), Ordering::SeqCst);
-    for (file, _) in files {
+    for (file, queued) in files {
         let (app2, models) = (app.clone(), models.clone());
         app.state::<AppState>().previews.sched.submit(&format!("faceup:{}", file.display()), sched::P_SHARPNESS, None, move |_| {
-            let count = || {
-                let _ = app2.state::<FaceState>().upgrade.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n.saturating_sub(1)));
+            let less = |by: usize| {
+                let _ = app2.state::<FaceState>().upgrade.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n.saturating_sub(by)));
             };
-            if let Err(e) = faces::upgrade(&file, |crop| models.print_crop(crop), count) {
+            let counted = std::cell::Cell::new(0);
+            if let Err(e) = faces::upgrade(&file, |crop| models.print_crop(crop), || { counted.set(counted.get() + 1); less(1) }) {
                 eprintln!("{}: {e}", file.display());
             }
+            // Ansikten som raderats sedan de räknades, eller en fil som inte gick att läsa, får inte hänga kvar i siffran.
+            less(queued.saturating_sub(counted.get()));
         });
     }
 }
