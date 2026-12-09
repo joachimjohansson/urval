@@ -32,7 +32,9 @@ const DIM: usize = 512;
 /// Kalibrerat för AuraFace 2026-12-09 (se specen): bara säkra ansikten bildar grupper.
 const SURE_QUALITY: f32 = 13.4;
 const SAME: f32 = 0.35;
-const UNSURE_SAME: f32 = 0.44;
+// Uppmätt på namngivna, osäkra ansikten (vända eller suddiga): 0,34 med 0,05 marginal ger 98 % rätt av de som får förslag.
+const UNSURE_SAME: f32 = 0.34;
+const UNSURE_MARGIN: f32 = 0.05;
 const UNSURE_NEEDS: usize = 5;
 const MIN_UNNAMED: usize = 3;
 
@@ -363,15 +365,13 @@ fn is_sure(f: &Face) -> bool {
     f.quality >= SURE_QUALITY && (0.15..=0.85).contains(&f.yaw)
 }
 
-fn closest(clusters: &[Cluster], v: &[f32], min_sure: usize, threshold: f32) -> Option<usize> {
-    clusters
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| c.sure >= min_sure)
-        .map(|(i, c)| (i, c.likeness(v)))
-        .filter(|(_, l)| *l >= threshold)
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(i, _)| i)
+/// Närmaste grupp över `threshold`; med `margin` ska den också vara tydligt närmare än näst närmaste, så att syskon inte förväxlas.
+fn closest(clusters: &[Cluster], v: &[f32], min_sure: usize, threshold: f32, margin: f32) -> Option<usize> {
+    let mut scored: Vec<(usize, f32)> = clusters.iter().enumerate().filter(|(_, c)| c.sure >= min_sure).map(|(i, c)| (i, c.likeness(v))).collect();
+    scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let (best, likeness) = *scored.first()?;
+    let second = scored.get(1).map_or(f32::MIN, |s| s.1);
+    (likeness >= threshold && likeness - second >= margin).then_some(best)
 }
 
 /// Samma namn blir en grupp; onamngivna ansikten läggs till den grupp de liknar, annars bildar de säkra egna grupper.
@@ -387,14 +387,14 @@ pub fn group(faces: &[Face]) -> Vec<Group> {
         clusters[i].add(f);
     }
     for f in kept().filter(|f| f.person.is_empty() && is_sure(f)) {
-        let i = closest(&clusters, &f.embedding, 1, SAME).unwrap_or_else(|| {
+        let i = closest(&clusters, &f.embedding, 1, SAME, 0.0).unwrap_or_else(|| {
             clusters.push(new(""));
             clusters.len() - 1
         });
         clusters[i].add(f);
     }
     for f in kept().filter(|f| f.person.is_empty() && !is_sure(f)) {
-        if let Some(i) = closest(&clusters, &f.embedding, UNSURE_NEEDS, UNSURE_SAME) {
+        if let Some(i) = closest(&clusters, &f.embedding, UNSURE_NEEDS, UNSURE_SAME, UNSURE_MARGIN) {
             clusters[i].add(f);
         }
     }
@@ -475,6 +475,17 @@ mod tests {
         faces.extend((31..=32).map(|i| face(i, 2, 20.0, ""))); // för få för en grupp
         let sizes: Vec<_> = group(&faces).iter().map(|g| g.ids.len()).collect();
         assert_eq!(sizes, [7, 4]);
+    }
+
+    #[test]
+    fn an_unsure_face_between_two_groups_joins_neither() {
+        let mut faces: Vec<Face> = (1..=5).map(|i| face(i, 0, 20.0, "")).collect();
+        faces.extend((11..=15).map(|i| face(i, 1, 20.0, "")));
+        // Lika nära båda grupperna: kan vara vilket syskon som helst.
+        let mixed: Vec<f32> = near(0, 3).iter().zip(near(1, 3)).map(|(a, b)| (a + b) / 2.0_f32.sqrt()).collect();
+        faces.push(Face { embedding: mixed, ..face(30, 0, 5.0, "") });
+        let sizes: Vec<_> = group(&faces).iter().map(|g| g.ids.len()).collect();
+        assert_eq!(sizes, [5, 5]);
     }
 
     #[test]
