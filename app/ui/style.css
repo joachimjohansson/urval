@@ -511,7 +511,7 @@ body.expanded #filter-row { display: none; }
 .cell .filename { position: relative; flex: none; height: 18px; line-height: 18px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text); }
 /* Markeringen är i accentfärg: svart eller grå ram försvinner mot svartvita bilder. */
 .cell.sel::before { background: color-mix(in srgb, var(--accent) 38%, var(--card)); box-shadow: 0 0 0 3px var(--accent); }
-.cell.cur::before { box-shadow: 0 0 0 4px var(--accent); }
+.cell.cur::before { box-shadow: inset 0 0 0 3px var(--card), inset 0 0 0 5px var(--accent), 0 0 0 3px var(--accent); }
 .cell.sel .filename, .cell.cur .filename { color: var(--text); }
 .cell.writing::after { content: ""; position: absolute; right: 10px; bottom: 10px; width: 6px; height: 6px; border-radius: 50%; background: var(--star); }
 
