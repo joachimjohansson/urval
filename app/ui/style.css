@@ -101,7 +101,9 @@ dialog form { display: flex; flex-direction: column; gap: 8px; }
 #ren-start { width: 90px; }
 #ren-problems { margin: 0; padding-left: 18px; color: var(--red); }
 #ren-problems:empty { display: none; }
-#ren-list { max-height: 45vh; overflow: auto; border: 1px solid var(--line); border-radius: 4px; font-family: ui-monospace, Consolas, monospace; }
+#ren form { max-height: calc(100dvh - 96px); }
+#ren form > p, #ren form > h2 { margin-block: 0; }
+#ren-list { flex: 1 1 auto; min-height: 90px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; font-family: ui-monospace, Consolas, monospace; }
 #ren-list div { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; padding: 2px 8px; }
 #ren-list div.sidecar { color: var(--muted); }
 #ren-list div:nth-child(odd) { background: var(--stripe); }
