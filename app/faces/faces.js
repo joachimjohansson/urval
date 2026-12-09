@@ -23,10 +23,14 @@
     #people-list input { width: 220px; }
     #people-list .push { margin-left: auto; }
     #people-list > button { align-self: flex-start; }
-    .face { padding: 0; border: 3px solid transparent; border-radius: 11px; line-height: 0; position: relative; background: none; }
+    .face { padding: 0; border: 4px solid transparent; border-radius: 11px; line-height: 0; position: relative; background: none; }
     #people-list .row[hidden], #people-list button[hidden] { display: none; }
     .face img { width: 112px; height: 112px; border-radius: 8px; background: var(--line); }
-    #people .face[aria-pressed="true"] { border-color: var(--ink); }
+    /* Accentfärg och bock: syns även mot svartvita ansikten. */
+    #people .face[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); }
+    .face[aria-pressed="true"] img { outline: 2px solid #fff; outline-offset: -2px; }
+    .face[aria-pressed="true"]::before { content: '✓'; position: absolute; left: 5px; top: 5px; width: 26px; height: 26px; line-height: 26px; text-align: center; font-size: 16px; font-weight: 700; border: 2px solid #fff; border-radius: 50%; background: var(--accent); color: #fff; z-index: 1; }
+    #people-left { font-weight: 600; font-variant-numeric: tabular-nums; }
     .face.unsure::after { content: '?'; position: absolute; right: 5px; bottom: 5px; width: 20px; height: 20px; line-height: 20px; text-align: center; font-weight: 600; border-radius: 50%; background: var(--dialog); }
   ` }));
 
@@ -93,16 +97,18 @@
 
   const list = el('div', { id: 'people-list' });
   const note = el('p', { className: 'muted' });
+  const undecided = el('span', { id: 'people-left', role: 'status' });
   const dialog = el('dialog', { id: 'people', className: 'wide' }, el('form', { method: 'dialog' },
     el('h2', { textContent: 'Personer i jobbet' }), note, list,
     el('div', { className: 'row' },
+      undecided, el('span', { className: 'grow' }),
       button('Stäng av för jobbet', async () => {
         if (!await confirm('Stäng av för jobbet? Ansiktsavtrycken för jobbet raderas och det går inte att ångra. Namn som redan står i bilderna ligger kvar.')) return;
         try { await invoke('faces_set', { on: false }); } catch (err) { return fail(err); }
         dialog.close();
         poll();
       }, { className: 'quiet' }),
-      el('span', { className: 'grow' }), button('Uppdatera', () => load()), el('button', { value: 'close', textContent: 'Stäng', className: 'primary', autofocus: true }))));
+      button('Uppdatera', () => load()), el('button', { value: 'close', textContent: 'Stäng', className: 'primary', autofocus: true }))));
   // Enter i ett namnfält får inte stänga dialogen.
   dialog.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) e.preventDefault(); });
   dialog.addEventListener('close', () => { for (const url of crops.values()) URL.revokeObjectURL(url); crops.clear(); });
@@ -116,6 +122,7 @@
     limits.clear();
     list.replaceChildren();
     note.textContent = 'Läser…';
+    undecided.textContent = '';
     dialog.showModal();
     await load();
   }
@@ -165,6 +172,9 @@
     const scroll = list.scrollTop;
     const shown = people.filter((g) => !skipped.has(g.uid));
     note.textContent = `${shown.length ? 'Skriv ett namn för att sätta det på gruppens bilder. Kontrollera ansiktena först: förslagen kan vara fel.' : 'Inga grupper att visa än.'}${state.left ? ` ${state.left} bilder återstår att analysera; grupperna kan ändras tills det är klart.` : ''}`;
+    // Räknar även dolda grupper: de är inte avgjorda bara för att de är gömda.
+    const faces = people.flatMap((g) => g.faces), left = faces.filter((f) => !f.confirmed).length;
+    undecided.textContent = !faces.length ? '' : left ? `${left} av ${faces.length} ansikten kvar att namnge` : `Alla ${faces.length} ansikten har namn`;
     syncs = [];
     names = new Map(all.map((p) => [p.id, p.name]));
     list.replaceChildren(...shown.map(section));
