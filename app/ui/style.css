@@ -504,7 +504,7 @@ body.expanded #filter-row { display: none; }
 .cell::before { content: ""; position: absolute; inset: 5px; border-radius: 10px; background: var(--card); }
 .cell img { position: relative; display: block; flex: 1; min-height: 0; width: 100%; object-fit: contain; border-radius: 4px; }
 .cell .filename { position: relative; flex: none; height: 18px; line-height: 18px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.cell.sel::before { background: var(--card-sel); }
+.cell.sel::before { background: var(--card-sel); box-shadow: 0 0 0 1px var(--selected); }
 .cell.cur::before { box-shadow: 0 0 0 2px var(--ink); }
 .cell.sel .filename, .cell.cur .filename { color: var(--text); }
 .cell.writing::after { content: ""; position: absolute; right: 10px; bottom: 10px; width: 6px; height: 6px; border-radius: 50%; background: var(--star); }

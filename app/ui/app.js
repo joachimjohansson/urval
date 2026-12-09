@@ -603,7 +603,7 @@ const ACTIONS = [
   { id: 'export', group: 'Verktyg', label: 'Exportera och skicka', keys: ['Ctrl+Shift+E'], run: () => $('exp-open').click() },
   { id: 'open', group: 'Verktyg', label: 'Öppna mapp', keys: ['Ctrl+O'], run: () => $('browse').click() },
   { id: 'import', group: 'Verktyg', label: 'Importera bilder', keys: ['Ctrl+Shift+I'], run: () => $('import-open').click() },
-  { id: 'search', group: 'Verktyg', label: 'Sök', keys: ['Ctrl+F'], run: () => $('search').focus() },
+  { id: 'search', group: 'Verktyg', label: 'Sök', keys: ['Ctrl+F'], run: () => { if (mode !== 'grid') setMode('grid'); $('search').focus(); } },
   { id: 'replace', group: 'Verktyg', label: 'Sök och ersätt i texterna', keys: ['Ctrl+Shift+F'], run: () => openReplace() },
   { id: 'live', group: 'Verktyg', label: 'Live från kameran', keys: ['Ctrl+Alt+G'], run: () => liveOpen() },
   { id: 'codes', group: 'Verktyg', label: 'Kodersättningar', keys: ['Ctrl+Alt+C'], run: () => openSettings('codes') },
@@ -1009,6 +1009,8 @@ function renderCrumbs(path) {
 }
 // Klick bredvid mapparna i sökvägsraden öppnar sökvägsfältet.
 $('crumbs').onclick = (e) => { if (!e.target.closest('button')) $('dir').select(); };
+// En övergiven inmatning får inte ligga kvar dold: F5 och ↻ läser fältet.
+$('dir').addEventListener('blur', () => { if ($('dir').title) $('dir').value = $('dir').title; });
 
 // Bredden på metadatapanelen: dra i skiljelinjen eller använd pilarna när den har fokus.
 {
@@ -1071,7 +1073,7 @@ async function openJob(d, { resetView = false, keepPlace = false } = {}) {
     if (requestId === folderRequest) finishFolderOpen();
   }
   // Vid omläsning av samma mapp (nya eller borttagna bilder) behålls markören, markeringen och rullningen via filnamnen.
-  const place = keepPlace && !resetView && dir.value.trim() === d ? { cur: view[cur]?.name, sel: new Set(all.filter((p) => sel.has(p.id)).map((p) => p.name)), top: grid.scrollTop } : null;
+  const place = keepPlace && !resetView && $('dir').value.trim() === d ? { cur: view[cur]?.name, sel: new Set(all.filter((p) => sel.has(p.id)).map((p) => p.name)), top: grid.scrollTop } : null;
   all = photos;
   jobVersion++;
   if (duplicateDialog.open) {
