@@ -33,8 +33,11 @@
 .node { display: flex; align-items: center; gap: 2px; margin: 0 6px; padding: 3px 6px 3px calc(4px + var(--d, 0) * 14px); border-radius: var(--r-sm); white-space: nowrap; cursor: default; user-select: none; }
 .node:hover { background: var(--hover); }
 .node.on { background: var(--pressed); }
-.node .caret { flex: none; width: 16px; text-align: center; color: var(--muted); transition: transform 140ms var(--ease-out); }
-.tnode.open > .node .caret { transform: rotate(90deg); }
+/* Pilen fyller radens höjd, så att den är lätt att träffa. */
+.node .caret { flex: none; align-self: stretch; display: grid; place-items: center; width: 24px; margin-block: -4px; border-radius: var(--r-sm); color: var(--text); }
+.node .caret::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 2.5px 2.5px 0 0; rotate: 45deg; transition: rotate 140ms var(--ease-out); }
+.node .caret:hover { background: var(--pressed); }
+.tnode.open > .node .caret::before { rotate: 135deg; }
 .node.leaf .caret { visibility: hidden; }
 .node .name { overflow: hidden; text-overflow: ellipsis; }
 .node.busy .name { color: var(--muted); }
@@ -385,9 +388,10 @@ body:not(.expanded) #right:has(> #panel[hidden]), body:not(.expanded):has(#panel
 
 /* Smal panel: etiketten till vänster om fältet. */
 #panel { padding: 10px 12px; gap: 6px; }
-#edit, #edit-fields, #news-fields { gap: 4px; }
-#edit label { display: grid; grid-template-columns: minmax(0, 44%) minmax(0, 1fr); overflow-wrap: anywhere; hyphens: auto; align-items: center; gap: 8px; }
-#edit label:has(textarea) { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+/* Etiketten står ovanför fältet, så att fältet får hela bredden. */
+#edit, #edit-fields, #main-fields, #news-fields { display: flex; flex-direction: column; gap: 10px; }
+#edit label, #edit .persons > span { font-size: var(--fs-s); font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+#edit input, #edit select, #edit textarea { font-weight: 400; }
 #edit input, #edit select, #edit textarea { padding: 3px 7px; min-height: 0; }
 #news > * + * { margin-top: 4px; }
 #news summary, #file-meta summary { cursor: pointer; color: var(--muted); margin: 6px 0 4px; }
@@ -410,8 +414,7 @@ dialog.instant[open], dialog.instant[open]::backdrop { animation: none; }
 /* Stäng syns hela tiden i de långa dialogerna. */
 dialog .row.foot { position: sticky; bottom: -20px; margin-bottom: -20px; padding: 12px 0 20px; background: var(--dialog); }
 /* Personfältet: ett fält per namn */
-#edit .persons { display: grid; grid-template-columns: minmax(0, 44%) minmax(0, 1fr); align-items: start; gap: 8px; color: var(--muted); overflow-wrap: anywhere; }
-#edit .persons > span { padding-top: 4px; }
+#edit .persons { display: grid; gap: 3px; }
 .persons-list { display: grid; gap: 4px; }
 .name-hits { position: fixed; inset: auto; margin: 0; padding: 4px; border: 1px solid var(--field-line); border-radius: 6px; background: var(--dialog); color: var(--text); max-width: min(360px, 90vw); box-shadow: 0 6px 18px rgb(0 0 0 / .25); }
 .name-hits:popover-open { display: grid; }
@@ -466,8 +469,10 @@ h3, #help-dlg h3, #panel h2 { font-size: var(--fs); }
 
 /* Filterraden: en rad, inga etiketter; namnen finns som verktygstips. */
 #filter-row { flex: none; background: var(--panel); border-bottom: 1px solid var(--line); }
-#filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 4px 14px 9px; color: var(--muted); }
-#search { width: 220px; min-width: 90px; }
+/* Alltid en rad: bryts den när Filter av tänds hoppar hela rutnätet. Sökfältet ger plats. */
+#filterbar { display: flex; align-items: center; gap: 6px 18px; padding: 4px 14px 9px; color: var(--muted); overflow-x: auto; scrollbar-width: none; }
+#filterbar > * { flex: none; }
+#filterbar > #search { flex: 0 1 220px; width: 220px; min-width: 64px; }
 #filterbar button, #filterbar input, #filterbar select { padding-block: 3px; }
 #filterbar button, #filterbar label { white-space: nowrap; }
 #filterbar label { display: flex; gap: 8px; align-items: center; }
@@ -493,7 +498,7 @@ body.expanded #filter-row { display: none; }
 /* Mappar och status viker undan för bilderna. */
 .pane-title { margin: 0; padding: 14px 16px 8px; font-size: var(--fs-s); font-weight: 600; color: var(--muted); }
 #left, #right { border-color: var(--line); }
-.node { font-size: 13px; color: var(--muted); padding-block: 4px; }
+.node { font-size: var(--fs-s); line-height: 19px; color: var(--muted); padding-block: 4px; }
 .node:hover, .node.on { color: var(--text); }
 .node.on { font-weight: 600; }
 #status { display: flex; align-items: center; gap: 18px; padding: 5px 14px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); white-space: nowrap; font-size: var(--fs-s); }
@@ -503,7 +508,7 @@ body.expanded #filter-row { display: none; }
 .cell { position: absolute; top: 0; left: 0; display: flex; flex-direction: column; width: var(--cell); height: var(--cell); padding: 12px 14px 10px; cursor: default; user-select: none; }
 .cell::before { content: ""; position: absolute; inset: 5px; border-radius: 10px; background: var(--card); }
 .cell img { position: relative; display: block; flex: 1; min-height: 0; width: 100%; object-fit: contain; border-radius: 4px; }
-.cell .filename { position: relative; flex: none; height: 18px; line-height: 18px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.cell .filename { position: relative; flex: none; height: 18px; line-height: 18px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text); }
 .cell.sel::before { background: var(--card-sel); box-shadow: 0 0 0 1px var(--selected); }
 .cell.cur::before { box-shadow: 0 0 0 2px var(--ink); }
 .cell.sel .filename, .cell.cur .filename { color: var(--text); }
@@ -537,10 +542,16 @@ dialog fieldset.row { flex-wrap: wrap; justify-content: flex-start; }
 progress { border-radius: 2px; }
 #welcome .row button:not(.primary), #empty button { border-color: var(--field-line); }
 .name-hits button:hover:not(:disabled), .name-hits button[aria-selected="true"] { background: var(--ink); color: var(--ink-text); }
-@media (max-width: 900px) { body:not(.show-left) #left { display: none; } #search { width: 150px; } }
+@media (max-width: 900px) { body:not(.show-left) #left { display: none; } }
 * { scrollbar-width: thin; scrollbar-color: var(--field-line) transparent; }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--ink); }
 dialog h2 + fieldset { border-top: 0; padding-top: 4px; }
 #ctx button:focus-visible { outline: none; }
 #help { font-weight: 400; }
-@media (max-width: 1120px) { #filterbar { gap: 6px 8px; } #search { width: 140px; } #filterbar .seg button { padding: 0 6px; min-width: 24px; } .fb-end label { gap: 0; font-size: 0; } #f-sort { font-size: var(--fs-s); } }
+@media (max-width: 1320px) { #filterbar { gap: 6px 8px; } #filterbar .seg button { padding: 0 6px; min-width: 24px; } .fb-end label { gap: 0; font-size: 0; } #f-sort { font-size: var(--fs-s); } }
+/* Undermapparna under sökvägsraden. */
+.crumb-menu { min-width: 220px; max-height: min(60vh, 480px); overflow: auto; overscroll-behavior: contain; }
+.crumb-menu button { flex: none; min-height: 28px; }
+.crumb-menu button[aria-current] { font-weight: 600; background: var(--pressed); }
+.crumb-menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
+.crumb-menu p { margin: 4px 8px; }

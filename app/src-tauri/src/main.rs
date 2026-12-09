@@ -889,17 +889,18 @@ fn edit_persons(ids: Vec<i64>, add: Vec<String>, remove: Vec<String>, st: State<
     Ok(())
 }
 
-/// Namn att föreslå: ur det öppna jobbet och ur registret, som har varje mapp som öppnats.
+/// Tidigare värden att föreslå: ur det öppna jobbet och ur registret, som har varje mapp som öppnats.
 #[tauri::command(async)]
-fn person_names(st: State<AppState>) -> Vec<String> {
-    let mut values = urval_core::register::persons(&urval_core::register::dir()).unwrap_or_default();
+fn field_values(st: State<AppState>, key: String) -> Result<Vec<String>, String> {
+    let field = urval_core::fields::get(&key).ok_or_else(|| format!("okänt fält: {key}"))?;
+    let mut values = urval_core::register::values(&urval_core::register::dir(), field.key).unwrap_or_default();
     if let Some(job) = st.job.lock().unwrap().as_ref() {
         for folder in &job.view.folders {
-            let read = folder.conn.prepare("SELECT persons FROM file WHERE persons != ''").and_then(|mut s| s.query_map([], |r| r.get(0))?.collect::<Result<Vec<String>, _>>());
+            let read = folder.conn.prepare(&format!("SELECT {0} FROM file WHERE {0} != ''", field.key)).and_then(|mut s| s.query_map([], |r| r.get(0))?.collect::<Result<Vec<String>, _>>());
             values.extend(read.unwrap_or_default());
         }
     }
-    query::person_names(values)
+    Ok(query::suggestions(values, field.list))
 }
 
 #[tauri::command]
@@ -1716,7 +1717,7 @@ fn main() {
             open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, place_search, stamp_get, stamp_save, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, xmp_writing, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, crash_report, crash_clear, open_issue_url, reveal_original, newer_installer, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run,
-            edit_persons, person_names, duplicate_search::find_duplicates, duplicate_search::cancel_duplicates,
+            edit_persons, field_values, duplicate_search::find_duplicates, duplicate_search::cancel_duplicates,
             register::register_status, register::register_add_root, register::register_remove_root, register::register_set_sync, register::register_run,
             register::register_snapshot_in, register::register_restore,
             #[cfg(feature = "faces")] faces::faces_status, #[cfg(feature = "faces")] faces::faces_set, #[cfg(feature = "faces")] faces::faces_people,

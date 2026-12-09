@@ -557,10 +557,12 @@ fn parts(p: &Path) -> Option<(String, String)> {
 }
 
 /// Ögonblicksbilderna i molnmappen, nyast först.
-/// Alla personfält i registret, för namnförslagen.
-pub fn persons(dir: &Path) -> Result<Vec<String>, String> {
+/// Alla värden i ett textfält i registret, för förslagen.
+pub fn values(dir: &Path, key: &str) -> Result<Vec<String>, String> {
+    // Namnet sätts in i SQL-satsen, så bara kända fält släpps igenom.
+    let key = crate::fields::get(key).ok_or_else(|| format!("okänt fält: {key}"))?.key;
     let r = Register::open(dir)?;
-    let mut s = r.c.prepare("SELECT persons FROM image WHERE persons != ''").map_err(text)?;
+    let mut s = r.c.prepare(&format!("SELECT {key} FROM image WHERE {key} != ''")).map_err(text)?;
     let rows = s.query_map([], |r| r.get(0)).map_err(text)?;
     rows.collect::<rusqlite::Result<_>>().map_err(text)
 }

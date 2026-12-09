@@ -940,7 +940,7 @@ const treeNodes = new Map(); // normaliserad sökväg -> { wrap, row, kids, path
 
 function treeNode(entry, depth) {
   const wrap = el('div', 'tnode'), row = el('div', 'node'), kids = el('div', 'kids');
-  const caret = el('span', 'caret', '›');
+  const caret = el('span', 'caret');
   row.style.setProperty('--d', depth);
   row.title = entry.path;
   row.setAttribute('role', 'treeitem');
@@ -999,13 +999,53 @@ function renderCrumbs(path) {
     const target = i ? parts.slice(0, i + 1).join('\\') : `${parts[0]}\\`, b = el('button', '', text);
     b.type = 'button';
     b.title = target;
-    b.onclick = () => openJob(target);
+    b.onclick = () => openCrumbMenu(b, target);
     return b;
   };
   // Långa sökvägar visas som enhet, … och de tre sista mapparna.
   const first = Math.max(1, parts.length - 3);
   const shown = [crumb(0, parts[0]), ...(first > 1 ? [crumb(first - 1, '…')] : []), ...parts.slice(first).map((part, i) => crumb(first + i, part))];
   bar.replaceChildren(...shown.flatMap((b, i) => i ? [el('span', 'sep', '›'), b] : [b]));
+}
+// Klick på en mapp i sökvägsraden visar dess undermappar, som i Utforskaren.
+const crumbMenu = el('div', 'name-hits crumb-menu');
+crumbMenu.popover = 'auto';
+document.body.append(crumbMenu);
+crumbMenu.addEventListener('keydown', (e) => {
+  const items = [...crumbMenu.querySelectorAll('button')], i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+  }
+  e.stopPropagation(); // rutnätets tangenter gäller inte medan menyn är öppen
+});
+async function openCrumbMenu(button, target) {
+  const item = (text, path) => {
+    const b = el('button', '', text);
+    b.type = 'button';
+    b.onclick = () => { crumbMenu.hidePopover(); openJob(path); };
+    return b;
+  };
+  let dirs = [], note = null;
+  try {
+    dirs = await invoke('list_dirs', { path: target });
+    if (!dirs.length) note = el('p', 'muted', 'Inga undermappar');
+  } catch (e) {
+    note = el('p', 'muted');
+    note.append('Mappen kunde inte läsas.', el('br'), String(e));
+  }
+  const here = normPath($('dir').title);
+  const rows = dirs.map((d) => {
+    const b = item(d.name, d.path), p = normPath(d.path);
+    if (here === p || here.startsWith(`${p}\\`)) b.setAttribute('aria-current', 'true');
+    return b;
+  });
+  crumbMenu.replaceChildren(item('Öppna den här mappen', target), note ?? el('hr'), ...rows);
+  crumbMenu.showPopover();
+  const r = button.getBoundingClientRect();
+  crumbMenu.style.left = `${Math.max(4, Math.min(r.left, innerWidth - crumbMenu.offsetWidth - 8))}px`;
+  crumbMenu.style.top = `${r.bottom + 4}px`;
+  (crumbMenu.querySelector('[aria-current]') ?? crumbMenu.querySelector('button')).focus();
 }
 // Klick bredvid mapparna i sökvägsraden öppnar sökvägsfältet.
 $('crumbs').onclick = (e) => { if (!e.target.closest('button')) $('dir').select(); };
@@ -1902,6 +1942,8 @@ invoke('text_fields').then((fs) => {
   }
   // Det som bildtexten byggs av ligger framme, resten under Nyhetsfält.
   for (const k of ['persons', 'headline', 'city', 'province', 'country']) $('main-fields').append(editForm.elements[k].parentElement);
+  for (const k of ['headline', 'city', 'province', 'country']) suggestNames(editForm.elements[k], k);
+  suggestNames(editForm.elements.keywords, 'keywords', true);
   editForm.elements.city.parentElement.after($('city-suggest'));
   $('news-vars').textContent = fs.map((f) => `{${f.var}}`).join(' ');
   schedulePanel();
@@ -1909,20 +1951,27 @@ invoke('text_fields').then((fs) => {
 // ---------- namnförslag och personfält ----------
 // "Ibrahimovic" ska hitta Ibrahimović: accenter och versaler räknas inte.
 const foldName = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
-let personNames = [];
+const known = {}, typed = {}; // förslag per fält, och det som skrivits sedan programmet startade
 
-/// Förslag under ett namnfält. Pil ner och Enter (eller Tabb) väljer, liksom ett klick; inget väljs av sig självt,
+/// Förslag under ett fält med tidigare värden. Pil ner och Enter (eller Tabb) väljer, liksom ett klick; inget väljs av sig självt,
 /// så att ett nytt namn som liknar ett gammalt kan skrivas.
-function suggestNames(input) {
+function suggestNames(input, key = 'persons', list = false) {
   let box = null, at = -1;
+  // I ett listfält gäller förslaget det sista ledet.
+  const head = () => (list ? input.value.match(/^(.*[,;]\s*)?/)[0] : '');
+  const load = async () => {
+    const found = await invoke('field_values', { key }).catch(() => known[key] ?? []);
+    known[key] = [...new Set([...found, ...(typed[key] ?? [])])];
+  };
   const close = () => { box?.remove(); box = null; at = -1; };
   // change skickas också: ett värde satt av programmet ger ingen när fältet lämnas, och då skulle det inte sparas.
-  const pick = (name) => { close(); input.value = name; for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true })); };
+  const pick = (name) => { close(); input.value = head() + name; for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true })); };
   const show = () => {
     close();
-    const q = foldName(input.value.trim());
-    if (!q) return;
-    const hits = personNames.map((n) => [n, foldName(n)]).filter(([, f]) => f !== q && f.includes(q))
+    const q = foldName(input.value.slice(head().length).trim());
+    if (!q && key === 'persons') return;
+    const used = list ? splitNames(head()).map(foldName) : [];
+    const hits = (known[key] ?? []).map((n) => [n, foldName(n)]).filter(([, f]) => f !== q && f.includes(q) && !used.includes(f))
       .sort(([, a], [, b]) => !a.startsWith(q) - !b.startsWith(q)).slice(0, 8);
     if (!hits.length) return;
     box = el('div', 'name-hits');
@@ -1943,7 +1992,10 @@ function suggestNames(input) {
     box.style.top = `${r.bottom + box.offsetHeight + 4 > innerHeight ? r.top - box.offsetHeight - 2 : r.bottom + 2}px`;
   };
   input.autocomplete = 'off';
-  input.addEventListener('focus', async () => { personNames = await invoke('person_names').catch(() => personNames); });
+  input.addEventListener('focus', load);
+  input.addEventListener('change', () => (typed[key] ??= new Set()) && (list ? splitNames(input.value) : [input.value.trim()]).forEach((v) => v && typed[key].add(v)));
+  // Ett klick i fältet visar de vanligaste värdena, utan att något behöver skrivas.
+  if (key !== 'persons') input.addEventListener('click', async () => { await load(); if (document.activeElement === input) show(); });
   input.addEventListener('input', (e) => { if (e.isTrusted) show(); });
   input.addEventListener('blur', close);
   input.addEventListener('keydown', (e) => {

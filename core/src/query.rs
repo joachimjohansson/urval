@@ -367,10 +367,12 @@ pub fn verify(c: &Connection, job: &Path) -> rusqlite::Result<(usize, Vec<String
 
 /// Namnen ur ett antal personfält, för namnförslag: varje person en gång, i sin vanligaste stavning, de oftast
 /// förekommande först.
-pub fn person_names(values: impl IntoIterator<Item = String>) -> Vec<String> {
+pub fn suggestions(values: impl IntoIterator<Item = String>, list: bool) -> Vec<String> {
     let mut seen = BTreeMap::<String, BTreeMap<String, usize>>::new();
     for value in values {
-        for name in value.split([',', ';']).map(str::trim).filter(|n| !n.is_empty()) {
+        // Bara listfält delas: en rubrik med komma i är ett enda värde.
+        let parts: Vec<&str> = if list { value.split([',', ';']).collect() } else { vec![value.as_str()] };
+        for name in parts.into_iter().map(str::trim).filter(|n| !n.is_empty()) {
             *seen.entry(name.to_lowercase()).or_default().entry(name.to_string()).or_default() += 1;
         }
     }
@@ -391,6 +393,8 @@ mod person_tests {
     #[test]
     fn names_are_split_counted_and_listed_once_in_the_usual_spelling() {
         let values = ["Anna Ek, Zlatan Ibrahimović", "zlatan ibrahimović", "Zlatan Ibrahimović; Bo", "", "Anna Ek"];
-        assert_eq!(super::person_names(values.map(String::from)), ["Zlatan Ibrahimović", "Anna Ek", "Bo"]);
+        assert_eq!(super::suggestions(values.map(String::from), true), ["Zlatan Ibrahimović", "Anna Ek", "Bo"]);
+        let headlines = ["Stockholm, Sverige", "Vår; höst", "Stockholm, Sverige"];
+        assert_eq!(super::suggestions(headlines.map(String::from), false), ["Stockholm, Sverige", "Vår; höst"]);
     }
 }
