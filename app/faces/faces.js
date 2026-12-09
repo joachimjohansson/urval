@@ -241,8 +241,8 @@
       const label = el('span', { className: 'muted' });
       const row = el('div', { className: 'row marked' }, label, other, button(kind(g) ? 'Namnge' : 'Flytta', move));
       if (!kind(g)) row.append(button('Hör inte hit', () => { const c = marked(); if (c.length) exclude(c); }));
-      // Övriga är ansikten som inte hör till någon person (en docka, en fälg): de räknas bort men kan hämtas under Utsorterade.
-      if (g.other) row.append(button('Ignorera', () => { const c = marked(); if (c.length) exclude(c, false); }));
+      // Ignorera räknar bort ansikten som inte ska namnges (en docka, en fälg) utan att hoppa i listan; de kan hämtas under Utsorterade.
+      if (!g.loose) row.append(button('Ignorera', () => { const c = marked(); if (c.length) exclude(c, false); }));
       syncs.push(() => {
         const n = chosen().length;
         out.querySelectorAll('.face').forEach((b, i) => b.setAttribute('aria-pressed', String(picked.has(key(visible[i])))));
