@@ -279,3 +279,21 @@ fn raw_plus_jpeg_is_one_photo_marked_and_exported_together_even_without_serial_i
     out.sort();
     assert_eq!(out, ["DSCF0001.DNG", "DSCF0001.JPG"]);
 }
+
+#[test]
+fn a_single_image_can_be_renamed_with_its_pair_and_sidecars_and_nothing_else_moves() {
+    use urval_core::rename::{execute, plan_with, Options};
+    let t = tmp("one");
+    let job = two_cameras(&t);
+    let before = hashes(&job);
+    let mut c = urval_core::db::open(&job).unwrap();
+    let id: i64 = c.query_row("SELECT id FROM file WHERE dest_rel = 'IMG_0003.JPG'", [], |r| r.get(0)).unwrap();
+    let opts = Options { only: Some(id), ..Default::default() };
+    // Ett upptaget namn stoppar, och klamrar tolkas inte som mallfält.
+    assert!(!plan_with(&c, &job, "IMG_0001", 0, &opts).unwrap().problems.is_empty());
+    let plan = plan_with(&c, &job, "Sommar {2026}", 0, &opts).unwrap();
+    execute(&mut c, &job, "Sommar {2026}", &plan).unwrap();
+    let renamed = |n: &str| n.replace("IMG_0003", "Sommar {2026}");
+    let expected: BTreeMap<String, String> = before.iter().map(|(n, h)| (renamed(n), h.clone())).collect();
+    assert_eq!(hashes(&job), expected);
+}

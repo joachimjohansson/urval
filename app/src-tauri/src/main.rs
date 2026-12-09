@@ -1077,6 +1077,25 @@ fn reload(job: &mut Job) -> Result<Vec<PhotoDto>, String> {
     dtos(&mut job.view)
 }
 
+/// Byter namn på en bild (med parets filer och sidofiler). `name` är utan filändelse. Fungerar även när vyn har flera mappar.
+#[tauri::command]
+async fn rename_file(id: i64, name: String, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        let mut g = st.job.lock().unwrap();
+        let job = g.as_mut().ok_or("inget jobb öppet")?;
+        let (index, local) = job.view.image(id)?;
+        let folder = &mut job.view.folders[index];
+        let dir = folder.dir.clone();
+        let opts = rename::Options { only: Some(local), ..Default::default() };
+        let plan = rename::plan_with(&folder.conn, &dir, &name, 0, &opts)?;
+        rename::execute(&mut folder.conn, &dir, &name, &plan)?;
+        reload(job)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// `action`: "run" (med mall), "undo", "resume" eller "rollback". Körs utanför huvudtråden.
 #[tauri::command]
 async fn rename_apply(action: String, template: String, start: u64, opts: Option<rename::Options>, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
@@ -1714,7 +1733,7 @@ fn main() {
             }));
         })
         .invoke_handler(tauri::generate_handler![fill_dimensions, low_disk, list_dirs, move_images, open_in_lightroom,
-            open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, place_search, stamp_get, stamp_save, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, xmp_writing, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, crash_report, crash_clear, open_issue_url, reveal_original, newer_installer, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
+            open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, place_search, stamp_get, stamp_save, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, xmp_writing, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, rename_file, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, crash_report, crash_clear, open_issue_url, reveal_original, newer_installer, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run,
             edit_persons, field_values, duplicate_search::find_duplicates, duplicate_search::cancel_duplicates,

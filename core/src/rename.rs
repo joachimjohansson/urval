@@ -161,6 +161,9 @@ pub struct Options {
     pub ext_case: String,
     /// Numreringen börjar om för varje olika namn före löpnumret (t.ex. varje dag).
     pub restart_numbering: bool,
+    /// Bara bildenheten med den här filen byts, och "mallen" är det nya namnet ordagrant (utan filändelse).
+    #[serde(skip)]
+    pub only: Option<i64>,
 }
 
 /// En känd kund som ord i originalnamnet.
@@ -219,7 +222,7 @@ pub fn plan(c: &Connection, job: &Path, template: &str, start: u64) -> Result<Pl
 
 /// Som plan, med kund, projekt, kunddetektering, numrering per prefix och filändelse från dialogen.
 pub fn plan_with(c: &Connection, job: &Path, template: &str, start: u64, opts: &Options) -> Result<Plan, String> {
-    let parts = parse(template)?;
+    let parts = if opts.only.is_some() { vec![] } else { parse(template)? };
     let job_name = job.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut p = Plan::default();
 
@@ -263,6 +266,9 @@ pub fn plan_with(c: &Connection, job: &Path, template: &str, start: u64, opts: &
     let disk = names_on_disk(job).map_err(|e| e.to_string())?;
     let mut counters: HashMap<String, u64> = HashMap::new();
     for (n, key) in order.iter().enumerate() {
+        if opts.only.is_some_and(|id| !members[key].iter().any(|&i| rows[i].0 == id)) {
+            continue;
+        }
         let first = &rows[members[key][0]];
         let original = stem(&first.2);
         let client = if opts.detect_clients { detect_client(original, &opts.known_clients).unwrap_or(&opts.client) } else { &opts.client };
@@ -274,7 +280,7 @@ pub fn plan_with(c: &Connection, job: &Path, template: &str, start: u64, opts: &
         } else {
             start + n as u64
         };
-        let new_stem = render(&parts, &ctx(seq));
+        let new_stem = if opts.only.is_some() { template.to_string() } else { render(&parts, &ctx(seq)) };
         for &i in &members[key] {
             let (id, cur) = (rows[i].0, &rows[i].1);
             let to = match ext(cur) {

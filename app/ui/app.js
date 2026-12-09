@@ -598,7 +598,7 @@ const ACTIONS = [
 
   { id: 'meta', group: 'Verktyg', label: 'Metadata', keys: ['I', 'Shift+I'], run: () => togglePanel() },
   { id: 'keywords', group: 'Verktyg', label: 'Nyckelord', keys: ['Ctrl+K'], run: () => showKeywords() },
-  { id: 'rename', group: 'Verktyg', label: 'Byt namn', keys: ['F2'], when: 'grid', run: () => $('ren-open').click() },
+  { id: 'rename', group: 'Verktyg', label: 'Byt namn', keys: ['F2'], when: 'grid', run: () => openRename() },
   { id: 'reveal', group: 'Verktyg', label: 'Visa i Utforskaren', keys: ['Ctrl+R'], run: () => targets().length && CTX.reveal() },
   { id: 'export', group: 'Verktyg', label: 'Exportera och skicka', keys: ['Ctrl+Shift+E'], run: () => $('exp-open').click() },
   { id: 'open', group: 'Verktyg', label: 'Öppna mapp', keys: ['Ctrl+O'], run: () => $('browse').click() },
@@ -1833,7 +1833,7 @@ const CTX = {
   social: () => { openExportAs('', '', 'jpeg'); $('exp-social').focus(); },
   send: () => { $('exp-open').click(); $('exp-target').focus(); },
   dng: () => $('dng-open').click(),
-  rename: () => $('ren-open').click(),
+  rename: () => openRename(),
   'keep-ours': () => resolveSelected(false),
   'keep-theirs': () => resolveSelected(true),
   move: async () => {
@@ -2539,7 +2539,15 @@ $('ren-build').onclick = () => {
 
 async function renPreview() {
   let p;
-  try { p = await invoke('rename_preview', renArgs()); } catch (e) { $('ren-summary').textContent = String(e); return; }
+  try { p = await invoke('rename_preview', renArgs()); } catch (e) {
+    renOk = false;
+    $('ren-run').disabled = true;
+    $('ren-summary').textContent = String(e);
+    $('ren-example').hidden = true;
+    $('ren-list').replaceChildren();
+    $('ren-problems').replaceChildren();
+    return;
+  }
   $('ren-interrupted').hidden = !p.interrupted;
   $('ren-undo').disabled = !p.can_undo || p.interrupted;
   renOk = p.problems.length === 0 && p.total > 0 && !p.interrupted;
@@ -2567,6 +2575,42 @@ for (const id of ['ren-template', 'ren-start', ...Object.values(REN_FIELDS), ...
 }
 // Kryssrutor och listor ger change, inte input, i alla webbläsare; båda lyssnas på för säkerhets skull.
 for (const id of [...Object.values(REN_CHECKS), 'ren-ext']) $(id).addEventListener('change', () => { renSave(); clearTimeout(renTimer); renTimer = setTimeout(renPreview, 200); });
+
+// En bild byter namn direkt; flera går till namnbytet med mall, som gäller hela mappen.
+let renOne = null;
+function openRename() {
+  const t = targets();
+  if (t.length !== 1) return $('ren-open').click();
+  const file = t[0].name.split('/').pop(), dot = file.lastIndexOf('.');
+  renOne = { id: t[0].id, ext: dot > 0 ? file.slice(dot) : '' };
+  $('ren-one-name').value = dot > 0 ? file.slice(0, dot) : file;
+  $('ren-one-ext').textContent = renOne.ext;
+  $('ren-one-error').hidden = true;
+  $('ren-one').showModal();
+  $('ren-one-name').select();
+}
+$('ren-one-cancel').onclick = () => $('ren-one').close();
+$('ren-one').querySelector('form').onsubmit = async (e) => {
+  e.preventDefault();
+  let name = $('ren-one-name').value.trim();
+  // Skrevs filändelsen med ska den inte bli dubbel.
+  if (renOne.ext && name.toLowerCase().endsWith(renOne.ext.toLowerCase())) name = name.slice(0, -renOne.ext.length);
+  $('ren-one-run').disabled = true;
+  try {
+    all = await invoke('rename_file', { id: renOne.id, name });
+    pre.clear(); fulls.clear();
+    metaCache.clear();
+    applyFilter();
+    const i = view.findIndex((p) => p.id === renOne.id);
+    if (i >= 0) { cur = i; status(); }
+    $('ren-one').close();
+    toast('Namnbytet är klart');
+  } catch (err) {
+    $('ren-one-error').textContent = String(err);
+    $('ren-one-error').hidden = false;
+  }
+  $('ren-one-run').disabled = false;
+};
 
 $('ren-open').onclick = (e) => {
   e.currentTarget.blur();
