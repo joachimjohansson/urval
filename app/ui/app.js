@@ -2590,44 +2590,12 @@ for (const id of ['ren-template', 'ren-start', ...Object.values(REN_FIELDS), ...
 // Kryssrutor och listor ger change, inte input, i alla webbläsare; båda lyssnas på för säkerhets skull.
 for (const id of [...Object.values(REN_CHECKS), 'ren-ext']) $(id).addEventListener('change', () => { renSave(); clearTimeout(renTimer); renTimer = setTimeout(renPreview, 200); });
 
-// En bild byter namn direkt; flera går till namnbytet med mall, som gäller hela mappen.
-let renOne = null;
+// Namnbytet gäller de markerade bilderna (en eller flera), eller hela mappen när inget är markerat.
 function openRename() {
   const t = targets();
-  if (t.length !== 1) {
-    renScope = t.length ? t.map((p) => p.id) : null;
-    return $('ren-open').click();
-  }
-  const file = t[0].name.split('/').pop(), dot = file.lastIndexOf('.');
-  renOne = { id: t[0].id, ext: dot > 0 ? file.slice(dot) : '' };
-  $('ren-one-name').value = dot > 0 ? file.slice(0, dot) : file;
-  $('ren-one-ext').textContent = renOne.ext;
-  $('ren-one-error').hidden = true;
-  $('ren-one').showModal();
-  $('ren-one-name').select();
+  renScope = t.length ? t.map((p) => p.id) : null;
+  $('ren-open').click();
 }
-$('ren-one-cancel').onclick = () => $('ren-one').close();
-$('ren-one').querySelector('form').onsubmit = async (e) => {
-  e.preventDefault();
-  let name = $('ren-one-name').value.trim();
-  // Skrevs filändelsen med ska den inte bli dubbel.
-  if (renOne.ext && name.toLowerCase().endsWith(renOne.ext.toLowerCase())) name = name.slice(0, -renOne.ext.length);
-  $('ren-one-run').disabled = true;
-  try {
-    all = await invoke('rename_file', { id: renOne.id, name });
-    pre.clear(); fulls.clear();
-    metaCache.clear();
-    applyFilter();
-    const i = view.findIndex((p) => p.id === renOne.id);
-    if (i >= 0) { cur = i; status(); }
-    $('ren-one').close();
-    toast('Namnbytet är klart');
-  } catch (err) {
-    $('ren-one-error').textContent = String(err);
-    $('ren-one-error').hidden = false;
-  }
-  $('ren-one-run').disabled = false;
-};
 
 $('ren-open').onclick = (e) => {
   e.currentTarget.blur();
@@ -2635,7 +2603,7 @@ $('ren-open').onclick = (e) => {
   renIds = renScope;
   renScope = null;
   $('ren-scope').hidden = !renIds;
-  if (renIds) $('ren-scope').textContent = `Gäller de ${renIds.length} markerade bilderna. Övriga bilder byter inte namn.`;
+  if (renIds) $('ren-scope').textContent = renIds.length === 1 ? 'Gäller den markerade bilden. Övriga bilder byter inte namn.' : `Gäller de ${renIds.length} markerade bilderna. Övriga bilder byter inte namn.`;
   $('ren').showModal();
   renPreview();
 };
