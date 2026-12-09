@@ -227,7 +227,7 @@ pub fn plan_with(c: &Connection, job: &Path, template: &str, start: u64, opts: &
     let mut p = Plan::default();
 
     let unfinished: i64 = c.query_row("SELECT COUNT(*) FROM file WHERE state IN ('queued', 'copying')", [], |r| r.get(0)).map_err(|e| e.to_string())?;
-    if unfinished > 0 {
+    if unfinished > 0 && opts.only.is_none() {
         p.problems.push(format!("importen är inte klar ({unfinished} filer kvar); avsluta den med fu import först"));
     }
     if c.query_row("SELECT 1 FROM rename_op WHERE state = 'running'", [], |_| Ok(())).optional().map_err(|e| e.to_string())?.is_some() {
@@ -251,7 +251,8 @@ pub fn plan_with(c: &Connection, job: &Path, template: &str, start: u64, opts: &
     let mut order: Vec<i64> = vec![]; // bild-enheter (query::units) i tidslinjens ordning
     let mut members: HashMap<i64, Vec<usize>> = HashMap::new();
     for (i, r) in rows.iter().enumerate() {
-        if r.1.contains('/') || r.1.contains('\\') {
+        // Vid namnbyte av en enda bild spelar andra bilders sökvägar ingen roll.
+        if (r.1.contains('/') || r.1.contains('\\')) && opts.only.is_none_or(|id| id == r.0) {
             return Err(format!("{}: namnbyte stöder bara filer direkt i jobbmappen", r.1));
         }
         let key = units.get(&r.0).copied().unwrap_or(r.0);

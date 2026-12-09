@@ -297,3 +297,19 @@ fn a_single_image_can_be_renamed_with_its_pair_and_sidecars_and_nothing_else_mov
     let expected: BTreeMap<String, String> = before.iter().map(|(n, h)| (renamed(n), h.clone())).collect();
     assert_eq!(hashes(&job), expected);
 }
+
+#[test]
+fn a_single_rename_ignores_catalog_rows_for_files_in_subfolders() {
+    use urval_core::rename::{execute, plan_with, Options};
+    let t = tmp("one-sub");
+    let job = two_cameras(&t);
+    let mut c = urval_core::db::open(&job).unwrap();
+    // Äldre kataloger kan ha rader för filer i undermappar (från när en mapp lästes in rekursivt).
+    c.execute("UPDATE file SET dest_rel = 'under/' || dest_rel WHERE dest_rel = 'IMG_0001.JPG'", []).unwrap();
+    let id: i64 = c.query_row("SELECT id FROM file WHERE dest_rel = 'IMG_0003.JPG'", [], |r| r.get(0)).unwrap();
+    let opts = Options { only: Some(id), ..Default::default() };
+    let plan = plan_with(&c, &job, "Nytt", 0, &opts).expect("andra bilders undermappar ska inte stoppa");
+    assert!(plan.problems.is_empty(), "{:?}", plan.problems);
+    execute(&mut c, &job, "Nytt", &plan).unwrap();
+    assert!(job.join("Nytt.JPG").exists());
+}
