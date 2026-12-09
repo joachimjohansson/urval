@@ -1092,6 +1092,7 @@ async function openJob(d, { resetView = false, keepPlace = false } = {}) {
   const requestId = ++folderRequest;
   jobOpening = true;
   $('folder-cancel').disabled = false;
+  folderProgress(0, 0);
   $('folder-loading-path').textContent = d;
   $('folder-loading-path').title = d;
   $('folder-loading').hidden = false;
@@ -1162,6 +1163,16 @@ async function openJob(d, { resetView = false, keepPlace = false } = {}) {
   invoke('fill_dimensions').then((n) => n && refreshPhotos()).catch(() => {});
   return true;
 }
+
+// Ett värde i stapeln visar hur långt inläsningen har kommit; utan värde söks mapparna fortfarande igenom.
+function folderProgress(done, total) {
+  const bar = $('folder-progress');
+  if (total) { bar.max = total; bar.value = done; } else { bar.removeAttribute('max'); bar.removeAttribute('value'); }
+  $('folder-loading-text').textContent = total ? `Läser in bilder: ${done} av ${total}` : 'Söker efter bilder…';
+}
+window.__TAURI__.event.listen('folder-progress', ({ payload }) => {
+  if (payload.requestId === folderRequest && jobOpening) folderProgress(payload.done, payload.total);
+});
 
 function finishFolderOpen() {
   jobOpening = false;

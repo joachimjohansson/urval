@@ -59,7 +59,13 @@ pub struct FolderView {
 }
 
 impl FolderView {
+    #[cfg(test)]
     pub fn open(root: PathBuf) -> Result<Self, String> {
+        Self::open_with(root, &|_, _| {})
+    }
+
+    /// `progress(done, total)` räknar mediafiler under öppningen; total är 0 medan mapparna ännu söks igenom.
+    pub fn open_with(root: PathBuf, progress: &(dyn Fn(usize, usize) + Sync)) -> Result<Self, String> {
         if !root.is_dir() {
             return Err(format!("{} är ingen mapp", root.display()));
         }
@@ -67,13 +73,17 @@ impl FolderView {
         let existing_root = [db::CATALOG_DIR, ".fotourval"]
             .iter()
             .any(|dir| root.join(dir).join("catalog.db").is_file());
-        let mut dirs = import::media_folders(&root)?;
+        progress(0, 0);
+        let (mut dirs, total) = import::media_scan(&root)?;
+        let done = std::sync::atomic::AtomicUsize::new(0);
+        let step = |n: usize| { let d = done.fetch_add(n, std::sync::atomic::Ordering::Relaxed) + n; progress(d.min(total), total); };
+        progress(0, total);
         if !dirs.contains(&root) && (existing_root || dirs.is_empty()) {
             dirs.insert(0, root.clone());
         }
         let mut folders = Vec::with_capacity(dirs.len());
         for dir in dirs {
-            import::adopt_local(&dir)?;
+            import::adopt_local_with(&dir, &step)?;
             folders.push(open_folder(dir)?);
         }
         Ok(Self {

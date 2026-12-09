@@ -563,7 +563,15 @@ async fn open_job(dir: String, request_id: u64, app: tauri::AppHandle) -> Result
         let st = app.state::<AppState>();
         discard_folder_open(request_id, &st)?;
         let dir = PathBuf::from(dir.trim());
-        let mut view = FolderView::open(dir)?;
+        // Förloppet skickas högst ett hundratal gånger, och alltid vid första och sista filen.
+        let last = std::sync::atomic::AtomicUsize::new(usize::MAX);
+        let report = |done: usize, total: usize| {
+            let bucket = if total == 0 { 101 } else { done * 100 / total };
+            if done == total || last.swap(bucket, Ordering::Relaxed) != bucket {
+                let _ = app.emit("folder-progress", serde_json::json!({ "requestId": request_id, "done": done, "total": total }));
+            }
+        };
+        let mut view = FolderView::open_with(dir, &report)?;
         let items = view.items()?;
         let photos = dtos(&mut view)?;
         let dirs: Vec<_> = view.folders.iter().map(|folder| folder.dir.clone()).collect();

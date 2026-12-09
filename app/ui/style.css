@@ -162,7 +162,8 @@ button:disabled { cursor: default; }
 #folder-loading { display: flex; gap: 10px; align-items: center; padding: 5px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
 #folder-loading > [role="status"] { flex: none; }
 #folder-loading-path { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
-#folder-loading progress { flex: none; width: min(120px, 25vw); }
+#folder-loading progress { flex: none; width: min(240px, 35vw); }
+#folder-loading-text { font-variant-numeric: tabular-nums; }
 #trash-message { margin: 0; }
 #trash-progress { width: 100%; }
 #trash-errors { overflow: auto; max-height: 30vh; overflow-wrap: anywhere; }
