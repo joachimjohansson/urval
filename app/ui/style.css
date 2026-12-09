@@ -469,8 +469,8 @@ h3, #help-dlg h3, #panel h2 { font-size: var(--fs); }
 
 /* Filterraden: en rad, inga etiketter; namnen finns som verktygstips. */
 #filter-row { flex: none; background: var(--panel); border-bottom: 1px solid var(--line); }
-/* Alltid en rad: bryts den när Filter av tänds hoppar hela rutnätet. Sökfältet ger plats. */
-#filterbar { display: flex; align-items: center; gap: 6px 18px; padding: 4px 14px 9px; color: var(--muted); overflow-x: auto; scrollbar-width: none; }
+/* Filter av behåller sin plats även släckt, så att raden inte flyttar sig när filter slås på och av. */
+#filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 4px 14px 9px; color: var(--muted); }
 #filterbar > * { flex: none; }
 #filterbar > #search { flex: 0 1 220px; width: 220px; min-width: 64px; }
 #filterbar button, #filterbar input, #filterbar select { padding-block: 3px; }
@@ -491,7 +491,7 @@ h3, #help-dlg h3, #panel h2 { font-size: var(--fs); }
 #filterbar .sw.blue { background: var(--blue); } #filterbar .sw.purple { background: var(--purple); } #filterbar .sw.none { background: none; border: 1px solid var(--muted); }
 #filterbar .sw[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
 .fb-end { display: flex; gap: 12px; align-items: center; margin-left: auto; }
-#filter-off:disabled { display: none; }
+#filter-off:disabled { visibility: hidden; }
 #f-sort { border-color: transparent; background: var(--btn); color: var(--text); }
 body.expanded #filter-row { display: none; }
 
@@ -555,3 +555,4 @@ dialog h2 + fieldset { border-top: 0; padding-top: 4px; }
 .crumb-menu button[aria-current] { font-weight: 600; background: var(--pressed); }
 .crumb-menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 .crumb-menu p { margin: 4px 8px; }
+:root[data-theme="dark"] #edit input, :root[data-theme="dark"] #edit select, :root[data-theme="dark"] #edit textarea { border-color: var(--field-line); }
