@@ -313,3 +313,22 @@ fn a_single_rename_ignores_catalog_rows_for_files_in_subfolders() {
     execute(&mut c, &job, "Nytt", &plan).unwrap();
     assert!(job.join("Nytt.JPG").exists());
 }
+
+#[test]
+fn a_subset_is_renamed_with_the_template_and_numbered_from_the_start() {
+    use urval_core::rename::{execute, plan_with, Options};
+    let t = tmp("subset");
+    let job = two_cameras(&t);
+    let mut c = urval_core::db::open(&job).unwrap();
+    let ids: Vec<i64> = ["IMG_0003.JPG", "IMG_0001.JPG"].iter().map(|n| c.query_row("SELECT id FROM file WHERE dest_rel = ?1", [n], |r| r.get(0)).unwrap()).collect();
+    let opts = Options { subset: Some(ids), ..Default::default() };
+    let plan = plan_with(&c, &job, "Val_{löpnr:2}", 1, &opts).unwrap();
+    assert!(plan.problems.is_empty(), "{:?}", plan.problems);
+    assert_eq!(plan.assets, 2);
+    execute(&mut c, &job, "Val_{löpnr:2}", &plan).unwrap();
+    let names: Vec<String> = fs::read_dir(&job).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("Val_")).collect();
+    let stems: std::collections::BTreeSet<&str> = names.iter().map(|n| n.split('.').next().unwrap()).collect();
+    assert_eq!(stems.len(), 2, "{names:?}");
+    assert!(names.iter().any(|n| n.starts_with("Val_01")) && names.iter().any(|n| n.starts_with("Val_02")), "{names:?}");
+    assert!(job.join("IMG_0002.JPG").exists(), "omarkerade bilder ska ligga kvar");
+}

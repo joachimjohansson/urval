@@ -1059,9 +1059,34 @@ fn rename_flags(c: &Connection) -> (bool, bool) {
 }
 
 #[tauri::command]
-fn rename_preview(template: String, start: u64, opts: Option<rename::Options>, st: State<AppState>) -> Result<RenamePreview, String> {
+fn rename_preview(template: String, start: u64, opts: Option<rename::Options>, ids: Option<Vec<i64>>, st: State<AppState>) -> Result<RenamePreview, String> {
     let g = st.job.lock().unwrap();
     let job = g.as_ref().ok_or("inget jobb öppet")?;
+    if let Some(ids) = ids.filter(|ids| !ids.is_empty()) {
+        // Markerade bilder: en plan per mapp, med mappens sökväg framför namnen när vyn har flera mappar.
+        let groups = job.view.groups(&ids)?;
+        let mut out = RenamePreview { moves: vec![], total: 0, unchanged: 0, assets: 0, problems: vec![], interrupted: false, can_undo: false };
+        for (index, locals) in &groups {
+            let folder = &job.view.folders[*index];
+            let prefix = folder.dir.strip_prefix(&job.view.root).map(|r| r.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")).unwrap_or_default();
+            let join = |n: &str| if prefix.is_empty() { n.to_string() } else { format!("{prefix}/{n}") };
+            let (interrupted, can_undo) = rename_flags(&folder.conn);
+            let o = rename::Options { subset: Some(locals.clone()), ..opts.clone().unwrap_or_default() };
+            let p = match rename::plan_with(&folder.conn, &folder.dir, &template, start, &o) {
+                Ok(p) => p,
+                Err(e) => rename::Plan { problems: vec![e], ..Default::default() },
+            };
+            out.interrupted |= interrupted;
+            out.can_undo = can_undo && groups.len() == 1;
+            out.total += p.moves.len();
+            out.unchanged += p.unchanged;
+            out.assets += p.assets;
+            out.moves.extend(p.moves.iter().map(|m| (join(&m.from), join(&m.to), m.sidecar)));
+            out.problems.extend(p.problems.into_iter().map(|e| if prefix.is_empty() { e } else { format!("{prefix}: {e}") }));
+        }
+        out.moves.truncate(500);
+        return Ok(out);
+    }
     let folder = job.view.single_folder()?;
     let (interrupted, can_undo) = rename_flags(&folder.conn);
     let p = match rename::plan_with(&folder.conn, &folder.dir, &template, start, &opts.unwrap_or_default()) {
@@ -1106,11 +1131,21 @@ async fn rename_file(id: i64, name: String, app: tauri::AppHandle) -> Result<Vec
 
 /// `action`: "run" (med mall), "undo", "resume" eller "rollback". Körs utanför huvudtråden.
 #[tauri::command]
-async fn rename_apply(action: String, template: String, start: u64, opts: Option<rename::Options>, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
+async fn rename_apply(action: String, template: String, start: u64, opts: Option<rename::Options>, ids: Option<Vec<i64>>, app: tauri::AppHandle) -> Result<Vec<PhotoDto>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
         let mut g = st.job.lock().unwrap();
         let job = g.as_mut().ok_or("inget jobb öppet")?;
+        if let (Some(ids), "run") = (ids.filter(|ids| !ids.is_empty()), action.as_str()) {
+            for (index, locals) in job.view.groups(&ids)? {
+                let folder = &mut job.view.folders[index];
+                let dir = folder.dir.clone();
+                let o = rename::Options { subset: Some(locals), ..opts.clone().unwrap_or_default() };
+                let plan = rename::plan_with(&folder.conn, &dir, &template, start, &o)?;
+                rename::execute(&mut folder.conn, &dir, &template, &plan)?;
+            }
+            return reload(job);
+        }
         let folder = job.view.single_folder_mut()?;
         let dir = folder.dir.clone();
         match action.as_str() {

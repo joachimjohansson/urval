@@ -164,6 +164,9 @@ pub struct Options {
     /// Bara bildenheten med den här filen byts, och "mallen" är det nya namnet ordagrant (utan filändelse).
     #[serde(skip)]
     pub only: Option<i64>,
+    /// Bara bildenheterna med någon av de här filerna byts (mallen gäller som vanligt); resten av mappen rörs inte.
+    #[serde(skip)]
+    pub subset: Option<Vec<i64>>,
 }
 
 /// En känd kund som ord i originalnamnet.
@@ -227,7 +230,7 @@ pub fn plan_with(c: &Connection, job: &Path, template: &str, start: u64, opts: &
     let mut p = Plan::default();
 
     let unfinished: i64 = c.query_row("SELECT COUNT(*) FROM file WHERE state IN ('queued', 'copying')", [], |r| r.get(0)).map_err(|e| e.to_string())?;
-    if unfinished > 0 && opts.only.is_none() {
+    if unfinished > 0 && opts.only.is_none() && opts.subset.is_none() {
         p.problems.push(format!("importen är inte klar ({unfinished} filer kvar); avsluta den med fu import först"));
     }
     if c.query_row("SELECT 1 FROM rename_op WHERE state = 'running'", [], |_| Ok(())).optional().map_err(|e| e.to_string())?.is_some() {
@@ -252,7 +255,7 @@ pub fn plan_with(c: &Connection, job: &Path, template: &str, start: u64, opts: &
     let mut members: HashMap<i64, Vec<usize>> = HashMap::new();
     for (i, r) in rows.iter().enumerate() {
         // Vid namnbyte av en enda bild spelar andra bilders sökvägar ingen roll.
-        if (r.1.contains('/') || r.1.contains('\\')) && opts.only.is_none_or(|id| id == r.0) {
+        if (r.1.contains('/') || r.1.contains('\\')) && opts.only.is_none_or(|id| id == r.0) && opts.subset.as_ref().is_none_or(|s| s.contains(&r.0)) {
             return Err(format!("{}: namnbyte stöder bara filer direkt i jobbmappen", r.1));
         }
         let key = units.get(&r.0).copied().unwrap_or(r.0);
@@ -266,10 +269,16 @@ pub fn plan_with(c: &Connection, job: &Path, template: &str, start: u64, opts: &
 
     let disk = names_on_disk(job).map_err(|e| e.to_string())?;
     let mut counters: HashMap<String, u64> = HashMap::new();
-    for (n, key) in order.iter().enumerate() {
+    let mut rank = 0usize;
+    for key in &order {
         if opts.only.is_some_and(|id| !members[key].iter().any(|&i| rows[i].0 == id)) {
             continue;
         }
+        if opts.subset.as_ref().is_some_and(|s| !members[key].iter().any(|&i| s.contains(&rows[i].0))) {
+            continue;
+        }
+        let n = rank;
+        rank += 1;
         let first = &rows[members[key][0]];
         let original = stem(&first.2);
         let client = if opts.detect_clients { detect_client(original, &opts.known_clients).unwrap_or(&opts.client) } else { &opts.client };
@@ -298,6 +307,10 @@ pub fn plan_with(c: &Connection, job: &Path, template: &str, start: u64, opts: &
                 p.moves.push(Move { file_id: id, sidecar: true, from: sc_from, to: sc_to });
             }
         }
+    }
+
+    if opts.subset.is_some() {
+        p.assets = rank;
     }
 
     // Krockar. Jämförs utan hänsyn till versaler: Windows och macOS skiljer inte på dem.

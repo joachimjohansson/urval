@@ -2522,7 +2522,10 @@ const renSave = () => localStorage.setItem('urval.rename', JSON.stringify({
   ...Object.fromEntries(Object.entries(REN_CHECKS).map(([k, id]) => [k, $(id).checked])),
   template: $('ren-template').value,
 }));
+// Markerade bilder när namnbytet öppnades med flera markerade; annars hela mappen.
+let renIds = null, renScope = null;
 const renArgs = () => ({
+  ids: renIds,
   template: $('ren-template').value,
   start: Math.max(0, parseInt($('ren-start').value || '1', 10) || 0),
   opts: {
@@ -2591,7 +2594,10 @@ for (const id of [...Object.values(REN_CHECKS), 'ren-ext']) $(id).addEventListen
 let renOne = null;
 function openRename() {
   const t = targets();
-  if (t.length !== 1) return $('ren-open').click();
+  if (t.length !== 1) {
+    renScope = t.length ? t.map((p) => p.id) : null;
+    return $('ren-open').click();
+  }
   const file = t[0].name.split('/').pop(), dot = file.lastIndexOf('.');
   renOne = { id: t[0].id, ext: dot > 0 ? file.slice(dot) : '' };
   $('ren-one-name').value = dot > 0 ? file.slice(0, dot) : file;
@@ -2626,6 +2632,10 @@ $('ren-one').querySelector('form').onsubmit = async (e) => {
 $('ren-open').onclick = (e) => {
   e.currentTarget.blur();
   if (!all.length) return toast('Öppna ett jobb först');
+  renIds = renScope;
+  renScope = null;
+  $('ren-scope').hidden = !renIds;
+  if (renIds) $('ren-scope').textContent = `Gäller de ${renIds.length} markerade bilderna. Övriga bilder byter inte namn.`;
   $('ren').showModal();
   renPreview();
 };
