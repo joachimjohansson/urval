@@ -1,6 +1,6 @@
 :root {
   /* Mörkt tema. Ytor: panel (verktygsrader) < bg (rutnät) < field/dialog; stage är bakgrunden bakom en bild. */
-  --bg: #141517; --panel: #1b1c1f; --line: #2a2c30; --text: #ececea; --muted: #9a9da3; --accent: #5b8cff;
+  --bg: #141517; --panel: #1b1c1f; --line: #2a2c30; --text: #ececea; --muted: #9a9da3; --accent: #6b8fc2;
   --btn: #2a2c30; --btn-hover: #35383d;
   --ink: #ececea; --ink-text: #151618;
   --field: #151618; --field-line: #3a3c41; --hover: #2a2c30; --dialog: #1e1f22; --stage: #0b0b0c; --thumb: #101112;
@@ -12,7 +12,7 @@
 }
 /* Ljust tema, i Windows 11:s ljusa grå. Bakom bilderna ett neutralt mellangrått, så att ljushet bedöms rätt. */
 :root[data-theme="light"] {
-  --bg: #f5f5f3; --panel: #fff; --line: #e8e8e4; --text: #1b1d21; --muted: #6a6e75; --accent: #2f6fed;
+  --bg: #f5f5f3; --panel: #fff; --line: #e8e8e4; --text: #1b1d21; --muted: #6a6e75; --accent: #4a6ea2;
   --btn: #efefec; --btn-hover: #e5e5e1;
   --ink: #1b1d21; --ink-text: #fff;
   --field: #f5f5f3; --field-line: #d4d4cf; --hover: #ecece9; --dialog: #fff; --stage: #bcbcbc; --thumb: #e8e8e4;
@@ -343,7 +343,7 @@ body.cinema, body.cinema #preview, body.cinema #loupe { background: #000; }
 
 /* Metadatan i ren helskärm: ett smalt, flytande glaskort i mörk ton oavsett tema. */
 body.cinema #panel {
-  --text: #ececea; --muted: #a9acb2; --line: #ffffff1f; --field: #ffffff12; --field-line: #ffffff26; --hover: #ffffff14; --accent: #7aa2ff;
+  --text: #ececea; --muted: #a9acb2; --line: #ffffff1f; --field: #ffffff12; --field-line: #ffffff26; --hover: #ffffff14; --accent: #7b98c6;
   top: 16px; right: 16px; bottom: auto; width: 280px; max-height: calc(100vh - 32px);
   padding: 14px; gap: 8px; border: 1px solid #ffffff1f; border-radius: 16px; color: var(--text);
   background: rgba(18, 19, 22, .93); box-shadow: 0 10px 30px #0006; cursor: move; user-select: none;

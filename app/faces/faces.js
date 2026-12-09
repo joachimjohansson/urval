@@ -29,6 +29,7 @@
     /* Accentfärg och bock: syns även mot svartvita ansikten. */
     #people .face[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); }
     .face[aria-pressed="true"] img { outline: 1px solid #fff; outline-offset: -1px; }
+    :root:not([data-theme="light"]) .face[aria-pressed="true"]::before { color: #141517; }
     .face[aria-pressed="true"]::before { content: '✓'; position: absolute; left: 5px; top: 5px; width: 26px; height: 26px; line-height: 26px; text-align: center; font-size: 16px; font-weight: 700; border: 2px solid #fff; border-radius: 50%; background: var(--accent); color: #fff; z-index: 1; }
     #people-left { font-weight: 600; font-variant-numeric: tabular-nums; }
     .face.unsure::after { content: '?'; position: absolute; right: 5px; bottom: 5px; width: 20px; height: 20px; line-height: 20px; text-align: center; font-weight: 600; border-radius: 50%; background: var(--dialog); }
@@ -159,21 +160,32 @@
     if (await change('faces_name', { faces: faces.map(ref), name: value })) faces.forEach((f) => picked.delete(key(f)));
     paint();
   }
-  // Utsorterade ansikten förblir markerade längst ner, där de kan få ett annat namn.
-  async function exclude(faces) {
-    open.add('loose');
-    if (!await change('faces_exclude', { faces: faces.map(ref) })) return;
+  // Utsorterade ansikten förblir markerade längst ner, där de kan få ett annat namn. Ignorerade (ur Övriga) stannar
+  // där de var: de är bara borträknade.
+  async function exclude(faces, jump = true) {
+    if (jump) open.add('loose');
+    if (!await change('faces_exclude', { faces: faces.map(ref) }) || !jump) return;
     const box = list.querySelector('section.loose');
     box?.scrollIntoView({ block: 'nearest' });
     box?.querySelector('input')?.focus();
+  }
+
+  // Rutnätet visar bara de här bilderna.
+  function showPhotos(ids) {
+    dialog.close();
+    changeFilter(() => { clearFilters(); filt.ids = new Set(ids); });
+    if (mode !== 'grid') setMode('grid');
+    ensureVisible();
+    grid.focus();
   }
 
   function paint() {
     const scroll = list.scrollTop;
     const shown = people.filter((g) => !skipped.has(g.uid));
     note.textContent = `${shown.length ? 'Skriv ett namn för att sätta det på gruppens bilder. Kontrollera ansiktena först: förslagen kan vara fel.' : 'Inga grupper att visa än.'}${state.left ? ` ${state.left} bilder återstår att analysera; grupperna kan ändras tills det är klart.` : ''}${state.upgrade ? ` Den nya modellen räknar om ${state.upgrade} sparade ansikten. Namnen ligger kvar; förslagen blir kompletta när det är klart.` : ''}`;
-    // Räknar även dolda grupper: de är inte avgjorda bara för att de är gömda.
-    const faces = people.flatMap((g) => g.faces), left = faces.filter((f) => !f.confirmed).length;
+    // Räknar även dolda grupper: de är inte avgjorda bara för att de är gömda. Utsorterade och ignorerade ansikten
+    // räknas inte alls: de ska inte namnges.
+    const faces = people.filter((g) => !g.loose).flatMap((g) => g.faces), left = faces.filter((f) => !f.confirmed).length;
     undecided.textContent = !faces.length ? '' : left ? `${left} av ${faces.length} ansikten kvar att namnge` : `Alla ${faces.length} ansikten har namn`;
     syncs = [];
     names = new Map(all.map((p) => [p.id, p.name]));
@@ -198,7 +210,8 @@
       const b = button('', (e) => {
         select(e, f, g, visible);
         if (!expanded) { open.add(g.uid); paint(); } else sync();
-      }, { className: `face${suggestion ? ' unsure' : ''}`, title: `${names.get(f.photo) ?? ''}\n${suggestion ? 'Förslag, inte bekräftat' : 'Ctrl-klick: flera. Skift-klick: en serie.'}` });
+      }, { className: `face${suggestion ? ' unsure' : ''}`, title: `${names.get(f.photo) ?? ''}\n${suggestion ? 'Förslag, inte bekräftat' : 'Ctrl-klick: flera. Skift-klick: en serie.'}\nDubbelklick: visa bara den bilden.` });
+      b.ondblclick = () => showPhotos([f.photo]);
       b.setAttribute('aria-pressed', String(picked.has(key(f))));
       b.append(img);
       return b;
@@ -213,13 +226,7 @@
         : faceCount;
     const head = el('div', { className: 'row head' },
       el('b', { textContent: `${what} · ${count} ${count === 1 ? 'bild' : 'bilder'}` }),
-      button('Visa bilderna', () => {
-        dialog.close();
-        changeFilter(() => { clearFilters(); filt.ids = new Set(g.faces.map((f) => f.photo)); });
-        if (mode !== 'grid') setMode('grid');
-        ensureVisible();
-        grid.focus();
-      }, { className: 'quiet' }),
+      button('Visa bilderna', () => showPhotos(g.faces.map((f) => f.photo)), { className: 'quiet' }),
       button(expanded ? 'Fäll ihop' : `Alla ${faceCount}`, () => { expanded ? open.delete(g.uid) : open.add(g.uid); paint(); }, { className: 'quiet' }));
     const out = el('section', { className: kind(g) }, head, el('div', { className: 'row' }, ...faces));
     if (expanded && visible.length < g.faces.length) out.append(el('div', { className: 'row' }, button(`Visa fler (${g.faces.length - visible.length} kvar)`, () => { limits.set(g.uid, limit + PAGE); paint(); })));
@@ -234,6 +241,8 @@
       const label = el('span', { className: 'muted' });
       const row = el('div', { className: 'row marked' }, label, other, button(kind(g) ? 'Namnge' : 'Flytta', move));
       if (!kind(g)) row.append(button('Hör inte hit', () => { const c = marked(); if (c.length) exclude(c); }));
+      // Övriga är ansikten som inte hör till någon person (en docka, en fälg): de räknas bort men kan hämtas under Utsorterade.
+      if (g.other) row.append(button('Ignorera', () => { const c = marked(); if (c.length) exclude(c, false); }));
       syncs.push(() => {
         const n = chosen().length;
         out.querySelectorAll('.face').forEach((b, i) => b.setAttribute('aria-pressed', String(picked.has(key(visible[i])))));
