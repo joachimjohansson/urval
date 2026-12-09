@@ -34,7 +34,7 @@
     .face.unsure::after { content: '?'; position: absolute; right: 5px; bottom: 5px; width: 20px; height: 20px; line-height: 20px; text-align: center; font-weight: 600; border-radius: 50%; background: var(--dialog); }
   ` }));
 
-  let state = { enabled: false, left: 0, error: null, auto: false }, people = [], toldError = '', asked = false;
+  let state = { enabled: false, left: 0, upgrade: 0, error: null, auto: false }, people = [], toldError = '', asked = false;
   // Markeringen (picked) gäller ansikten och överlever att listan ritas om.
   const open = new Set(), skipped = new Set(), picked = new Set(), crops = new Map(), limits = new Map();
   // Övriga och Utsorterade kan bli tusentals; utfällda visas de en bit i taget. Hopfälld grupp visar en rad.
@@ -90,7 +90,7 @@
   }
   function paintStatus() {
     autoBox.checked = !!state.auto;
-    status.textContent = !state.enabled ? 'Ansikten: av' : state.left ? `Ansikten: ${state.left} kvar` : 'Ansikten: på';
+    status.textContent = !state.enabled ? 'Ansikten: av' : state.upgrade ? `Ansikten: räknar om ${state.upgrade}` : state.left ? `Ansikten: ${state.left} kvar` : 'Ansikten: på';
   }
   setInterval(poll, 2000);
   window.__TAURI__.event.listen('faces-progress', (e) => { state.left = e.payload; paintStatus(); });
@@ -171,7 +171,7 @@
   function paint() {
     const scroll = list.scrollTop;
     const shown = people.filter((g) => !skipped.has(g.uid));
-    note.textContent = `${shown.length ? 'Skriv ett namn för att sätta det på gruppens bilder. Kontrollera ansiktena först: förslagen kan vara fel.' : 'Inga grupper att visa än.'}${state.left ? ` ${state.left} bilder återstår att analysera; grupperna kan ändras tills det är klart.` : ''}`;
+    note.textContent = `${shown.length ? 'Skriv ett namn för att sätta det på gruppens bilder. Kontrollera ansiktena först: förslagen kan vara fel.' : 'Inga grupper att visa än.'}${state.left ? ` ${state.left} bilder återstår att analysera; grupperna kan ändras tills det är klart.` : ''}${state.upgrade ? ` Den nya modellen räknar om ${state.upgrade} sparade ansikten. Namnen ligger kvar; förslagen blir kompletta när det är klart.` : ''}`;
     // Räknar även dolda grupper: de är inte avgjorda bara för att de är gömda.
     const faces = people.flatMap((g) => g.faces), left = faces.filter((f) => !f.confirmed).length;
     undecided.textContent = !faces.length ? '' : left ? `${left} av ${faces.length} ansikten kvar att namnge` : `Alla ${faces.length} ansikten har namn`;

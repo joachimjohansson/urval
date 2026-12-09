@@ -27,10 +27,12 @@ pub struct Group {
     pub ids: Vec<i64>,
 }
 
-/// Kalibrerat i provet 2026-12-07 (se specen): bara säkra ansikten bildar grupper.
-const SURE_QUALITY: f32 = 9.0;
-const SAME: f32 = 0.363;
-const UNSURE_SAME: f32 = 0.45;
+/// Avtryckets längd i tal. Avtryck från en äldre modell har en annan längd och jämförs aldrig.
+const DIM: usize = 512;
+/// Kalibrerat för AuraFace 2026-12-09 (se specen): bara säkra ansikten bildar grupper.
+const SURE_QUALITY: f32 = 13.4;
+const SAME: f32 = 0.35;
+const UNSURE_SAME: f32 = 0.44;
 const UNSURE_NEEDS: usize = 5;
 const MIN_UNNAMED: usize = 3;
 
@@ -116,8 +118,8 @@ impl Store {
         let mut s = self.0.prepare("SELECT id, image, quality, yaw, embedding, person, excluded FROM face ORDER BY id").map_err(text)?;
         let rows = s
             .query_map([], |r| {
-                let embedding = floats(&r.get::<_, Vec<u8>>(4)?);
-                Ok(Face { id: r.get(0)?, image: r.get(1)?, quality: r.get(2)?, yaw: r.get(3)?, embedding, person: r.get(5)?, excluded: r.get(6)? })
+                let (quality, embedding) = current(r.get(2)?, &r.get::<_, Vec<u8>>(4)?);
+                Ok(Face { id: r.get(0)?, image: r.get(1)?, quality, yaw: r.get(3)?, embedding, person: r.get(5)?, excluded: r.get(6)? })
             })
             .map_err(text)?;
         rows.collect::<rusqlite::Result<_>>().map_err(text)
@@ -216,7 +218,8 @@ fn known_in(dir: &Path, open: &[PathBuf]) -> Vec<Face> {
              WHERE person != '' AND NOT EXISTS (SELECT 1 FROM setting WHERE key = 'enabled' AND value = 'off')",
         )?;
         let rows = s.query_map([], |r| {
-            Ok(Face { quality: r.get(0)?, yaw: r.get(1)?, embedding: floats(&r.get::<_, Vec<u8>>(2)?), person: r.get(3)?, ..Face::default() })
+            let (quality, embedding) = current(r.get(0)?, &r.get::<_, Vec<u8>>(2)?);
+            Ok(Face { quality, yaw: r.get(1)?, embedding, person: r.get(3)?, ..Face::default() })
         })?;
         rows.collect()
     };
@@ -239,8 +242,52 @@ fn forget_in(dir: &Path, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn floats(blob: &[u8]) -> Vec<f32> {
-    blob.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+/// (säkerhet, avtryck). Ett avtryck från en äldre modell blir tomt och osäkert tills det räknats om.
+fn current(quality: f32, blob: &[u8]) -> (f32, Vec<f32>) {
+    if blob.len() != DIM * 4 {
+        return (0.0, vec![]);
+    }
+    (quality, blob.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
+}
+
+/// Mappfiler med avtryck från en äldre modell: (fil, antal ansikten). Den öppna mappens fil först.
+pub fn outdated(first: &Path) -> Vec<(PathBuf, usize)> {
+    outdated_in(&dir(), first)
+}
+
+fn outdated_in(dir: &Path, first: &Path) -> Vec<(PathBuf, usize)> {
+    let count = |file: &Path| -> rusqlite::Result<usize> {
+        let c = Connection::open(file)?;
+        c.busy_timeout(std::time::Duration::from_secs(5))?;
+        c.query_row("SELECT COUNT(*) FROM face WHERE length(embedding) != ?1", [DIM * 4], |r| r.get(0))
+    };
+    let first = file_in(dir, first).ok();
+    let mut out: Vec<(PathBuf, usize)> = files_in(dir).into_iter().filter_map(|f| count(&f).ok().filter(|&n| n > 0).map(|n| (f, n))).collect();
+    out.sort_by_key(|(f, _)| Some(f) != first.as_ref());
+    out
+}
+
+/// Räknar om filens gamla avtryck ur de sparade utsnitten. Namnen rörs inte. Ett ansikte i taget,
+/// så att ett avbrott bara kostar det pågående. `done` anropas efter varje ansikte.
+pub fn upgrade(file: &Path, print: impl Fn(&[u8]) -> Result<(f32, Vec<f32>), String>, done: impl Fn()) -> Result<(), String> {
+    let c = Connection::open(file).map_err(text)?;
+    c.busy_timeout(std::time::Duration::from_secs(30)).map_err(text)?;
+    c.execute_batch("PRAGMA secure_delete = ON").map_err(text)?;
+    let ids: Vec<i64> = c
+        .prepare("SELECT id FROM face WHERE length(embedding) != ?1")
+        .and_then(|mut s| s.query_map([DIM * 4], |r| r.get(0))?.collect())
+        .map_err(text)?;
+    for id in ids {
+        // Ansiktet kan ha raderats sedan listan lästes.
+        if let Ok(crop) = c.query_row("SELECT crop FROM face WHERE id = ?1", [id], |r| r.get::<_, Vec<u8>>(0)) {
+            // Ett trasigt utsnitt får ett tomt avtryck, så att det inte prövas om vid varje start.
+            let (quality, v) = print(&crop).unwrap_or_else(|_| (0.0, vec![0.0; DIM]));
+            let blob: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+            c.execute("UPDATE face SET embedding = ?2, quality = ?3 WHERE id = ?1 AND length(embedding) != ?4", rusqlite::params![id, blob, quality, DIM * 4]).map_err(text)?;
+        }
+        done();
+    }
+    Ok(())
 }
 
 struct Image {
@@ -367,7 +414,7 @@ mod tests {
 
     /// Enhetsvektor som pekar mest längs axel `axis`, med en liten egen avvikelse per `n`.
     fn near(axis: usize, n: usize) -> Vec<f32> {
-        let mut v = vec![0.0; 128];
+        let mut v = vec![0.0; DIM];
         v[axis] = 1.0;
         v[64 + n] = 0.2;
         let len = v.iter().map(|x| x * x).sum::<f32>().sqrt();
@@ -379,7 +426,7 @@ mod tests {
     }
 
     fn found(axis: usize) -> Found {
-        Found { rect: [0.1, 0.2, 0.3, 0.4], quality: 12.0, yaw: 0.5, embedding: near(axis, 0), crop: vec![1, 2, 3] }
+        Found { rect: [0.1, 0.2, 0.3, 0.4], quality: 20.0, yaw: 0.5, embedding: near(axis, 0), crop: vec![1, 2, 3] }
     }
 
     struct Temp(PathBuf);
@@ -399,7 +446,7 @@ mod tests {
 
     #[test]
     fn same_name_is_one_group_and_excluded_never_returns() {
-        let mut faces = vec![face(1, 0, 12.0, "Anna"), face(2, 1, 12.0, "Anna"), face(3, 0, 12.0, ""), face(4, 0, 5.0, "")];
+        let mut faces = vec![face(1, 0, 20.0, "Anna"), face(2, 1, 20.0, "Anna"), face(3, 0, 20.0, ""), face(4, 0, 5.0, "")];
         let g = group(&faces);
         assert_eq!(g.len(), 1);
         assert_eq!(g[0].person, "Anna");
@@ -414,12 +461,12 @@ mod tests {
 
     #[test]
     fn unsure_faces_join_only_groups_with_five_sure() {
-        let mut faces: Vec<Face> = (1..=5).map(|i| face(i, 0, 12.0, "")).collect();
-        faces.extend((11..=14).map(|i| face(i, 1, 12.0, "")));
+        let mut faces: Vec<Face> = (1..=5).map(|i| face(i, 0, 20.0, "")).collect();
+        faces.extend((11..=14).map(|i| face(i, 1, 20.0, "")));
         faces.push(face(20, 0, 5.0, "")); // suddigt
         faces.push(face(21, 1, 5.0, ""));
-        faces.push(Face { yaw: 0.95, ..face(22, 0, 12.0, "") }); // profil
-        faces.extend((31..=32).map(|i| face(i, 2, 12.0, ""))); // för få för en grupp
+        faces.push(Face { yaw: 0.95, ..face(22, 0, 20.0, "") }); // profil
+        faces.extend((31..=32).map(|i| face(i, 2, 20.0, ""))); // för få för en grupp
         let sizes: Vec<_> = group(&faces).iter().map(|g| g.ids.len()).collect();
         assert_eq!(sizes, [7, 4]);
     }
@@ -592,5 +639,31 @@ mod tests {
         delete_all_in(&data.0).unwrap();
         assert!(files(&data.0).is_empty());
         delete_all_in(&data.0.join("finns-inte")).unwrap();
+    }
+
+    #[test]
+    fn old_model_prints_are_never_compared_and_are_recomputed_with_names_kept() {
+        let dir = std::env::temp_dir().join(format!("urval-faces-upgrade-{}", std::process::id()));
+        let job = dir.join("jobb");
+        let store = Store::open_in(&dir, &job).unwrap();
+        store.put("a", &[found(0), found(0), found(0)]).unwrap();
+        // Så ser en rad från den förra modellen ut: 128 tal.
+        let old: Vec<u8> = (0..128).flat_map(|_| 1f32.to_le_bytes()).collect();
+        store.0.execute("UPDATE face SET embedding = ?1, quality = 12.0", [&old]).unwrap();
+        store.0.execute("UPDATE face SET person = 'Kim' WHERE id = 1", []).unwrap();
+        let faces = store.faces().unwrap();
+        assert!(faces.iter().all(|f| f.embedding.is_empty() && f.quality == 0.0));
+        // Namnet står kvar, men inga förslag byggs på gamla avtryck.
+        assert_eq!(group(&faces).iter().map(|g| g.ids.len()).sum::<usize>(), 1);
+        assert_eq!(outdated_in(&dir, &job).iter().map(|x| x.1).sum::<usize>(), 3);
+        let done = std::cell::Cell::new(0);
+        upgrade(&outdated_in(&dir, &job)[0].0, |_| Ok((20.0, near(0, 0))), || done.set(done.get() + 1)).unwrap();
+        assert_eq!(done.get(), 3);
+        assert!(outdated_in(&dir, &job).is_empty());
+        let faces = store.faces().unwrap();
+        assert_eq!(faces[0].person, "Kim");
+        assert_eq!(group(&faces).iter().map(|g| (g.person.as_str(), g.ids.len())).collect::<Vec<_>>(), [("Kim", 3)]);
+        drop(store);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

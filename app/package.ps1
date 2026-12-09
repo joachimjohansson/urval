@@ -59,9 +59,15 @@ try {
         $source = if ($env:URVAL_FACE_MODELS) { $env:URVAL_FACE_MODELS } else { 'C:\dev\urval-modeller' }
         $models = Join-Path $tauri 'resources\faces'
         New-Item -ItemType Directory -Force $models | Out-Null
+        # Bara dagens modeller ska följa med; en tidigare modell kan ligga kvar sedan förra paketeringen.
+        Get-ChildItem -LiteralPath $models -File | Remove-Item
+        # Apache 2.0 kräver att licensen följer med modellen.
+        $license = Join-Path $source 'AuraFace-LICENSE.txt'
+        if (-not (Test-Path -LiteralPath $license)) { throw "Licensen saknas: $license" }
+        Copy-Item -LiteralPath $license $models
         foreach ($m in @(
             @('face_detection_yunet_2023mar.onnx', '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4'),
-            @('face_recognition_sface_2021dec.onnx', '0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79'))) {
+            @('glintr100.onnx', 'a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60'))) {
             $file = Join-Path $source $m[0]
             if (-not (Test-Path -LiteralPath $file)) { throw "Modellen saknas: $file" }
             if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $m[1]) { throw "Fel innehåll i $file." }

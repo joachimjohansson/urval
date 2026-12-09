@@ -4,7 +4,7 @@ use crate::AppState;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, State};
 use urval_core::faces::{self, Models, Store};
@@ -14,6 +14,9 @@ use urval_core::{db, sched};
 pub struct FaceState {
     models: Mutex<Option<Result<Arc<Models>, String>>>,
     left: AtomicUsize,
+    /// Ansikten kvar att räkna om för en ny modell.
+    upgrade: AtomicUsize,
+    upgrading: AtomicBool,
     /// Hålls när avtryck sparas eller raderas, så att en pågående analys inte kan skriva efter en radering.
     write: Mutex<()>,
 }
@@ -22,6 +25,7 @@ pub struct FaceState {
 pub struct Status {
     enabled: bool,
     left: usize,
+    upgrade: usize,
     error: Option<String>,
     /// Automatisk analys och minne mellan mappar; None tills användaren svarat.
     auto: Option<bool>,
@@ -65,6 +69,7 @@ pub fn start(app: &tauri::AppHandle, folder: usize, dir: &Path, gen: u64) -> Res
         return Ok(());
     }
     let models = models(app)?;
+    upgrade(app, dir, &models);
     let catalog = db::open(dir).map_err(|e| e.to_string())?;
     let todo = store.pending(&catalog, dir)?;
     let device = urval_core::volume::identity(dir).0;
@@ -103,6 +108,28 @@ pub fn start(app: &tauri::AppHandle, folder: usize, dir: &Path, gen: u64) -> Res
     Ok(())
 }
 
+/// Efter ett modellbyte räknas alla sparade avtryck om, en gång per körning. Namnen ligger kvar.
+/// Egna nycklar: mappbyte och `stop` avbryter inte, annars saknar minnet de mappar som inte hunnits med.
+fn upgrade(app: &tauri::AppHandle, dir: &Path, models: &Arc<Models>) {
+    let state = app.state::<FaceState>();
+    if state.upgrading.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let files = faces::outdated(dir);
+    state.upgrade.store(files.iter().map(|f| f.1).sum(), Ordering::SeqCst);
+    for (file, _) in files {
+        let (app2, models) = (app.clone(), models.clone());
+        app.state::<AppState>().previews.sched.submit(&format!("faceup:{}", file.display()), sched::P_SHARPNESS, None, move |_| {
+            let count = || {
+                let _ = app2.state::<FaceState>().upgrade.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n.saturating_sub(1)));
+            };
+            if let Err(e) = faces::upgrade(&file, |crop| models.print_crop(crop), count) {
+                eprintln!("{}: {e}", file.display());
+            }
+        });
+    }
+}
+
 pub fn stop(app: &tauri::AppHandle) {
     app.state::<AppState>().previews.sched.cancel_where(|k, _| k.starts_with("faces:"));
     // Även bilder som just nu analyseras räknas bort; deras nedräkning stannar på noll.
@@ -120,7 +147,7 @@ pub fn faces_status(st: State<AppState>, faces: State<FaceState>) -> Result<Stat
     let dirs = dirs(&st).unwrap_or_default();
     let enabled = !dirs.is_empty() && dirs.iter().all(|d| Store::open(d).is_ok_and(|s| s.enabled()));
     let error = faces.models.try_lock().ok().and_then(|m| m.as_ref().and_then(|r| r.as_ref().err().cloned()));
-    Ok(Status { enabled, left: faces.left.load(Ordering::SeqCst), error, auto: faces::auto() })
+    Ok(Status { enabled, left: faces.left.load(Ordering::SeqCst), upgrade: faces.upgrade.load(Ordering::SeqCst), error, auto: faces::auto() })
 }
 
 #[tauri::command(async)]

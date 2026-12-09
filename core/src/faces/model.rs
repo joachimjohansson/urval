@@ -1,11 +1,11 @@
-//! YuNet hittar ansikten, SFace ger varje ansikte ett avtryck som kan jämföras.
+//! YuNet hittar ansikten, AuraFace ger varje ansikte ett avtryck som kan jämföras.
 use crate::preview::{self, Level};
 use crate::sched::Io;
 use std::path::Path;
 use std::sync::Arc;
 use tract_onnx::prelude::*;
 
-/// Var SFace vill ha ögonen, näsan och mungiporna i sitt 112×112-utsnitt.
+/// Var AuraFace vill ha ögonen, näsan och mungiporna i sitt 112×112-utsnitt.
 const TEMPLATE: [[f32; 2]; 5] = [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]];
 const SCORE: f32 = 0.8;
 const NMS_IOU: f32 = 0.3;
@@ -42,7 +42,23 @@ impl Models {
                 format!("modellen {name} går inte att läsa. Installera ansiktsversionen av Urval igen.")
             })
         };
-        Ok(Models { detector: load("face_detection_yunet_2023mar.onnx", 640)?, embedder: load("face_recognition_sface_2021dec.onnx", 112)? })
+        Ok(Models { detector: load("face_detection_yunet_2023mar.onnx", 640)?, embedder: load("glintr100.onnx", 112)? })
+    }
+
+    /// Avtrycket för ett sparat utsnitt (JPEG 112 px), när det måste räknas om för en ny modell.
+    pub fn print_crop(&self, jpeg: &[u8]) -> Result<(f32, Vec<f32>), String> {
+        match preview::decode_rgb(jpeg)? {
+            (rgb, 112, 112) => self.print(&rgb),
+            _ => Err("utsnittet har fel storlek".into()),
+        }
+    }
+
+    /// (avtryckets längd, avtrycket normaliserat). Längden säger hur säkert ansiktet är.
+    fn print(&self, crop: &[u8]) -> Result<(f32, Vec<f32>), String> {
+        let mut v = embed(&self.embedder, crop).map_err(|e| e.to_string())?;
+        let length = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        v.iter_mut().for_each(|x| *x /= length.max(1e-9));
+        Ok((length, v))
     }
 
     /// Ansiktena i en bild, mätta på förhandsvisningen. Ansikten smalare än 40 px hoppas över.
@@ -57,9 +73,7 @@ impl Models {
                 continue;
             }
             let crop = align(&rgb, w, h, &hit.pts.map(|[x, y]| [x * scale, y * scale]));
-            let mut embedding = embed(&self.embedder, &crop).map_err(|e| e.to_string())?;
-            let quality = embedding.iter().map(|x| x * x).sum::<f32>().sqrt();
-            embedding.iter_mut().for_each(|x| *x /= quality.max(1e-9));
+            let (quality, embedding) = self.print(&crop)?;
             let [e1, e2, nose, ..] = hit.pts;
             let (dx, dy) = (e2[0] - e1[0], e2[1] - e1[1]);
             let yaw = ((nose[0] - e1[0]) * dx + (nose[1] - e1[1]) * dy) / (dx * dx + dy * dy);
@@ -167,9 +181,11 @@ fn detect(model: &Plan, rgb: &[u8], w: usize, h: usize) -> TractResult<Vec<Hit>>
     Ok(keep)
 }
 
-/// SFace-avtrycket, inte normaliserat: längden säger hur säkert ansiktet är.
+/// AuraFace-avtrycket, inte normaliserat. Modellen vill ha värdena mellan −1 och 1 (YuNet vill ha 0–255).
 fn embed(model: &Plan, crop: &[u8]) -> TractResult<Vec<f32>> {
-    let out = model.run(tvec!(tensor(crop, 112, 112, 112, false)?.into()))?;
+    let raw = tensor(crop, 112, 112, 112, false)?;
+    let data: Vec<f32> = raw.to_plain_array_view::<f32>()?.iter().map(|x| (x - 127.5) / 127.5).collect();
+    let out = model.run(tvec!(Tensor::from_shape(&[1, 3, 112, 112], &data)?.into()))?;
     Ok(out[0].to_plain_array_view::<f32>()?.iter().copied().collect())
 }
 
@@ -204,6 +220,8 @@ mod tests {
         let p = std::env::temp_dir().join(format!("urval-faces-flat-{}.jpg", std::process::id()));
         std::fs::write(&p, preview::encode_rgb(&vec![128u8; 800 * 600 * 3], 800, 600, 90).unwrap()).unwrap();
         assert!(models.analyze(&p, &Io::none()).unwrap().is_empty());
+        let (length, v) = models.print_crop(&preview::encode_rgb(&vec![128u8; 112 * 112 * 3], 112, 112, 90).unwrap()).unwrap();
+        assert!(length > 0.0 && v.len() == super::super::DIM && (v.iter().map(|x| x * x).sum::<f32>() - 1.0).abs() < 0.01);
         std::fs::write(&p, b"inte en bild").unwrap();
         assert!(models.analyze(&p, &Io::none()).is_err());
         std::fs::remove_file(&p).ok();
