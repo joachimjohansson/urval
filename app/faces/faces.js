@@ -11,22 +11,30 @@
   const fail = (e) => toast(String(e), 8000);
 
   document.head.append(el('style', { textContent: `
-    #people form { max-height: calc(100dvh - 80px); }
-    #people-list { overflow: auto; display: grid; gap: 14px; }
-    #people-list section { display: grid; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+    #people { width: calc(100vw - 48px); max-width: 1120px; padding: 0; }
+    #people form { height: calc(100dvh - 48px); gap: 0; }
+    #people h2 { margin: 0; padding: 22px 24px 4px; }
+    #people form > p { margin: 0; padding: 0 24px 14px; }
+    #people form > .row:last-child { padding: 14px 24px; border-top: 1px solid var(--line); }
+    #people-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px 24px; background: var(--bg); }
+    #people-list section { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; background: var(--dialog); }
     #people-list .row { justify-content: flex-start; flex-wrap: wrap; }
-    .face { padding: 0; border: 2px solid transparent; border-radius: 6px; line-height: 0; position: relative; }
+    #people-list .head b { margin-right: auto; font-size: 15px; }
+    #people-list input { width: 220px; }
+    #people-list .push { margin-left: auto; }
+    #people-list > button { align-self: flex-start; }
+    .face { padding: 0; border: 3px solid transparent; border-radius: 11px; line-height: 0; position: relative; background: none; }
     #people-list .row[hidden], #people-list button[hidden] { display: none; }
-    .face img { width: 56px; height: 56px; border-radius: 4px; background: var(--line); }
-    .face[aria-pressed="true"] { border-color: var(--accent); }
-    .face.unsure::after { content: '?'; position: absolute; right: 2px; bottom: 2px; line-height: 1; padding: 1px 4px; border-radius: 4px; background: var(--dialog); }
+    .face img { width: 112px; height: 112px; border-radius: 8px; background: var(--line); }
+    #people .face[aria-pressed="true"] { border-color: var(--ink); }
+    .face.unsure::after { content: '?'; position: absolute; right: 5px; bottom: 5px; width: 20px; height: 20px; line-height: 20px; text-align: center; font-weight: 600; border-radius: 50%; background: var(--dialog); }
   ` }));
 
   let state = { enabled: false, left: 0, error: null, auto: false }, people = [], toldError = '', asked = false;
   // Markeringen (picked) gäller ansikten och överlever att listan ritas om.
   const open = new Set(), skipped = new Set(), picked = new Set(), crops = new Map(), limits = new Map();
-  // Övriga och Utsorterade kan bli tusentals; utfällda visas de en bit i taget.
-  const PAGE = 100;
+  // Övriga och Utsorterade kan bli tusentals; utfällda visas de en bit i taget. Hopfälld grupp visar en rad.
+  const PAGE = 100, PREVIEW = 8;
   const kind = (g) => g.loose ? 'loose' : g.other ? 'other' : '';
   const key = (f) => `${f.folder}:${f.id}`;
   const ref = (f) => [f.folder, f.id];
@@ -93,8 +101,8 @@
         try { await invoke('faces_set', { on: false }); } catch (err) { return fail(err); }
         dialog.close();
         poll();
-      }),
-      el('span', { className: 'grow' }), button('Uppdatera', () => load()), el('button', { value: 'close', textContent: 'Stäng' }))));
+      }, { className: 'quiet' }),
+      el('span', { className: 'grow' }), button('Uppdatera', () => load()), el('button', { value: 'close', textContent: 'Stäng', className: 'primary', autofocus: true }))));
   // Enter i ett namnfält får inte stänga dialogen.
   dialog.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) e.preventDefault(); });
   dialog.addEventListener('close', () => { for (const url of crops.values()) URL.revokeObjectURL(url); crops.clear(); });
@@ -171,7 +179,7 @@
     const images = [];
     // Förslagen visas alla även hopfällt, så att man ser vad man bekräftar.
     const limit = limits.get(g.uid) ?? PAGE;
-    const visible = expanded ? (kind(g) ? g.faces.slice(0, limit) : g.faces) : g.person ? [...confirmed.slice(0, 10), ...unsure] : g.faces.slice(0, 10);
+    const visible = expanded ? (kind(g) ? g.faces.slice(0, limit) : g.faces) : g.person ? [...confirmed.slice(0, PREVIEW), ...unsure] : g.faces.slice(0, PREVIEW);
     const faces = visible.map((f) => {
       const img = el('img', { alt: 'Ansikte' });
       if (crops.has(key(f))) img.src = crops.get(key(f));
@@ -193,7 +201,7 @@
       : g.other ? `Övriga ansikten · ${faceCount}`
       : g.person ? `${g.person}${confirmed.length ? ` · ${confirmed.length} bekräftade` : '?'}${unsure.length ? ` · ${unsure.length} förslag` : ''}`
         : faceCount;
-    const head = el('div', { className: 'row' },
+    const head = el('div', { className: 'row head' },
       el('b', { textContent: `${what} · ${count} ${count === 1 ? 'bild' : 'bilder'}` }),
       button('Visa bilderna', () => {
         dialog.close();
@@ -201,8 +209,8 @@
         if (mode !== 'grid') setMode('grid');
         ensureVisible();
         grid.focus();
-      }),
-      button(expanded ? 'Fäll ihop' : `Alla ${faceCount}`, () => { expanded ? open.delete(g.uid) : open.add(g.uid); paint(); }));
+      }, { className: 'quiet' }),
+      button(expanded ? 'Fäll ihop' : `Alla ${faceCount}`, () => { expanded ? open.delete(g.uid) : open.add(g.uid); paint(); }, { className: 'quiet' }));
     const out = el('section', { className: kind(g) }, head, el('div', { className: 'row' }, ...faces));
     if (expanded && visible.length < g.faces.length) out.append(el('div', { className: 'row' }, button(`Visa fler (${g.faces.length - visible.length} kvar)`, () => { limits.set(g.uid, limit + PAGE); paint(); })));
 
@@ -238,19 +246,19 @@
       };
       own.onkeydown = (e) => { if (e.key === 'Enter') save(); };
       const actions = el('div', { className: 'row' }, own, button('Namnge', save));
-      if (g.person && unsure.length) actions.append(button(`Bekräfta ${unsure.length} förslag`, () => name(unsure, g.person)));
+      if (g.person && unsure.length) actions.append(button(`Bekräfta ${unsure.length} förslag`, () => name(unsure, g.person), { className: 'primary' }));
       // Dölj gäller hela gruppen och visas därför inte medan ansikten i den är markerade.
-      const hide = button('Dölj gruppen', () => { skipped.add(g.uid); paint(); });
+      const hide = button('Dölj gruppen', () => { skipped.add(g.uid); paint(); }, { className: 'quiet push' });
       syncs.push(() => { hide.hidden = g.faces.some((f) => picked.has(key(f))); });
       actions.append(hide);
       if (g.person) actions.append(button('Glöm personen', async () => {
         if (!await confirm(`Glöm ${g.person}? Ansiktsavtrycken för namnet raderas i alla mappar och det går inte att ångra. Namnet som redan står i bilderna ligger kvar.`)) return;
         change('faces_forget', { name: g.person });
-      }));
+      }, { className: 'quiet' }));
       out.append(actions);
     }
     if (g.other) {
-      const hide = button('Dölj gruppen', () => { skipped.add(g.uid); paint(); });
+      const hide = button('Dölj gruppen', () => { skipped.add(g.uid); paint(); }, { className: 'quiet push' });
       syncs.push(() => { hide.hidden = g.faces.some((f) => picked.has(key(f))); });
       out.append(el('div', { className: 'row' }, hide));
     }

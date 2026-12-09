@@ -63,16 +63,11 @@
         </div>
       </details>
     </nav>
-    <input id="dir" placeholder="Sökväg till bildmapp" spellcheck="false" aria-label="Mapp med bilder">
+    <div id="path">
+      <nav id="crumbs" aria-label="Sökväg" hidden></nav>
+      <input id="dir" placeholder="Sökväg till bildmapp" spellcheck="false" aria-label="Mapp med bilder">
+    </div>
     <button id="dir-refresh" data-shortcut="refresh" data-label="Läs om mappen" aria-label="Läs om mappen">↻</button>
-    <span class="fb-group view" role="group" aria-label="Sök och sortera">
-      <input id="search" type="search" placeholder="Sök namn, kamera, text" spellcheck="false" aria-label="Sök" data-shortcut="search" data-label="Sök">
-      <label>Sortera <select id="f-sort">
-        <option value="time">Tid</option><option value="time-desc">Tid, nyast först</option><option value="name">Namn</option>
-        <option value="rating">Betyg, högst först</option><option value="camera">Kamera</option>
-      </select></label>
-      <button id="filter-off" disabled title="Ta bort alla filter och sökningen">Filter av</button>
-    </span>
     <div id="quick-marks" class="group">
       <button id="to-grid" hidden data-shortcut="grid-view" data-label="Tillbaka till rutnätet">◀ Rutnät</button>
       <button id="mark-pick" aria-pressed="false" disabled data-shortcut="tag-on" data-label="Växla vald flagga">Välj</button>
@@ -83,7 +78,6 @@
       <button id="toggle-right" class="icon" aria-pressed="true" data-shortcut="panel-right" data-label="Visa eller dölj metadata" title="Metadata ( ] )" aria-label="Visa eller dölj metadata"><svg class="ic"><use href="#i-side-r"/></svg></button>
     </div>
   </header>
-  <nav id="crumbs" aria-label="Sökväg" hidden></nav>
 
   <div id="folder-loading" hidden>
     <span role="status">Öppnar mappen…</span>
@@ -94,8 +88,8 @@
 
   <div id="filter-row">
     <nav id="filterbar" aria-label="Filter" title="Filtren visar bara bilder som matchar; de ändrar inga bilder. Inget valt i en grupp = alla.">
-    <span class="fb-title">Filtrera</span>
-    <span class="fb-group first" role="group" aria-label="Flagga">
+    <input id="search" type="search" placeholder="Sök namn, kamera, text" spellcheck="false" aria-label="Sök" data-shortcut="search" data-label="Sök">
+    <span class="fb-group seg" role="group" aria-label="Flagga">
       <button data-f="flag" data-v="pick" aria-pressed="false" title="Valda" aria-label="Valda"><svg class="ic"><use href="#i-flag"/></svg></button>
       <button data-f="flag" data-v="none" aria-pressed="false" title="Utan flagga" aria-label="Utan flagga"><svg class="ic"><use href="#i-flag-off"/></svg></button>
       <button data-f="flag" data-v="reject" aria-pressed="false" title="Avvisade" aria-label="Avvisade"><svg class="ic"><use href="#i-x"/></svg></button>
@@ -107,11 +101,18 @@
     <span class="fb-group" role="group" aria-label="Färg">
       <button class="sw red" data-f="color" data-v="red" aria-pressed="false" title="Röd" aria-label="Röd"></button><button class="sw yellow" data-f="color" data-v="yellow" aria-pressed="false" title="Gul" aria-label="Gul"></button><button class="sw green" data-f="color" data-v="green" aria-pressed="false" title="Grön" aria-label="Grön"></button><button class="sw blue" data-f="color" data-v="blue" aria-pressed="false" title="Blå" aria-label="Blå"></button><button class="sw purple" data-f="color" data-v="purple" aria-pressed="false" title="Lila" aria-label="Lila"></button><button class="sw none" data-f="color" data-v="none" aria-pressed="false" title="Ingen färg" aria-label="Ingen färg"></button>
     </span>
-    <span class="fb-group" role="group" aria-label="Typ">
+    <span class="fb-group seg" role="group" aria-label="Typ">
       <button data-f="kind" data-v="photo" aria-pressed="false">Bilder</button><button data-f="kind" data-v="video" aria-pressed="false">Video</button>
     </span>
-    <span class="fb-group" role="group" aria-label="Skärpa">
+    <span class="fb-group seg" role="group" aria-label="Skärpa">
       <button data-f="sharp" data-v="flagged" aria-pressed="false" title="Skärpebedömningen har flaggat bilden">Oskarp?</button><button data-f="sharp" data-v="ok" aria-pressed="false" title="Bedömd och inte flaggad">Skarp</button>
+    </span>
+    <span class="fb-end">
+      <button id="filter-off" disabled title="Ta bort alla filter och sökningen">Filter av</button>
+      <label>Sortera <select id="f-sort">
+        <option value="time">Tid</option><option value="time-desc">Tid, nyast först</option><option value="name">Namn</option>
+        <option value="rating">Betyg, högst först</option><option value="camera">Kamera</option>
+      </select></label>
     </span>
   </nav>
   </div>
@@ -310,7 +311,7 @@
         <span class="grow"></span>
         <button value="cancel">Stäng</button>
         <button type="button" id="live-save">Spara</button>
-        <button type="button" id="live-toggle">Starta</button>
+        <button type="button" id="live-toggle" class="primary">Starta</button>
       </div>
     </form>
   </dialog>
@@ -360,7 +361,7 @@
         <button type="button" id="ren-undo">Ångra senaste namnbyte</button>
         <span class="grow"></span>
         <button value="cancel">Stäng</button>
-        <button type="button" id="ren-run">Byt namn</button>
+        <button type="button" id="ren-run" class="primary">Byt namn</button>
       </div>
     </form>
   </dialog>
@@ -416,7 +417,7 @@
         <button type="button" id="dst-remove">Ta bort</button>
         <span class="grow"></span>
         <button value="cancel" formnovalidate>Stäng</button>
-        <button type="button" id="dst-save">Spara</button>
+        <button type="button" id="dst-save" class="primary">Spara</button>
       </div>
     </form>
   </dialog>
@@ -459,7 +460,7 @@
       <div class="row">
         <span class="grow"></span>
         <button value="cancel">Stäng</button>
-        <button type="button" id="exp-run">Exportera</button>
+        <button type="button" id="exp-run" class="primary">Exportera</button>
       </div>
     </form>
   </dialog>
@@ -473,7 +474,7 @@
       <div class="row">
         <span class="grow"></span>
         <button type="button" id="crash-close">Stäng</button>
-        <button type="button" id="crash-send">Skicka som ärende på GitHub</button>
+        <button type="button" id="crash-send" class="primary">Skicka som ärende på GitHub</button>
       </div>
     </form>
   </dialog>
@@ -487,7 +488,7 @@
         <button type="button" id="update-folder" hidden>Byt mapp…</button>
         <span class="grow"></span>
         <button type="button" id="update-close">Senare</button>
-        <button type="button" id="update-install">Installera</button>
+        <button type="button" id="update-install" class="primary">Installera</button>
       </div>
     </form>
   </dialog>
@@ -507,7 +508,7 @@
         <span class="grow"></span>
         <button type="button" id="dng-close">Avbryt</button>
         <button type="button" id="dng-stop" hidden>Stoppa</button>
-        <button type="button" id="dng-go">Konvertera</button>
+        <button type="button" id="dng-go" class="primary">Konvertera</button>
       </div>
     </form>
   </dialog>
@@ -647,7 +648,7 @@
       <h2>Kameror och klockor</h2>
       <p class="muted">Korrigeringen ändrar bara ordningen i jobbet. Originalfilerna rörs inte.</p>
       <table><thead><tr><th>Kamera</th><th>Bilder</th><th>Korrigering (s)</th></tr></thead><tbody id="cams-rows"></tbody></table>
-      <div class="row"><button value="cancel">Avbryt</button><button value="apply">Använd</button></div>
+      <div class="row"><button value="cancel">Avbryt</button><button value="apply" class="primary">Använd</button></div>
     </form>
   </dialog>
   <div id="toast" role="status" hidden></div>

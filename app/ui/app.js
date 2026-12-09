@@ -664,7 +664,7 @@ document.addEventListener('keydown', (e) => {
   const tag = e.target.tagName;
   if (document.querySelector('dialog[open]')) return; // dialogen sköter sina egna tangenter, Esc stänger den
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
-    if (e.key === 'Enter' && e.target.id === 'dir') openJob(e.target.value);
+    if (e.key === 'Enter' && e.target.id === 'dir') { openJob(e.target.value); e.target.blur(); }
     if (e.key === 'Escape') e.target.blur();
     return;
   }
@@ -995,16 +995,20 @@ function renderCrumbs(path) {
   const bar = $('crumbs'), parts = path.replace(/\//g, '\\').replace(/\\+$/, '').split('\\');
   bar.hidden = !/^[A-Za-z]:$/.test(parts[0]); // nätverkssökvägar visas bara i sökvägsfältet
   if (bar.hidden) return;
-  let acc = '';
-  bar.replaceChildren(...parts.flatMap((part, i) => {
-    acc = i === 0 ? `${part}\\` : `${acc.replace(/\\$/, '')}\\${part}`;
-    const target = acc, b = el('button', '', part);
+  const crumb = (i, text) => {
+    const target = i ? parts.slice(0, i + 1).join('\\') : `${parts[0]}\\`, b = el('button', '', text);
     b.type = 'button';
     b.title = target;
     b.onclick = () => openJob(target);
-    return i ? [el('span', 'sep', '›'), b] : [b];
-  }));
+    return b;
+  };
+  // Långa sökvägar visas som enhet, … och de tre sista mapparna.
+  const first = Math.max(1, parts.length - 3);
+  const shown = [crumb(0, parts[0]), ...(first > 1 ? [crumb(first - 1, '…')] : []), ...parts.slice(first).map((part, i) => crumb(first + i, part))];
+  bar.replaceChildren(...shown.flatMap((b, i) => i ? [el('span', 'sep', '›'), b] : [b]));
 }
+// Klick bredvid mapparna i sökvägsraden öppnar sökvägsfältet.
+$('crumbs').onclick = (e) => { if (!e.target.closest('button')) $('dir').select(); };
 
 // Bredden på metadatapanelen: dra i skiljelinjen eller använd pilarna när den har fokus.
 {
