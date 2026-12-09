@@ -1607,8 +1607,8 @@ const duplicateDialog = $('duplicates-dialog'), duplicateForm = $('duplicates-fo
 const duplicateStatus = $('duplicates-status'), duplicateProgress = $('duplicates-progress');
 const duplicateHints = {
   exact: 'Jämför filernas innehåll byte för byte.',
-  exif: 'Jämför EXIF-uppgifter från fotograferingen när filerna har olika storlek.',
-  visual: 'Jämför hur bilderna ser ut. Granska träffarna sida vid sida i rutnätet.',
+  exif: 'Jämför EXIF-uppgifter från fotograferingen när filerna har olika storlek. Hittar serier, men inte nedskalade eller redigerade kopior (till exempel för Facebook): använd Visuellt lika för dem.',
+  visual: 'Jämför hur bilderna ser ut. Hittar även nedskalade, omkomprimerade och ljus- eller kontrastjusterade kopior, men inte beskurna kopior med annat bildformat. Granska träffarna sida vid sida i rutnätet.',
 };
 let duplicateGroups = [], duplicateCancel = false;
 const duplicateKind = () => duplicateForm.elements.kind.value;
