@@ -158,8 +158,8 @@ fn insert_discovered(c: &Connection, source: i64, rel: &str, name: &str, size: i
     c.execute("INSERT OR IGNORE INTO camera (make, model, serial) VALUES (?1, ?2, ?3)", params![m.make, m.model, m.serial])?;
     let cam: i64 = c.query_row("SELECT id FROM camera WHERE make = ?1 AND model = ?2 AND serial = ?3", params![m.make, m.model, m.serial], |r| r.get(0))?;
     c.execute(
-        "INSERT INTO file (source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, duration_ms, codec)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO file (source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, duration_ms, codec, date_v)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7, ?8, ?9, ?10, 1)",
         params![source, rel, name, size, mt, cam, m.capture_ns, m.estimated, m.video.as_ref().map_or(0, |v| v.0), m.video.as_ref().map_or("", |v| v.1.as_str())],
     )?;
     Ok(c.last_insert_rowid())
@@ -317,8 +317,8 @@ fn adopt_scope(dir: &Path, recursive: bool, step: &(dyn Fn(usize) + Sync)) -> Re
             .map_err(|e| e.to_string())?;
         let name = p.file_name().unwrap().to_string_lossy().into_owned();
         tx.execute(
-            "INSERT INTO file (source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, duration_ms, codec, dest_rel)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'committed', ?6, ?7, ?8, ?9, ?10, ?2)",
+            "INSERT INTO file (source_id, rel_path, name, size, mtime_ns, state, camera_id, capture_ns, capture_estimated, duration_ms, codec, dest_rel, date_v)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'committed', ?6, ?7, ?8, ?9, ?10, ?2, 1)",
             params![source, rel, name, size, mt, cam, m.capture_ns, m.estimated, m.video.as_ref().map_or(0, |v| v.0), m.video.as_ref().map_or("", |v| v.1.as_str())],
         )
         .map_err(|e| e.to_string())?;
@@ -340,13 +340,11 @@ fn redate(c: &mut Connection, dir: &Path) -> Result<(), String> {
     if rows.is_empty() {
         return Ok(());
     }
+    // Filer som saknas eller bara finns i molnet väntar tills de finns på datorn.
+    let rows: Vec<_> = rows.into_iter().filter(|r| std::fs::metadata(dir.join(&r.1)).is_ok_and(|m| !volume::cloud_only(&m))).collect();
+    let metas = read_meta_parallel(rows.iter().map(|(_, rel, _, mt)| (dir.join(rel), rel.clone(), 0, *mt)).collect(), &|_| {});
     let (mut read, mut found) = (vec![], vec![]);
-    for (id, rel, old, mt) in rows {
-        let path = dir.join(rel);
-        if !std::fs::metadata(&path).is_ok_and(|m| !volume::cloud_only(&m)) {
-            continue;
-        }
-        let m = meta::read(&path, mt);
+    for ((id, _, old, _), (m, ..)) in rows.into_iter().zip(metas) {
         if !m.estimated {
             found.push((id, old, m.capture_ns));
         }
@@ -818,6 +816,20 @@ pub fn report(c: &Connection, ids: &[i64]) -> Result<Vec<SourceReport>, String> 
 
 #[cfg(test)]
 mod redate_tests {
+    #[test]
+    fn a_new_file_without_any_date_is_not_read_a_second_time() {
+        let dir = std::env::temp_dir().join(format!("urval-redate-once-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.jpg"), [0xff, 0xd8, 0xff, 0xd9]).unwrap();
+        // Utlösaren räknar omläsningarna: bara `redate` uppdaterar date_v.
+        crate::db::open(&dir).unwrap().execute_batch("CREATE TABLE reread (n); CREATE TRIGGER t AFTER UPDATE OF date_v ON file BEGIN INSERT INTO reread VALUES (1); END;").unwrap();
+        super::adopt_local(&dir).unwrap();
+        let row: (bool, i64) = crate::db::open(&dir).unwrap().query_row("SELECT capture_estimated, (SELECT count(*) FROM reread) FROM file", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(row, (true, 0));
+    }
+
     #[test]
     fn a_file_cataloged_without_a_date_gets_it_from_its_xmp_when_the_folder_opens_again() {
         let dir = std::env::temp_dir().join(format!("urval-redate-{}", std::process::id()));
