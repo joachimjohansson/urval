@@ -43,7 +43,8 @@
   const kind = (g) => g.loose ? 'loose' : g.other ? 'other' : '';
   const key = (f) => `${f.folder}:${f.id}`;
   const ref = (f) => [f.folder, f.id];
-  let uids = 0, anchor = null, syncs = [], names = new Map();
+  // like: namnet som Övriga är sorterat efter; tomt = i bildernas ordning.
+  let uids = 0, anchor = null, syncs = [], names = new Map(), like = '';
   // Visar markeringen i alla grupper utan att rita om listan.
   const sync = () => syncs.forEach((f) => f());
   // Klick markerar ett ansikte, Ctrl-klick lägger till eller tar bort, Skift-klick markerar raden från förra klicket.
@@ -121,6 +122,7 @@
     skipped.clear();
     picked.clear();
     limits.clear();
+    like = '';
     list.replaceChildren();
     note.textContent = 'Läser…';
     undecided.textContent = '';
@@ -130,7 +132,7 @@
 
   async function load() {
     let fresh;
-    try { fresh = await invoke('faces_people'); } catch (err) { return fail(err); }
+    try { fresh = await invoke('faces_people', { like }); } catch (err) { return fail(err); }
     // En grupp behåller sin plats så länge dialogen är öppen, även när ansikten kommer och går.
     const free = new Set(fresh), kept = [];
     for (const old of people) {
@@ -228,7 +230,22 @@
       el('b', { textContent: `${what} · ${count} ${count === 1 ? 'bild' : 'bilder'}` }),
       button('Visa bilderna', () => showPhotos(g.faces.map((f) => f.photo)), { className: 'quiet' }),
       button(expanded ? 'Fäll ihop' : `Alla ${faceCount}`, () => { expanded ? open.delete(g.uid) : open.add(g.uid); paint(); }, { className: 'quiet' }));
-    const out = el('section', { className: kind(g) }, head, el('div', { className: 'row' }, ...faces));
+    const out = el('section', { className: kind(g) }, head);
+    if (g.other && g.names.length) {
+      const pick = el('select', { id: 'people-like' }, el('option', { value: '', textContent: 'Ingen, visa i bildordning' }), ...g.names.map((n) => el('option', { value: n, textContent: n })));
+      pick.value = like;
+      pick.onchange = async () => {
+        like = pick.value;
+        picked.clear();
+        limits.delete(g.uid);
+        if (like) open.add(g.uid);
+        await load();
+        $('people-like')?.focus();
+      };
+      out.append(el('div', { className: 'row' }, el('label', {}, 'Visa först de som liknar: ', pick)));
+      if (like) out.append(el('p', { className: 'muted', textContent: `De mest lika ligger först, men många av dem är ändå någon annan. Kontrollera innan du namnger.` }));
+    }
+    out.append(el('div', { className: 'row' }, ...faces));
     if (expanded && visible.length < g.faces.length) out.append(el('div', { className: 'row' }, button(`Visa fler (${g.faces.length - visible.length} kvar)`, () => { limits.set(g.uid, limit + PAGE); paint(); })));
 
     {

@@ -48,6 +48,8 @@ pub struct Person {
     /// Ansikten som inte kom med i någon grupp. De visas för sig, annars går de aldrig att namnge.
     other: bool,
     faces: Vec<FaceDto>,
+    /// Bara för Övriga: namnen som går att sortera efter, den med flest ansikten först.
+    names: Vec<String>,
 }
 
 /// Modellerna läses in en gång: ur installationen, annars ur URVAL_FACE_MODELS (utvecklingsbygge).
@@ -204,7 +206,7 @@ pub fn faces_forget(name: String, app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-pub fn faces_people(st: State<AppState>) -> Result<Vec<Person>, String> {
+pub fn faces_people(like: Option<String>, st: State<AppState>) -> Result<Vec<Person>, String> {
     // Minnet läses innan jobbet låses.
     let known = if faces::auto() == Some(true) { faces::known(&dirs(&st)?) } else { vec![] };
     let g = st.job.lock().unwrap();
@@ -229,17 +231,31 @@ pub fn faces_people(st: State<AppState>) -> Result<Vec<Person>, String> {
     }
     let mut out: Vec<Person> = faces::group(&all)
         .into_iter()
-        .map(|g| Person { person: g.person, loose: false, other: false, faces: g.ids.iter().filter_map(|&i| refs.get_mut(i as usize)?.take()).collect() })
+        .map(|g| Person { person: g.person, loose: false, other: false, names: vec![], faces: g.ids.iter().filter_map(|&i| refs.get_mut(i as usize)?.take()).collect() })
         .filter(|p: &Person| !p.faces.is_empty())
         .collect();
     out.sort_by_key(|p| std::cmp::Reverse(p.faces.len()));
     let loose: Vec<FaceDto> = all.iter().filter(|f| f.excluded).filter_map(|f| refs[f.id as usize].take()).collect();
     // Det som nu finns kvar syns inte i någon grupp. Ansikten ur samma bild ska ligga intill varandra.
-    let mut other: Vec<FaceDto> = refs.iter_mut().filter_map(Option::take).collect();
-    other.sort_by_key(|f| f.photo);
+    let mut rest: Vec<(usize, FaceDto)> = refs.iter_mut().enumerate().filter_map(|(i, r)| r.take().map(|f| (i, f))).collect();
+    match like.filter(|n| !n.is_empty()) {
+        Some(name) => {
+            let score = faces::likeness(&all, &name);
+            rest.sort_by(|a, b| score[b.0].total_cmp(&score[a.0]));
+        }
+        None => rest.sort_by_key(|f| f.1.photo),
+    }
+    let other: Vec<FaceDto> = rest.into_iter().map(|(_, f)| f).collect();
+    let mut count = HashMap::<&str, usize>::new();
+    for f in all.iter().filter(|f| !f.excluded && !f.person.is_empty()) {
+        *count.entry(&f.person).or_default() += 1;
+    }
+    let mut names: Vec<(&str, usize)> = count.into_iter().collect();
+    names.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    let names: Vec<String> = names.into_iter().map(|n| n.0.to_string()).collect();
     for (other, loose, faces) in [(true, false, other), (false, true, loose)] {
         if !faces.is_empty() {
-            out.push(Person { person: String::new(), loose, other, faces });
+            out.push(Person { person: String::new(), loose, other, faces, names: if other { names.clone() } else { vec![] } });
         }
     }
     Ok(out)

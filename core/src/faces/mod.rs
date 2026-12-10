@@ -337,6 +337,14 @@ fn dir() -> PathBuf {
     Path::new(&base).join(crate::legacy::APP_DIR).join("faces")
 }
 
+/// Hur mycket varje ansikte liknar personens bekräftade ansikten, för att kunna lägga de troligaste överst.
+pub fn likeness(faces: &[Face], person: &str) -> Vec<f32> {
+    let mut c = Cluster { person: person.into(), ..Cluster::default() };
+    faces.iter().filter(|f| !f.excluded && f.person == person).for_each(|f| c.add(f));
+    faces.iter().map(|f| c.likeness(&f.embedding)).collect()
+}
+
+#[derive(Default)]
 struct Cluster {
     person: String,
     sum: Vec<f32>,
@@ -524,6 +532,14 @@ mod tests {
         let g = group(&faces);
         assert_eq!(g.len(), 1);
         assert!(g[0].ids.contains(&50), "det omärkta ansiktet från det nya året ska bli ett förslag");
+    }
+
+    #[test]
+    fn likeness_puts_the_faces_most_like_one_person_first() {
+        let faces = vec![face(1, 0, 20.0, "Anna"), face(2, 1, 20.0, "Bo"), face(3, 0, 5.0, ""), face(4, 1, 5.0, "")];
+        let anna = likeness(&faces, "Anna");
+        assert!(anna[2] > 0.9 && anna[3] < 0.1);
+        assert!(likeness(&faces, "Okänd").iter().all(|&l| l == 0.0));
     }
 
     #[test]
