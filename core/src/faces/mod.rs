@@ -36,6 +36,8 @@ const SAME: f32 = 0.35;
 const UNSURE_SAME: f32 = 0.34;
 const UNSURE_MARGIN: f32 = 0.05;
 const UNSURE_NEEDS: usize = 5;
+/// Så många bekräftade ansikten från ett år krävs för att året ska få ett eget genomsnitt (uppmätt: fem räcker).
+const YEAR_NEEDS: usize = 5;
 const MIN_UNNAMED: usize = 3;
 
 fn text<E: std::fmt::Display>(e: E) -> String {
@@ -222,12 +224,12 @@ fn known_in(dir: &Path, open: &[PathBuf]) -> Vec<Face> {
         let c = Connection::open(file)?;
         c.busy_timeout(std::time::Duration::from_secs(5))?;
         let mut s = c.prepare(
-            "SELECT quality, yaw, embedding, person FROM face
+            "SELECT quality, yaw, embedding, person, image FROM face
              WHERE person != '' AND NOT EXISTS (SELECT 1 FROM setting WHERE key = 'enabled' AND value = 'off')",
         )?;
         let rows = s.query_map([], |r| {
             let (quality, embedding) = current(r.get(0)?, &r.get::<_, Vec<u8>>(2)?);
-            Ok(Face { quality, yaw: r.get(1)?, embedding, person: r.get(3)?, ..Face::default() })
+            Ok(Face { quality, yaw: r.get(1)?, embedding, person: r.get(3)?, image: r.get(4)?, ..Face::default() })
         })?;
         rows.collect()
     };
@@ -340,13 +342,27 @@ struct Cluster {
     sum: Vec<f32>,
     sure: usize,
     ids: Vec<i64>,
+    /// Bekräftade säkra ansikten per fotograferingsår: (år, summa, antal). Barn ser olika ut i olika åldrar,
+    /// och några få namn från ett nytt år drunknar annars i genomsnittet av alla äldre.
+    years: Vec<(i64, Vec<f32>, usize)>,
+}
+
+/// Tagningsåret (räknat från 1970) ur bildens nyckel "id:nanosekunder".
+fn year(image: &str) -> Option<i64> {
+    const NS: i64 = 31_557_600_000_000_000;
+    image.split_once(':')?.1.parse::<i64>().ok().map(|t| t.div_euclid(NS))
+}
+
+fn cosine(sum: &[f32], v: &[f32]) -> f32 {
+    let len = sum.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if len == 0.0 { return 0.0; }
+    sum.iter().zip(v).map(|(a, b)| a * b).sum::<f32>() / len
 }
 
 impl Cluster {
+    /// Likheten mot hela gruppen eller mot det år som liknar mest.
     fn likeness(&self, v: &[f32]) -> f32 {
-        let len = self.sum.iter().map(|x| x * x).sum::<f32>().sqrt();
-        if len == 0.0 { return 0.0; }
-        self.sum.iter().zip(v).map(|(a, b)| a * b).sum::<f32>() / len
+        self.years.iter().filter(|y| y.2 >= YEAR_NEEDS).map(|y| cosine(&y.1, v)).fold(cosine(&self.sum, v), f32::max)
     }
 
     fn add(&mut self, f: &Face) {
@@ -356,6 +372,15 @@ impl Cluster {
             }
             self.sum.iter_mut().zip(&f.embedding).for_each(|(a, b)| *a += b);
             self.sure += 1;
+            // Bara bekräftade namn: förslag får inte flytta ett års genomsnitt.
+            if let Some(year) = year(&f.image).filter(|_| !f.person.is_empty()) {
+                let i = self.years.iter().position(|y| y.0 == year).unwrap_or_else(|| {
+                    self.years.push((year, vec![0.0; f.embedding.len()], 0));
+                    self.years.len() - 1
+                });
+                self.years[i].1.iter_mut().zip(&f.embedding).for_each(|(a, b)| *a += b);
+                self.years[i].2 += 1;
+            }
         }
         self.ids.push(f.id);
     }
@@ -377,7 +402,7 @@ fn closest(clusters: &[Cluster], v: &[f32], min_sure: usize, threshold: f32, mar
 /// Samma namn blir en grupp; onamngivna ansikten läggs till den grupp de liknar, annars bildar de säkra egna grupper.
 pub fn group(faces: &[Face]) -> Vec<Group> {
     let mut clusters: Vec<Cluster> = vec![];
-    let new = |person: &str| Cluster { person: person.into(), sum: vec![], sure: 0, ids: vec![] };
+    let new = |person: &str| Cluster { person: person.into(), sum: vec![], sure: 0, ids: vec![], years: vec![] };
     let kept = || faces.iter().filter(|f| !f.excluded);
     for f in kept().filter(|f| !f.person.is_empty()) {
         let i = clusters.iter().position(|c| c.person == f.person).unwrap_or_else(|| {
@@ -486,6 +511,19 @@ mod tests {
         faces.push(Face { embedding: mixed, ..face(30, 0, 5.0, "") });
         let sizes: Vec<_> = group(&faces).iter().map(|g| g.ids.len()).collect();
         assert_eq!(sizes, [5, 5]);
+    }
+
+    #[test]
+    fn a_few_names_from_a_new_year_are_enough_to_recognise_that_age() {
+        const YEAR: i64 = 31_557_600_000_000_000;
+        let at = |id: i64, axis: usize, quality: f32, person: &str, year: i64| Face { image: format!("{id}:{}", year * YEAR), ..face(id, axis, quality, person) };
+        // Många bilder på barnet som litet (axel 0), fem som äldre (axel 1).
+        let mut faces: Vec<Face> = (1..=40).map(|i| at(i, 0, 20.0, "Anna", 40)).collect();
+        faces.extend((41..=45).map(|i| at(i, 1, 20.0, "Anna", 46)));
+        faces.push(at(50, 1, 5.0, "", 46));
+        let g = group(&faces);
+        assert_eq!(g.len(), 1);
+        assert!(g[0].ids.contains(&50), "det omärkta ansiktet från det nya året ska bli ett förslag");
     }
 
     #[test]
