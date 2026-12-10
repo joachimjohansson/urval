@@ -190,6 +190,25 @@ fn file_in(dir: &Path, job: &Path) -> Result<PathBuf, String> {
     Ok(dir.join(format!("{key:032x}.db")))
 }
 
+/// Bildens nyckel innehåller tagningstiden: ändras den, (id, gammal, ny), flyttas ansiktena och namnen med.
+pub fn retime(job: &Path, changes: &[(i64, i64, i64)]) -> Result<(), String> {
+    retime_in(&dir(), job, changes)
+}
+
+fn retime_in(dir: &Path, job: &Path, changes: &[(i64, i64, i64)]) -> Result<(), String> {
+    if changes.is_empty() || !file_in(dir, job)?.is_file() {
+        return Ok(());
+    }
+    let s = Store::open_in(dir, job)?;
+    let tx = s.0.unchecked_transaction().map_err(text)?;
+    for &(id, old, new) in changes {
+        let keys = [format!("{id}:{old}"), format!("{id}:{new}")];
+        tx.execute("UPDATE face SET image = ?2 WHERE image = ?1", rusqlite::params_from_iter(&keys)).map_err(text)?;
+        tx.execute("UPDATE OR REPLACE done SET image = ?2 WHERE image = ?1", rusqlite::params_from_iter(&keys)).map_err(text)?;
+    }
+    tx.commit().map_err(text)
+}
+
 fn files_in(dir: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "db")).collect()
 }
@@ -462,6 +481,21 @@ mod tests {
 
     fn face(id: i64, axis: usize, quality: f32, person: &str) -> Face {
         Face { id, image: format!("h{id}"), quality, yaw: 0.5, embedding: near(axis, id as usize % 60), person: person.into(), excluded: false }
+    }
+
+    #[test]
+    fn a_new_capture_time_takes_the_faces_and_their_names_along() {
+        let t = Temp::new("retime");
+        let job = t.0.join("jobb");
+        let s = Store::open_in(&t.0, &job).unwrap();
+        s.put("1:5", &[found(0)]).unwrap();
+        s.set_person(&[s.faces().unwrap()[0].id], "Anna").unwrap();
+        retime_in(&t.0, &job, &[(1, 5, 9)]).unwrap();
+        let f = &s.faces().unwrap()[0];
+        assert_eq!((f.image.as_str(), f.person.as_str()), ("1:9", "Anna"));
+        // Bilden räknas fortfarande som analyserad.
+        s.put("1:9", &[found(1)]).unwrap();
+        assert_eq!(s.faces().unwrap().len(), 1);
     }
 
     fn found(axis: usize) -> Found {

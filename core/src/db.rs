@@ -69,6 +69,7 @@ fn migrate(c: &Connection) -> rusqlite::Result<()> {
     let have: Vec<String> = c.prepare("SELECT name FROM pragma_table_info('file')")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     for (col, def) in [
         ("rating", "INTEGER NOT NULL DEFAULT 0"), // 0–5 stjärnor
+        ("date_v", "INTEGER NOT NULL DEFAULT 0"), // 1 = fil utan tagningstid är omläst efter XMP-datum
         ("color", "TEXT NOT NULL DEFAULT ''"),    // '', red, yellow, green, blue, purple
         ("flag", "TEXT NOT NULL DEFAULT ''"),     // '', pick, reject
         ("caption", "TEXT NOT NULL DEFAULT ''"),  // dc:description

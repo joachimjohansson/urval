@@ -232,7 +232,7 @@
       button(expanded ? 'Fäll ihop' : `Alla ${faceCount}`, () => { expanded ? open.delete(g.uid) : open.add(g.uid); paint(); }, { className: 'quiet' }));
     const out = el('section', { className: kind(g) }, head);
     if (g.other && g.names.length) {
-      const pick = el('select', { id: 'people-like' }, el('option', { value: '', textContent: 'Ingen, visa i bildordning' }), ...g.names.map((n) => el('option', { value: n, textContent: n })));
+      const pick = el('select', { id: 'people-like' }, el('option', { value: '', textContent: 'Ingen, visa i tidsordning' }), ...g.names.map((n) => el('option', { value: n, textContent: n })));
       pick.value = like;
       pick.onchange = async () => {
         like = pick.value;

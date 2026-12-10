@@ -209,8 +209,10 @@ pub fn faces_forget(name: String, app: tauri::AppHandle) -> Result<(), String> {
 pub fn faces_people(like: Option<String>, st: State<AppState>) -> Result<Vec<Person>, String> {
     // Minnet läses innan jobbet låses.
     let known = if faces::auto() == Some(true) { faces::known(&dirs(&st)?) } else { vec![] };
-    let g = st.job.lock().unwrap();
-    let job = g.as_ref().ok_or("inget jobb öppet")?;
+    let mut g = st.job.lock().unwrap();
+    let job = g.as_mut().ok_or("inget jobb öppet")?;
+    // Bildens plats i rutnätets tidslinje, för att visa ansiktena i den ordning bilderna togs.
+    let order: HashMap<i64, usize> = job.view.photos()?.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
     // Ansiktenas id är egna per mapp; i grupperingen får de löpnummer.
     let (mut all, mut refs) = (vec![], vec![]);
     for (folder, f) in job.view.folders.iter().enumerate() {
@@ -236,14 +238,12 @@ pub fn faces_people(like: Option<String>, st: State<AppState>) -> Result<Vec<Per
         .collect();
     out.sort_by_key(|p| std::cmp::Reverse(p.faces.len()));
     let loose: Vec<FaceDto> = all.iter().filter(|f| f.excluded).filter_map(|f| refs[f.id as usize].take()).collect();
-    // Det som nu finns kvar syns inte i någon grupp. Ansikten ur samma bild ska ligga intill varandra.
+    // Det som nu finns kvar syns inte i någon grupp.
+    let like = like.filter(|n| !n.is_empty());
     let mut rest: Vec<(usize, FaceDto)> = refs.iter_mut().enumerate().filter_map(|(i, r)| r.take().map(|f| (i, f))).collect();
-    match like.filter(|n| !n.is_empty()) {
-        Some(name) => {
-            let score = faces::likeness(&all, &name);
-            rest.sort_by(|a, b| score[b.0].total_cmp(&score[a.0]));
-        }
-        None => rest.sort_by_key(|f| f.1.photo),
+    if let Some(name) = &like {
+        let score = faces::likeness(&all, name);
+        rest.sort_by(|a, b| score[b.0].total_cmp(&score[a.0]));
     }
     let other: Vec<FaceDto> = rest.into_iter().map(|(_, f)| f).collect();
     let mut count = HashMap::<&str, usize>::new();
@@ -257,6 +257,10 @@ pub fn faces_people(like: Option<String>, st: State<AppState>) -> Result<Vec<Per
         if !faces.is_empty() {
             out.push(Person { person: String::new(), loose, other, faces, names: if other { names.clone() } else { vec![] } });
         }
+    }
+    // Äldst först i varje grupp, utom när Övriga sorteras efter likhet.
+    for p in out.iter_mut().filter(|p| !(p.other && like.is_some())) {
+        p.faces.sort_by_key(|f| (order.get(&f.photo).copied(), f.folder, f.id));
     }
     Ok(out)
 }

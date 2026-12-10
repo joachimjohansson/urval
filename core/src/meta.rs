@@ -55,7 +55,40 @@ pub fn read(path: &Path, mtime_ns: i64) -> Meta {
             }
         }
     }
+    if m.estimated {
+        if let Some(ns) = xmp_time(path) {
+            (m.capture_ns, m.estimated) = (ns, false);
+        }
+    }
     m
+}
+
+/// Tagningstid ur filens inbäddade XMP, för bilder som ett program sparat om utan EXIF-tid.
+/// Ändringsdatum (xmp:ModifyDate) säger inget om när bilden togs och används aldrig.
+// shortcut: bara filens början läses; XMP som ligger sist i en stor TIFF hittas inte.
+fn xmp_time(path: &Path) -> Option<i64> {
+    let mut b = Vec::new();
+    File::open(path).ok()?.take(HEAD).read_to_end(&mut b).ok()?;
+    let text = String::from_utf8_lossy(&b);
+    ["exif:DateTimeOriginal", "photoshop:DateCreated", "xmp:CreateDate"].iter().find_map(|tag| {
+        // Värdet står antingen som attribut (tag="…") eller som element (<tag>…).
+        text.match_indices(tag).find_map(|(i, _)| {
+            let rest = &text[i + tag.len()..];
+            civil_text(rest.strip_prefix("=\"").or_else(|| rest.strip_prefix("='")).or_else(|| rest.strip_prefix('>'))?)
+        })
+    })
+}
+
+/// "2010-05-19T16:50:47+01:00" → väggklockan, som EXIF-tiden; tidszonen räknas inte in.
+fn civil_text(s: &str) -> Option<i64> {
+    let num = |from: usize, len: usize| s.get(from..from + len)?.parse::<u32>().ok().map(i64::from);
+    let (y, mo, d) = (num(0, 4)?, num(5, 2)?, num(8, 2)?);
+    if y < 1900 || !(1..=12).contains(&mo) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let time = s.get(10..11) == Some("T");
+    let part = |from| if time { num(from, 2).unwrap_or(0) } else { 0 };
+    Some(civil_ns(y, mo, d, part(11), part(14), if s.get(16..17) == Some(":") { part(17) } else { 0 }))
 }
 
 mod raw {
@@ -210,6 +243,7 @@ fn read_exif(path: &Path, mtime_ns: i64) -> Meta {
     };
     let time = ex
         .get_field(exif::Tag::DateTimeOriginal, exif::In::PRIMARY)
+        .or_else(|| ex.get_field(exif::Tag::DateTimeDigitized, exif::In::PRIMARY))
         .and_then(|f| match &f.value {
             exif::Value::Ascii(v) => v.first().and_then(|s| exif::DateTime::from_ascii(s).ok()),
             _ => None,
@@ -313,6 +347,27 @@ pub fn format_ns(ns: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn jpeg_with_xmp(name: &str, xmp: &str) -> std::path::PathBuf {
+        let body = [b"http://ns.adobe.com/xap/1.0/\0".as_slice(), xmp.as_bytes()].concat();
+        let jpeg = [&[0xff, 0xd8, 0xff, 0xe1][..], &(body.len() as u16 + 2).to_be_bytes(), &body, &[0xff, 0xd9]].concat();
+        let p = std::env::temp_dir().join(format!("urval-meta-{}-{name}.jpg", std::process::id()));
+        std::fs::write(&p, jpeg).unwrap();
+        p
+    }
+
+    #[test]
+    fn a_picture_without_exif_time_is_dated_from_its_xmp_but_never_from_the_modify_date() {
+        // Så ser en fil ut som Photoshop sparat om: datumet finns bara i XMP.
+        let p = jpeg_with_xmp("elem", "<xmp:ModifyDate>2012-02-26T13:16:14+01:00</xmp:ModifyDate><photoshop:DateCreated>2010-05-19T16:50:47+01:00</photoshop:DateCreated>");
+        let m = read(&p, 1);
+        assert_eq!((m.capture_ns, m.estimated), (civil_ns(2010, 5, 19, 16, 50, 47), false));
+        let p = jpeg_with_xmp("attr", r#"<rdf:Description xmp:CreateDate="2010-05-19T16:51"/>"#);
+        assert_eq!(read(&p, 1).capture_ns, civil_ns(2010, 5, 19, 16, 51, 0));
+        let p = jpeg_with_xmp("modify", r#"<rdf:Description xmp:ModifyDate="2012-02-26T13:16:14"/>"#);
+        let m = read(&p, 1);
+        assert_eq!((m.capture_ns, m.estimated), (1, true));
+    }
     /// Början av filen ska ge samma EXIF-fält som hela filen (utom de som pekar förbi början, t.ex. MakerNote).
     /// `URVAL_RAW_DIRS="C:\a;D:\b" cargo test --release --lib exif_head -- --ignored --nocapture`
     #[test]

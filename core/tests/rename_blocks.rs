@@ -29,6 +29,7 @@ fn client_project_restart_and_extension_case() {
         ext_case: "lower".into(),
         restart_numbering: true,
         only: None,
+        subset: None,
     };
     let plan = rename::plan_with(&c, &dir, "{kund}-{projekt}-{datum:YYMMDD}-{löpnr:3}", 1, &opts).unwrap();
     assert!(plan.problems.is_empty(), "{:?}", plan.problems);

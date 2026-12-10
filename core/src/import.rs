@@ -327,7 +327,44 @@ fn adopt_scope(dir: &Path, recursive: bool, step: &(dyn Fn(usize) + Sync)) -> Re
         }
     }
     tx.commit().map_err(|e| e.to_string())?;
+    redate(&mut c, dir)?;
     Ok(Some(added))
+}
+
+/// En gång per fil utan tagningstid: den läses om, så att kataloger från före XMP-datumen också får rätt tidsordning.
+fn redate(c: &mut Connection, dir: &Path) -> Result<(), String> {
+    let rows: Vec<(i64, String, i64, i64)> = c
+        .prepare("SELECT id, dest_rel, capture_ns, mtime_ns FROM file WHERE state = 'committed' AND capture_estimated = 1 AND date_v = 0 AND duration_ms = 0")
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect())
+        .map_err(|e| e.to_string())?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let (mut read, mut found) = (vec![], vec![]);
+    for (id, rel, old, mt) in rows {
+        let path = dir.join(rel);
+        if !std::fs::metadata(&path).is_ok_and(|m| !volume::cloud_only(&m)) {
+            continue;
+        }
+        let m = meta::read(&path, mt);
+        if !m.estimated {
+            found.push((id, old, m.capture_ns));
+        }
+        read.push(id);
+    }
+    // Ansiktena och namnen flyttas före katalogen. Går det inte (filen är upptagen) görs allt om vid nästa öppning.
+    #[cfg(feature = "faces")]
+    if crate::faces::retime(dir, &found).is_err() {
+        return Ok(());
+    }
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    for (id, _, new) in found {
+        tx.execute("UPDATE file SET capture_ns = ?1, capture_estimated = 0 WHERE id = ?2", params![new, id]).map_err(|e| e.to_string())?;
+    }
+    for id in read {
+        tx.execute("UPDATE file SET date_v = 1 WHERE id = ?1", [id]).map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())
 }
 
 /// Läser metadata för nya filer på flera trådar (EXIF-läsningen är I/O- och avkodningsbunden: 4 000 filer tog minuter i följd).
@@ -777,4 +814,24 @@ pub fn report(c: &Connection, ids: &[i64]) -> Result<Vec<SourceReport>, String> 
             .map_err(|e| e.to_string())
         })
         .collect()
+}
+
+#[cfg(test)]
+mod redate_tests {
+    #[test]
+    fn a_file_cataloged_without_a_date_gets_it_from_its_xmp_when_the_folder_opens_again() {
+        let dir = std::env::temp_dir().join(format!("urval-redate-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let body = [b"http://ns.adobe.com/xap/1.0/\0".as_slice(), br#"<x photoshop:DateCreated="2010-05-19T16:50:47"/>"#].concat();
+        let jpeg = [&[0xff, 0xd8, 0xff, 0xe1][..], &(body.len() as u16 + 2).to_be_bytes(), &body, &[0xff, 0xd9]].concat();
+        std::fs::write(dir.join("a.jpg"), jpeg).unwrap();
+        super::adopt_local(&dir).unwrap();
+        // Så såg raden ut i en katalog från före 0.5.14.
+        crate::db::open(&dir).unwrap().execute("UPDATE file SET capture_ns = mtime_ns, capture_estimated = 1, date_v = 0", []).unwrap();
+        super::adopt_local(&dir).unwrap();
+        let row: (i64, bool) = crate::db::open(&dir).unwrap().query_row("SELECT capture_ns, capture_estimated FROM file", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(row, (crate::meta::civil_ns(2010, 5, 19, 16, 50, 47), false));
+    }
 }
