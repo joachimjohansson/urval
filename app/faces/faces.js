@@ -6,6 +6,8 @@
     e.append(...children);
     return e;
   };
+  // Delar som sätts ihop till en mening översätts var för sig (översättningslagret ser annars bara helheten).
+  const T = (s) => window.trText?.(s) ?? s;
   const button = (text, onclick, props = {}) => el('button', { type: 'button', textContent: text, onclick, ...props });
   const fail = (e) => toast(String(e), 8000);
 
@@ -183,7 +185,11 @@
   function paint() {
     const scroll = list.scrollTop;
     const shown = people.filter((g) => !skipped.has(g.uid));
-    note.textContent = `${shown.length ? 'Skriv ett namn för att sätta det på gruppens bilder. Kontrollera ansiktena först: förslagen kan vara fel.' : 'Inga grupper att visa än.'}${state.left ? ` ${state.left} bilder återstår att analysera; grupperna kan ändras tills det är klart.` : ''}${state.upgrade ? ` Den nya modellen räknar om ${state.upgrade} sparade ansikten. Namnen ligger kvar; förslagen blir kompletta när det är klart.` : ''}`;
+    note.textContent = [
+      T(shown.length ? 'Skriv ett namn för att sätta det på gruppens bilder. Kontrollera ansiktena först: förslagen kan vara fel.' : 'Inga grupper att visa än.'),
+      state.left && T(`${state.left} bilder återstår att analysera; grupperna kan ändras tills det är klart.`),
+      state.upgrade && T(`Den nya modellen räknar om ${state.upgrade} sparade ansikten. Namnen ligger kvar; förslagen blir kompletta när det är klart.`),
+    ].filter(Boolean).join(' ');
     // Räknar även dolda grupper: de är inte avgjorda bara för att de är gömda. Utsorterade och ignorerade ansikten
     // räknas inte alls: de ska inte namnges.
     const faces = people.filter((g) => !g.loose).flatMap((g) => g.faces), left = faces.filter((f) => !f.confirmed).length;
@@ -211,7 +217,7 @@
       const b = button('', (e) => {
         select(e, f, g, visible);
         if (!expanded) { open.add(g.uid); paint(); } else sync();
-      }, { className: `face${suggestion ? ' unsure' : ''}`, title: `${names.get(f.photo) ?? ''}\n${suggestion ? 'Förslag, inte bekräftat' : 'Ctrl-klick: flera. Skift-klick: en serie.'}\nDubbelklick: visa bara den bilden.` });
+      }, { className: `face${suggestion ? ' unsure' : ''}`, title: `${names.get(f.photo) ?? ''}\n${T(suggestion ? 'Förslag, inte bekräftat' : 'Ctrl-klick: flera. Skift-klick: en serie.')}\n${T('Dubbelklick: visa bara den bilden.')}` });
       b.ondblclick = () => showPhotos([f.photo]);
       b.setAttribute('aria-pressed', String(picked.has(key(f))));
       b.append(img);
@@ -220,15 +226,15 @@
     loadCrops(images);
 
     const count = new Set(g.faces.map((f) => f.photo)).size;
-    const faceCount = `${g.faces.length} ansikten`;
-    const what = g.loose ? `Utsorterade · ${faceCount}`
-      : g.other ? `Övriga ansikten · ${faceCount}`
-      : g.person ? `${g.person}${confirmed.length ? ` · ${confirmed.length} bekräftade` : '?'}${unsure.length ? ` · ${unsure.length} förslag` : ''}`
+    const faceCount = T(`${g.faces.length} ansikten`);
+    const what = g.loose ? `${T('Utsorterade')} · ${faceCount}`
+      : g.other ? `${T('Övriga ansikten')} · ${faceCount}`
+      : g.person ? `${g.person}${confirmed.length ? ` · ${T(`${confirmed.length} bekräftade`)}` : '?'}${unsure.length ? ` · ${T(`${unsure.length} förslag`)}` : ''}`
         : faceCount;
     const head = el('div', { className: 'row head' },
-      el('b', { textContent: `${what} · ${count} ${count === 1 ? 'bild' : 'bilder'}` }),
+      el('b', { textContent: `${what} · ${T(`${count} ${count === 1 ? 'bild' : 'bilder'}`)}` }),
       button('Visa bilderna', () => showPhotos(g.faces.map((f) => f.photo)), { className: 'quiet' }),
-      button(expanded ? 'Fäll ihop' : `Alla ${faceCount}`, () => { expanded ? open.delete(g.uid) : open.add(g.uid); paint(); }, { className: 'quiet' }));
+      button(expanded ? 'Fäll ihop' : `Alla ${g.faces.length} ansikten`, () => { expanded ? open.delete(g.uid) : open.add(g.uid); paint(); }, { className: 'quiet' }));
     const out = el('section', { className: kind(g) }, head);
     if (g.other && g.names.length) {
       const pick = el('select', { id: 'people-like' }, el('option', { value: '', textContent: 'Ingen, visa i tidsordning' }), ...g.names.map((n) => el('option', { value: n, textContent: n })));
@@ -262,7 +268,7 @@
       syncs.push(() => {
         const n = chosen().length;
         out.querySelectorAll('.face').forEach((b, i) => b.setAttribute('aria-pressed', String(picked.has(key(visible[i])))));
-        label.textContent = n ? `${n} ${n === 1 ? 'markerat' : 'markerade'}:` : 'Markera ansikten:';
+        label.textContent = n ? T(`${n} ${n === 1 ? 'markerat' : 'markerade'}:`) : 'Markera ansikten:';
         row.hidden = !n && !kind(g);
       });
       out.append(row);

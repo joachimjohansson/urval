@@ -61,10 +61,12 @@ try {
     New-Item -ItemType Directory -Force $models | Out-Null
     # Bara dagens modeller ska följa med; en tidigare modell kan ligga kvar sedan förra paketeringen.
     Get-ChildItem -LiteralPath $models -File | Remove-Item
-    # Apache 2.0 kräver att licensen följer med modellen.
-    $license = Join-Path $source 'AuraFace-LICENSE.txt'
-    if (-not (Test-Path -LiteralPath $license)) { throw "Licensen saknas: $license" }
-    Copy-Item -LiteralPath $license $models
+    # Apache 2.0 (AuraFace) och MIT (YuNet) kräver att licenstexten följer med modellen.
+    foreach ($l in 'AuraFace-LICENSE.txt', 'YuNet-LICENSE.txt') {
+        $license = Join-Path $source $l
+        if (-not (Test-Path -LiteralPath $license)) { throw "Licensen saknas: $license" }
+        Copy-Item -LiteralPath $license $models
+    }
     foreach ($m in @(
         @('face_detection_yunet_2023mar.onnx', '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4'),
         @('glintr100.onnx', 'a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60'))) {
