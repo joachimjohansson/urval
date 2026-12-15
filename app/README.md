@@ -89,6 +89,13 @@ Vid export till **Mapp på datorn** kan **Snabbinställning för sociala medier*
 - **Till DNG** i verktygsraden öppnar en dialog som visar hur många RAW-filer och hur stora de är. **Konvertera** startar, förloppet visar fil för fil och hur mycket som sparats (eller om filerna blev större), och **Stoppa** avbryter efter filen som håller på. Konverteringen gäller RAW-filerna för markerade bilder (eller alla som visas), med Adobe DNG Converter, förlustfritt och med förhandsvisning i full storlek. Varje DNG-fil kontrolleras mot originalet innan den används, märkningen följer med, och originalen flyttas till `RAW-original` i jobbet. Inga original tas bort.
 - Kräver Adobe DNG Converter: `winget install --id Adobe.DNGConverter`.
 
+## Ansiktsförslag
+Appen föreslår namn på personer i bilderna. Funktionen är avstängd tills du svarar ja på frågan i appen, och den är avsedd för egna privata bilder. Stäng av den för kunduppdrag.
+- Ansikten hittas med YuNet och känns igen med AuraFace. Avtrycken är biometriska uppgifter och sparas bara på den här datorn, utanför jobbmappen och utanför bildfilerna. **Glöm personen** tar bort en persons avtryck, och att stänga av funktionen raderar mappens avtryck.
+- Inget namn skrivs i en bild förrän du namnger en grupp.
+- Modellerna ligger inte i git. `package.ps1` kopierar dem från `URVAL_FACE_MODELS` (annars `C:\dev\urval-modeller`) och kontrollerar deras SHA-256. Licenstexten för AuraFace (Apache 2.0) följer med.
+- Utan modellerna går appen att bygga och köra, men ansiktsförslagen visar ett fel. `cargo test` hoppar över modelltesterna när `URVAL_FACE_MODELS` saknas.
+
 ## Skärpebedömning
 - **Skärpa** i statusraden slår på bedömningen för jobbet. Bilderna bedöms i bakgrunden med lägsta prioritet, så att bläddringen aldrig blir långsammare, och statusraden visar hur många som är kvar och hur många som är att granska.
 - Filtret **Skärpa → Att granska** visar flaggade bilder. Rutnätet märker dem *oskarp?*, och storbilden visar en streckad ruta runt den skarpaste regionen med säkerhet och förklaring.

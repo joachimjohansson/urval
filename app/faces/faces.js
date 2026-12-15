@@ -1,5 +1,4 @@
-// URVAL-FACES-BUILD
-// Ansiktsförslag. Läggs in i fönstret bara av det egna bygget (feature `faces`); den raden ovan stoppar publicering.
+// Ansiktsförslag. Läggs in i fönstret av app/src-tauri/src/main.rs.
 // Använder gränssnittets egna funktioner (app.js): invoke, toast, filt, changeFilter, refreshPhotos.
 (() => {
   const el = (tag, props = {}, ...children) => {

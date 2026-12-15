@@ -12,6 +12,8 @@ name = "fu"
 path = "src/main.rs"
 
 [features]
+# Ansiktsförslag är en del av programmet; flaggan finns kvar bara för att kunna bygga utan tract.
+default = ["faces"]
 faces = ["dep:tract-onnx"]
 
 [dependencies]

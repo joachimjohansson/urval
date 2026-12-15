@@ -1,5 +1,5 @@
 //! Ansiktsförslag i appen: köar analysen, grupperar över jobbets mappar och skriver bekräftade namn.
-//! Byggs bara med `--features faces`. Gränssnittet ligger i ../faces/faces.js.
+//! Ingår som standard (`faces` i Cargo.toml). Gränssnittet ligger i ../faces/faces.js.
 use crate::AppState;
 use serde::Serialize;
 use std::collections::HashMap;

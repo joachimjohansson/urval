@@ -1,4 +1,5 @@
-// Redigeringsläget för utseendet. Läggs in i fönstret bara av det egna bygget (feature `faces`).
+// URVAL-EDITOR-BUILD
+// Redigeringsläget för utseendet. Läggs in i fönstret bara av det egna bygget (feature `editor`, package.ps1 -Editor).
 // Ändringarna ligger ovanpå programmets CSS och sparas som en fil (urval-stil.css) att föra in i style.css.
 // Använder gränssnittets egna funktioner (app.js): $, invoke, toast.
 (() => {

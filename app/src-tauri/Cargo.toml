@@ -4,8 +4,10 @@ version = "0.1.0"
 edition = "2021"
 
 [features]
-# Ansiktsförslag: bara i det egna bygget (package.ps1 -Faces), aldrig i en release.
+default = ["faces"]
 faces = ["urval-core/faces"]
+# Utseendeläget (editor.js) är ett eget verktyg och följer aldrig med i en release (package.ps1 -Editor).
+editor = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

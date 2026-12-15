@@ -1,8 +1,9 @@
 ﻿# Bygger installationsprogrammet för Windows (NSIS) med ExifTool inbyggt.
 # ExifTool ligger inte i git: det kopieras från den lokala installationen (eller $env:FU_EXIFTOOL) vid varje bygge.
 # Spara som UTF-8 med BOM (Windows PowerShell 5.1).
-# -Faces bygger det egna programmet med ansiktsförslag: egen mapp, ingen uppdatering, aldrig publicerat.
-param([string] $SetVersion = '', [switch] $Faces)
+# Ansiktsförslagens modeller (YuNet, AuraFace) kopieras från $env:URVAL_FACE_MODELS (annars C:\dev\urval-modeller) och följer med.
+# -Editor lägger till utseendeläget (editor.js): ett eget verktyg, egen mapp, aldrig publicerat (release.ps1 vägrar det).
+param([string] $SetVersion = '', [switch] $Editor)
 $ErrorActionPreference = 'Stop'
 $app = $PSScriptRoot
 # Uppdateringarna signeras: nyckeln ligger i ~\.tauri och lösenordet i Windows Credential Manager (posten UrvalSigning,
@@ -37,7 +38,7 @@ try {
     $version = [version]($originalConfig | ConvertFrom-Json).version
     $next = if ($SetVersion) { $SetVersion } else { '{0}.{1}.{2}' -f $version.Major, $version.Minor, ($version.Build + 1) }
     $out = $target
-    if ($Faces) { $out = Join-Path $tauri 'target-faces' }
+    if ($Editor) { $out = Join-Path $tauri 'target-editor' }
     $bundleDir = Join-Path $out 'release\bundle\nsis'
     $installerName = "Urval_${next}_*-setup.exe"
     if ((Test-Path -LiteralPath $bundleDir) -and (Get-ChildItem -LiteralPath $bundleDir -Filter $installerName -File)) {
@@ -55,26 +56,24 @@ try {
     "ExifTool kopierat: {0} filer" -f @(Get-ChildItem $res -Recurse -File).Count
 
     $extra = @()
-    if ($Faces) {
-        $source = if ($env:URVAL_FACE_MODELS) { $env:URVAL_FACE_MODELS } else { 'C:\dev\urval-modeller' }
-        $models = Join-Path $tauri 'resources\faces'
-        New-Item -ItemType Directory -Force $models | Out-Null
-        # Bara dagens modeller ska följa med; en tidigare modell kan ligga kvar sedan förra paketeringen.
-        Get-ChildItem -LiteralPath $models -File | Remove-Item
-        # Apache 2.0 kräver att licensen följer med modellen.
-        $license = Join-Path $source 'AuraFace-LICENSE.txt'
-        if (-not (Test-Path -LiteralPath $license)) { throw "Licensen saknas: $license" }
-        Copy-Item -LiteralPath $license $models
-        foreach ($m in @(
-            @('face_detection_yunet_2023mar.onnx', '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4'),
-            @('glintr100.onnx', 'a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60'))) {
-            $file = Join-Path $source $m[0]
-            if (-not (Test-Path -LiteralPath $file)) { throw "Modellen saknas: $file" }
-            if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $m[1]) { throw "Fel innehåll i $file." }
-            Copy-Item -LiteralPath $file $models -Force
+    $source = if ($env:URVAL_FACE_MODELS) { $env:URVAL_FACE_MODELS } else { 'C:\dev\urval-modeller' }
+    $models = Join-Path $tauri 'resources\faces'
+    New-Item -ItemType Directory -Force $models | Out-Null
+    # Bara dagens modeller ska följa med; en tidigare modell kan ligga kvar sedan förra paketeringen.
+    Get-ChildItem -LiteralPath $models -File | Remove-Item
+    # Apache 2.0 kräver att licensen följer med modellen.
+    $license = Join-Path $source 'AuraFace-LICENSE.txt'
+    if (-not (Test-Path -LiteralPath $license)) { throw "Licensen saknas: $license" }
+    Copy-Item -LiteralPath $license $models
+    foreach ($m in @(
+        @('face_detection_yunet_2023mar.onnx', '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4'),
+        @('glintr100.onnx', 'a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60'))) {
+        $file = Join-Path $source $m[0]
+        if (-not (Test-Path -LiteralPath $file)) { throw "Modellen saknas: $file" }
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $m[1]) { throw "Fel innehåll i $file." }
+        Copy-Item -LiteralPath $file $models -Force
         }
-        $extra = @('--features', 'faces', '--config', 'src-tauri/tauri.faces.conf.json')
-    }
+    if ($Editor) { $extra = @('--features', 'editor') }
 
     $keyFile = Join-Path $env:USERPROFILE '.tauri\urval.key'
     if (-not (Test-Path -LiteralPath $keyFile)) { throw "Signeringsnyckeln för uppdateringar saknas ($keyFile)." }
@@ -85,7 +84,7 @@ try {
     [IO.File]::WriteAllText($override, (@{ version = $next } | ConvertTo-Json -Compress))
     Push-Location $app
     $oldTarget = $env:CARGO_TARGET_DIR
-    if ($Faces) { $env:CARGO_TARGET_DIR = $out }
+    if ($Editor) { $env:CARGO_TARGET_DIR = $out }
     try {
         # Tauri skriver informationsrader till stderr; resultatet avgörs av slutkoden.
         $ErrorActionPreference = 'Continue'
@@ -95,8 +94,8 @@ try {
 
     $built = Get-ChildItem -LiteralPath $bundleDir -Filter $installerName -File
     if (!$built) { throw "Installationsfilen för version $next hittades inte." }
-    if ($Faces) {
-        $own = Join-Path $bundleDir "Urval_${next}_x64-faces-setup.exe"
+    if ($Editor) {
+        $own = Join-Path $bundleDir "Urval_${next}_x64-editor-setup.exe"
         Move-Item -LiteralPath $built.FullName $own -Force
         $built = Get-Item -LiteralPath $own
     } elseif (!(Test-Path -LiteralPath ($built.FullName + '.sig'))) { throw 'Signaturfilen (.sig) för uppdateringen skapades inte.' }

@@ -16,9 +16,6 @@ use tauri::{http::Response, Emitter, Manager, State};
 mod duplicate_search;
 #[cfg(feature = "faces")]
 mod faces;
-// Beroendet finns kvar (behörigheten i capabilities kräver det) men registreras inte i ansiktsbygget.
-#[cfg(feature = "faces")]
-use tauri_plugin_updater as _;
 mod folder_view;
 mod register;
 mod import_cards;
@@ -1691,7 +1688,7 @@ fn open_issue_url(url: String) -> Result<(), String> {
 }
 
 /// Utseendeläget i det egna bygget: sparar ändringarna som en fil att föra in i programmet.
-#[cfg(feature = "faces")]
+#[cfg(feature = "editor")]
 #[tauri::command(async)]
 fn style_save(text: String, app: tauri::AppHandle) -> Result<String, String> {
     use tauri::Manager;
@@ -1711,13 +1708,12 @@ fn main() {
     let cache = cache::Cache::new(cache::default_dir(), 20 << 30).expect("kunde inte skapa cachemappen");
     let previews = Previews::new(cache, sched::Scheduler::default_threads(), preview::SCREEN_EDGE);
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
-    // Det egna ansiktsbygget söker inga uppdateringar: den offentliga versionen skulle ersätta det.
-    #[cfg(not(feature = "faces"))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(feature = "faces")]
     let builder = builder.on_page_load(|w, p| {
         if w.label() == "main" && matches!(p.event(), tauri::webview::PageLoadEvent::Finished) {
             let _ = w.eval(include_str!("../../faces/faces.js"));
+            #[cfg(feature = "editor")]
             let _ = w.eval(include_str!("../../editor/editor.js"));
         }
     });
@@ -1785,7 +1781,7 @@ fn main() {
             #[cfg(feature = "faces")] faces::faces_status, #[cfg(feature = "faces")] faces::faces_set, #[cfg(feature = "faces")] faces::faces_people,
             #[cfg(feature = "faces")] faces::faces_crops, #[cfg(feature = "faces")] faces::faces_name, #[cfg(feature = "faces")] faces::faces_exclude,
             #[cfg(feature = "faces")] faces::faces_delete_all, #[cfg(feature = "faces")] faces::faces_auto, #[cfg(feature = "faces")] faces::faces_forget,
-            #[cfg(feature = "faces")] style_save
+            #[cfg(feature = "editor")] style_save
         ])
         .run(tauri::generate_context!())
         .expect("kunde inte starta Urval");
