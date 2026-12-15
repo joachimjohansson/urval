@@ -564,3 +564,35 @@ dialog h2 + fieldset { border-top: 0; padding-top: 4px; }
 .crumb-menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 .crumb-menu p { margin: 4px 8px; }
 :root[data-theme="dark"] #edit input, :root[data-theme="dark"] #edit select, :root[data-theme="dark"] #edit textarea { border-color: var(--field-line); }
+
+/* Märkremsan: den som ändrar bilderna. Filterraden nedanför ändrar ingenting och ser därför annorlunda ut. */
+#quick-marks { gap: 4px; }
+#quick-marks .mark-flag { display: inline-flex; align-items: center; gap: 6px; }
+#quick-marks .mark-flag .ic { width: 13px; height: 13px; }
+.mark-sep { width: 1px; height: 18px; margin: 0 4px; background: var(--line); }
+#mark-stars, #mark-colors { display: inline-flex; align-items: center; }
+.mstar { padding: 4px 2px; background: none; color: var(--star-off); }
+.mstar:hover:not(:disabled) { background: none; color: var(--muted); }
+.mstar.on, .mstar.hov { color: var(--star); }
+.mstar:disabled { opacity: .45; }
+#mark-stars:hover .mstar:not(:disabled) { color: var(--star-off); }
+#mark-stars .mstar.hov:not(:disabled) { color: var(--star); }
+.msw { width: 16px; height: 16px; padding: 0; margin: 0 2px; border: 0; border-radius: 50%; }
+.msw.red { background: var(--red); } .msw.yellow { background: var(--yellow); } .msw.green { background: var(--green); }
+.msw.blue { background: var(--blue); } .msw.purple { background: var(--purple); }
+.msw:disabled { opacity: .35; }
+.msw[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
+#bar #quick-marks button.msw:hover:not(:disabled) { background: inherit; }
+.fb-label { color: var(--muted); font-size: var(--fs-s); }
+#filterbar .fb-group > .fb-label { margin-right: 4px; }
+details.more { margin: 8px 0; }
+details.more > summary { cursor: pointer; color: var(--muted); }
+body.nojob #filter-row { display: none; }
+#bar .msw { width: 16px; height: 16px; padding: 0; }
+#bar .msw.red { background: var(--red); } #bar .msw.yellow { background: var(--yellow); } #bar .msw.green { background: var(--green); }
+#bar .msw.blue { background: var(--blue); } #bar .msw.purple { background: var(--purple); }
+#bar .mstar { background: none; }
+#bar .mstar:not(:disabled) { color: var(--muted); }
+#bar .mstar.on, #bar .mstar.hov:not(:disabled) { color: var(--star); }
+#filterbar { gap: 6px 12px; }
+body.nojob #panel { display: none; }

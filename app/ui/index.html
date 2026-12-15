@@ -5,7 +5,7 @@
 <title>Urval</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="nojob">
   <!-- Ikoner (en familj, 1,6 px linje) för filterraden. -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-flag" viewBox="0 0 16 16"><path d="M3.5 14.5V2M3.5 2.5h8l-1.8 3.2 1.8 3.3h-8" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></symbol>
@@ -57,7 +57,14 @@
           <button id="cams-open">Kameror…</button>
           <button id="reg-open">Bildregistret…</button>
           <button id="live-open" aria-pressed="false" data-shortcut="live">Live…</button>
+          <button id="sharp-menu">Skärpebedömning: av</button>
           <button id="settings-open" data-shortcut="settings">Inställningar…</button>
+        </div>
+      </details>
+      <details>
+        <summary>Hjälp</summary>
+        <div class="menu-items">
+          <button id="help" data-shortcut="help" data-label="Hjälp och alla kortkommandon">Så fungerar Urval</button>
           <button id="update-check">Sök efter uppdatering…</button>
           <button id="about-open">Om Urval…</button>
         </div>
@@ -68,10 +75,18 @@
       <input id="dir" placeholder="Sökväg till bildmapp" spellcheck="false" aria-label="Mapp med bilder">
     </div>
     <button id="dir-refresh" data-shortcut="refresh" data-label="Läs om mappen" aria-label="Läs om mappen">↻</button>
-    <div id="quick-marks" class="group">
+    <div id="quick-marks" class="group" role="group" aria-label="Märk markerade bilder">
       <button id="to-grid" hidden data-shortcut="grid-view" data-label="Tillbaka till rutnätet">◀ Rutnät</button>
-      <button id="mark-pick" aria-pressed="false" disabled data-shortcut="tag-on" data-label="Växla vald flagga">Välj</button>
-      <button id="mark-reject" aria-pressed="false" disabled data-shortcut="reject" data-label="Växla avvisad flagga">Avvisa</button>
+      <button id="mark-pick" class="mark-flag" aria-pressed="false" disabled data-shortcut="tag-on" data-label="Växla vald flagga" title="Välj (P)"><svg class="ic"><use href="#i-flag"/></svg>Välj</button>
+      <button id="mark-reject" class="mark-flag" aria-pressed="false" disabled data-shortcut="reject" data-label="Växla avvisad flagga" title="Avvisa (X)"><svg class="ic"><use href="#i-x"/></svg>Avvisa</button>
+      <span class="mark-sep" aria-hidden="true"></span>
+      <span id="mark-stars" role="group" aria-label="Betyg">
+        <button class="mstar" data-rate="1" disabled title="1 stjärna (1)" aria-label="1 stjärna"><svg class="ic"><use href="#i-star"/></svg></button><button class="mstar" data-rate="2" disabled title="2 stjärnor (2)" aria-label="2 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button><button class="mstar" data-rate="3" disabled title="3 stjärnor (3)" aria-label="3 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button><button class="mstar" data-rate="4" disabled title="4 stjärnor (4)" aria-label="4 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button><button class="mstar" data-rate="5" disabled title="5 stjärnor (5)" aria-label="5 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button>
+      </span>
+      <span class="mark-sep" aria-hidden="true"></span>
+      <span id="mark-colors" role="group" aria-label="Färg">
+        <button class="msw red" data-color="red" aria-pressed="false" disabled title="Röd (6)" aria-label="Röd"></button><button class="msw yellow" data-color="yellow" aria-pressed="false" disabled title="Gul (7)" aria-label="Gul"></button><button class="msw green" data-color="green" aria-pressed="false" disabled title="Grön (8)" aria-label="Grön"></button><button class="msw blue" data-color="blue" aria-pressed="false" disabled title="Blå (9)" aria-label="Blå"></button><button class="msw purple" data-color="purple" aria-pressed="false" disabled title="Lila (Ctrl+5)" aria-label="Lila"></button>
+      </span>
     </div>
     <div id="side-toggles" class="group">
       <button id="toggle-left" class="icon" aria-pressed="true" data-shortcut="panel-left" data-label="Visa eller dölj mappar och filter" title="Mappar ( [ )" aria-label="Visa eller dölj mappar och filter"><svg class="ic"><use href="#i-side-l"/></svg></button>
@@ -89,26 +104,29 @@
   <div id="filter-row">
     <nav id="filterbar" aria-label="Filter" title="Filtren visar bara bilder som matchar; de ändrar inga bilder. Inget valt i en grupp = alla.">
     <input id="search" type="search" placeholder="Sök namn, kamera, text" spellcheck="false" aria-label="Sök" data-shortcut="search" data-label="Sök">
+    <span class="fb-label">Visa bara</span>
     <span class="fb-group seg" role="group" aria-label="Flagga">
-      <button data-f="flag" data-v="pick" aria-pressed="false" title="Valda" aria-label="Valda"><svg class="ic"><use href="#i-flag"/></svg></button>
-      <button data-f="flag" data-v="none" aria-pressed="false" title="Utan flagga" aria-label="Utan flagga"><svg class="ic"><use href="#i-flag-off"/></svg></button>
-      <button data-f="flag" data-v="reject" aria-pressed="false" title="Avvisade" aria-label="Avvisade"><svg class="ic"><use href="#i-x"/></svg></button>
+      <button data-f="flag" data-v="pick" aria-pressed="false">Valda</button>
+      <button data-f="flag" data-v="none" aria-pressed="false">Utan flagga</button>
+      <button data-f="flag" data-v="reject" aria-pressed="false">Avvisade</button>
     </span>
     <span class="fb-group" role="group" aria-label="Betyg">
+      <span class="fb-label">Betyg</span>
       <select id="f-rating-op" aria-label="Jämförelse för betyg"><option value="ge">≥</option><option value="eq">=</option><option value="le">≤</option></select>
       <button class="star" data-star="1" title="1 stjärna" aria-label="1 stjärna"><svg class="ic"><use href="#i-star"/></svg></button><button class="star" data-star="2" title="2 stjärnor" aria-label="2 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button><button class="star" data-star="3" title="3 stjärnor" aria-label="3 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button><button class="star" data-star="4" title="4 stjärnor" aria-label="4 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button><button class="star" data-star="5" title="5 stjärnor" aria-label="5 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button>
     </span>
     <span class="fb-group" role="group" aria-label="Färg">
+      <span class="fb-label">Färg</span>
       <button class="sw red" data-f="color" data-v="red" aria-pressed="false" title="Röd" aria-label="Röd"></button><button class="sw yellow" data-f="color" data-v="yellow" aria-pressed="false" title="Gul" aria-label="Gul"></button><button class="sw green" data-f="color" data-v="green" aria-pressed="false" title="Grön" aria-label="Grön"></button><button class="sw blue" data-f="color" data-v="blue" aria-pressed="false" title="Blå" aria-label="Blå"></button><button class="sw purple" data-f="color" data-v="purple" aria-pressed="false" title="Lila" aria-label="Lila"></button><button class="sw none" data-f="color" data-v="none" aria-pressed="false" title="Ingen färg" aria-label="Ingen färg"></button>
     </span>
     <span class="fb-group seg" role="group" aria-label="Typ">
       <button data-f="kind" data-v="photo" aria-pressed="false">Bilder</button><button data-f="kind" data-v="video" aria-pressed="false">Video</button>
     </span>
-    <span class="fb-group seg" role="group" aria-label="Skärpa">
-      <button data-f="sharp" data-v="flagged" aria-pressed="false" title="Skärpebedömningen har flaggat bilden">Oskarp?</button><button data-f="sharp" data-v="ok" aria-pressed="false" title="Bedömd och inte flaggad">Skarp</button>
+    <span class="fb-group seg" id="sharp-filter" role="group" aria-label="Skärpa" hidden>
+      <button data-f="sharp" data-v="flagged" aria-pressed="false" title="Skärpebedömningen har flaggat bilden">Kan vara oskarp</button><button data-f="sharp" data-v="ok" aria-pressed="false" title="Bedömd och inte flaggad">Skarp</button>
     </span>
     <span class="fb-end" title="">
-      <button id="filter-off" disabled title="Ta bort alla filter och sökningen">Filter av</button>
+      <button id="filter-off" disabled title="Ta bort alla filter och sökningen">Visa alla</button>
       <label>Sortera <select id="f-sort">
         <option value="time">Tid</option><option value="time-desc">Tid, nyast först</option><option value="name">Namn</option>
         <option value="rating">Betyg, högst först</option><option value="camera">Kamera</option>
@@ -175,10 +193,9 @@
     <span id="current"></span>
     <input id="zoom-range" type="range" min="120" max="360" step="10" value="200" aria-label="Miniatyrstorlek" title="Miniatyrstorlek">
     <button id="xmp" class="link" title="XMP-status">XMP</button>
-    <button id="queue" class="link" title="Uppladdning: kö och historik">Sändning</button>
+    <button id="queue" class="link" hidden title="Uppladdning: kö och historik">Sändning</button>
     <button id="live-stat" class="link live" hidden title="Live: ta emot från kameran">Live</button>
-    <button id="sharp" class="link" title="Skärpebedömning: klicka för att slå på eller av">Skärpa: av</button>
-    <button id="help" data-shortcut="help" data-label="Hjälp och alla kortkommandon">Hjälp</button>
+    <button id="sharp" class="link" hidden title="Skärpebedömning: klicka för att slå på eller av">Skärpa: av</button>
   </footer>
 
   <dialog id="import-dialog" aria-labelledby="import-title">
@@ -427,28 +444,17 @@
   <dialog id="exp" class="wide">
     <form method="dialog">
       <h2 id="exp-title">Exportera</h2>
-      <div class="row ren-inputs">
-        <label>Leverera till <select id="exp-target"><option value="">Mapp på datorn</option></select></label>
-        <button type="button" id="exp-dests" class="end">Mottagare…</button>
-        <label class="grow" id="exp-dest-row">Leveransmapp <input id="exp-dest" placeholder="t.ex. D:\Leverans\Andersson" spellcheck="false"></label>
-        <label class="check" id="exp-resend-row" hidden><input type="checkbox" id="exp-resend"> Skicka igen det som redan skickats (ersätter filerna på servern)</label>
-      </div>
-      <div class="row ren-inputs">
-        <label>Mottagarprofil <select id="exp-profile"><option value="">Ingen profil</option></select></label>
-        <label class="grow">Rättelse vid omsändning <input id="exp-correct" placeholder="tomt = ingen rättelse, t.ex. spelling of name" spellcheck="false"></label>
-      </div>
-      <p id="exp-profile-note" class="muted" hidden></p>
+      <fieldset class="row">
+        <legend>Vilka bilder</legend>
+        <label><input type="radio" name="exp-scope" value="sel" id="exp-sel"> <span id="exp-sel-label">Markerade</span></label>
+        <label><input type="radio" name="exp-scope" value="view" id="exp-view" checked> <span id="exp-view-label">Alla som visas</span></label>
+      </fieldset>
       <div id="exp-social-row" class="row ren-inputs">
         <label>Snabbinställning för sociala medier
           <select id="exp-social" aria-describedby="exp-social-note"><option value="">Egen export</option></select>
         </label>
         <p id="exp-social-note" class="muted" hidden></p>
       </div>
-      <fieldset class="row">
-        <legend>Vilka bilder</legend>
-        <label><input type="radio" name="exp-scope" value="sel" id="exp-sel"> <span id="exp-sel-label">Markerade</span></label>
-        <label><input type="radio" name="exp-scope" value="view" id="exp-view" checked> <span id="exp-view-label">Alla som visas</span></label>
-      </fieldset>
       <div class="row ren-inputs">
         <label>Format <select id="exp-mode"><option value="jpeg">JPEG</option><option value="original">Originalfiler</option></select></label>
         <label>Långsida <select id="exp-size"><option value="0">Full storlek</option><option value="3000">3000 px</option><option value="2048" selected>2048 px</option><option value="1600">1600 px</option><option value="1080">1080 px</option></select></label>
@@ -456,6 +462,19 @@
         <label class="check" title="Bilden och placeringen väljs under Inställningar"><input type="checkbox" id="exp-watermark"> Vattenmärke</label>
       </div>
       <p id="exp-manual-help" class="muted">JPEG: en fil per bild i sRGB, med EXIF och med bildtext, nyckelord, kreatör och upphovsrätt som IPTC och XMP. För RAW används kamerans inbäddade bild om den är stor nog, annars avkodas RAW-filen (neutral tolkning, inte kamerans bildstil). Originalfiler: kopior med texten inbäddad, RAW med XMP-fil. Originalen i jobbet ändras aldrig och inget skrivs över.</p>
+      <div class="row ren-inputs">
+        <label>Leverera till <select id="exp-target"><option value="">Mapp på datorn</option></select></label>
+        <button type="button" id="exp-dests" class="end">Mottagare…</button>
+        <label class="grow" id="exp-dest-row">Leveransmapp <input id="exp-dest" placeholder="t.ex. D:\Leverans\Andersson" spellcheck="false"></label>
+        <label class="check" id="exp-resend-row" hidden><input type="checkbox" id="exp-resend"> Skicka igen det som redan skickats (ersätter filerna på servern)</label>
+      </div>
+      <details class="more"><summary>Fler val: mottagarprofil och rättelse</summary>
+      <div class="row ren-inputs">
+        <label>Mottagarprofil <select id="exp-profile"><option value="">Ingen profil</option></select></label>
+        <label class="grow">Rättelse vid omsändning <input id="exp-correct" placeholder="tomt = ingen rättelse, t.ex. rättstavning av namnet" spellcheck="false"></label>
+      </div>
+      <p id="exp-profile-note" class="muted" hidden></p>
+      </details>
       <p id="exp-summary"></p>
       <ul id="exp-problems" class="problems"></ul>
       <progress id="exp-progress" max="1" value="0" hidden></progress>

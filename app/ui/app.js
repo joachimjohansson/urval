@@ -67,6 +67,14 @@ function status() {
     $(id).disabled = !marked.length || jobOpening;
     $(id).setAttribute('aria-pressed', String(marked.length > 0 && marked.every((photo) => photo.flag === flag)));
   }
+  const none = !marked.length || jobOpening;
+  const rating = marked.length && marked.every((photo) => photo.rating === marked[0].rating) ? marked[0].rating : -1;
+  for (const b of document.querySelectorAll('.mstar')) { b.disabled = none; b.classList.toggle('on', +b.dataset.rate <= rating); }
+  for (const b of document.querySelectorAll('.msw')) {
+    b.disabled = none;
+    b.setAttribute('aria-pressed', String(marked.length > 0 && marked.every((photo) => photo.color === b.dataset.color)));
+  }
+  document.body.classList.toggle('nojob', !jobVersion);
   $('select-all').disabled = jobOpening || mode !== 'grid' || !view.length;
   $('trash-open').disabled = jobOpening || trashBusy || !all.some((photo) => photo.flag === 'reject');
   if (document.body.classList.contains('cinema')) cineBar();
@@ -1598,6 +1606,13 @@ async function pollImportCards() {
   finally { cardPollBusy = false; }
 }
 
+// Märkremsan: samma stjärna eller färg igen tar bort den, som tangenterna.
+for (const b of document.querySelectorAll('.mstar')) {
+  b.onclick = () => { b.blur(); const n = +b.dataset.rate; mark({ rating: targets().every((p) => p.rating === n) ? 0 : n }); };
+  b.onmouseenter = () => { for (const o of document.querySelectorAll('.mstar')) o.classList.toggle('hov', +o.dataset.rate <= +b.dataset.rate); };
+  b.onmouseleave = () => { for (const o of document.querySelectorAll('.mstar')) o.classList.remove('hov'); };
+}
+for (const b of document.querySelectorAll('.msw')) b.onclick = () => { b.blur(); mark({ color: b.dataset.color }); };
 $('mark-pick').onclick = () => toggleFlag('pick');
 $('mark-reject').onclick = () => toggleFlag('reject');
 $('select-all').onclick = () => selectWhere(() => true);
@@ -3282,19 +3297,23 @@ function sharpShow() {
   const flagged = all.filter((p) => p.sharp?.flagged).length;
   b.textContent = !sharpOn ? 'Skärpa: av' : `Skärpa: ${sharpLeft ? `${sharpLeft} kvar · ` : ''}${flagged} att granska`;
   b.classList.toggle('warn', sharpOn && flagged > 0);
+  b.hidden = !sharpOn; // i statusraden bara när bedömningen körs; på och av finns i Verktyg
+  $('sharp-filter').hidden = !sharpOn;
+  $('sharp-menu').textContent = sharpOn ? 'Skärpebedömning: på' : 'Skärpebedömning: av';
 }
 async function sharpRefresh() {
   try { ({ enabled: sharpOn, left: sharpLeft } = await invoke('sharp_status')); } catch { return; }
   sharpShow();
 }
-$('sharp').onclick = async (e) => {
-  e.currentTarget.blur();
-  if (!all.length) return;
+$('sharp-menu').onclick = (e) => { e.currentTarget.closest('details').open = false; sharpToggle(); };
+$('sharp').onclick = (e) => { e.currentTarget.blur(); sharpToggle(); };
+async function sharpToggle() {
+  if (!all.length) return toast('Öppna en mapp först.');
   const on = !sharpOn;
   if (on && !await confirm('Slå på skärpebedömning för jobbet? Bilderna bedöms i bakgrunden när inget annat behöver datorn. Bedömningen flaggar bara bilder att granska; den ändrar aldrig betyg, val eller avvisning.')) return;
   try { ({ enabled: sharpOn, left: sharpLeft } = await invoke('set_sharp', { on })); } catch (err) { fail(String(err)); }
   sharpShow();
-};
+}
 window.__TAURI__.event.listen('sharp-result', (e) => {
   const [id, s, left] = e.payload;
   sharpLeft = left;
