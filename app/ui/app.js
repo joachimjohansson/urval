@@ -689,9 +689,25 @@ document.addEventListener('keydown', (e) => {
 });
 
 // Hjälpens tabell visar de gällande tangenterna, och där ändras de.
+// De vanligaste tangenterna först; hela listan ligger under en egen rubrik.
+const COMMON_KEYS = ['next', 'preview', 'close', 'tag-on', 'reject', 'rate1', 'color1', 'zoom', 'sel-all', 'view-all', 'rename', 'export', 'search', 'help'];
+const KEY_MODE = { grid: 'i rutnätet', loupe: 'i stor bild' };
+function keyRow(t, a) {
+  const r = t.insertRow();
+  const keys = el('th', 'kbd', a.keys.map(keyLabel).join(', ') || '–');
+  const change = el('button', 'link', 'Ändra');
+  change.type = 'button';
+  change.onclick = () => recordKey(a, keys);
+  const label = el('td', '', a.label);
+  if (KEY_MODE[a.when]) label.append(' ', el('span', 'muted', KEY_MODE[a.when])); // samma tangent kan betyda olika saker i rutnätet och i stor bild
+  r.append(keys, label);
+  r.insertCell().append(change);
+}
 function renderKeys() {
-  const t = $('keys-table');
+  const top = $('keys-top'), t = $('keys-table');
+  top.replaceChildren();
   t.replaceChildren();
+  for (const id of COMMON_KEYS) { const a = KEYS.find((k) => k.id === id); if (a) keyRow(top, a); }
   let group = '';
   for (const a of KEYS.filter((a) => !a.hidden)) {
     if (a.group !== group) {
@@ -700,13 +716,7 @@ function renderKeys() {
       th.colSpan = 3;
       t.insertRow().append(th);
     }
-    const r = t.insertRow();
-    const keys = el('th', 'kbd', a.keys.map(keyLabel).join(', ') || '–');
-    const change = el('button', 'link', 'Ändra');
-    change.type = 'button';
-    change.onclick = () => recordKey(a, keys);
-    r.append(keys, el('td', '', a.label));
-    r.insertCell().append(change);
+    keyRow(t, a);
   }
 }
 function saveKeys(custom) {
@@ -914,7 +924,19 @@ function renderRecentFolders() {
     return button;
   }) : [el('p', 'menu-empty', 'Inga senaste mappar')]));
 }
+function renderTreeRecent() {
+  const box = $('tree-recent');
+  box.hidden = !recentFolders.length;
+  box.replaceChildren(el('h3', 'pane-sub', 'Senaste'), ...recentFolders.slice(0, 4).map((path) => {
+    const b = el('button', 'recent-row', filename(path.replace(/[\\/]+$/, '')) || path);
+    b.type = 'button';
+    b.title = path;
+    b.onclick = () => openJob(path);
+    return b;
+  }));
+}
 renderRecentFolders();
+renderTreeRecent();
 
 // ---------- sidopaneler som fälls in och ut ----------
 const folded = { left: false, right: false };
@@ -1140,6 +1162,7 @@ async function openJob(d, { resetView = false, keepPlace = false } = {}) {
   if (recentFolders[0] !== d) {
     recentFolders = [d, ...recentFolders.filter((path) => path !== d)].slice(0, 8);
     localStorage.setItem('recent-folders', JSON.stringify(recentFolders));
+    renderTreeRecent();
     renderRecentFolders();
   }
   pre.clear(); fulls.clear();
@@ -1242,6 +1265,13 @@ applyTheme();
 invoke('set_camera_look', { on: settings.cameraLook });
 
 $('settings-open').onclick = (e) => { e.currentTarget.blur(); openSettings(); };
+function settingsTab(name) {
+  const form = $('settings').querySelector('form');
+  for (const f of form.querySelectorAll('fieldset')) f.hidden = (f.dataset.tab ?? 'faces') !== name; // ansiktsdelen läggs till av faces.js
+  for (const b of $('settings-tabs').children) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+  $('settings-tabs').querySelector('[data-tab="faces"]').hidden = ![...form.querySelectorAll('fieldset')].some((f) => !f.dataset.tab);
+}
+$('settings-tabs').onclick = (e) => { if (e.target.dataset?.tab) settingsTab(e.target.dataset.tab); };
 function openSettings(part) {
   invoke('codes_get').then((t) => { $('codes-text').value = t; $('codes-status').textContent = ''; });
   invoke('watermark_get').then(wmShow);
@@ -1251,8 +1281,8 @@ function openSettings(part) {
   $('camera-look').checked = settings.cameraLook;
   f.elements['dng-preview'].value = settings.dngPreview;
   $('dng-lossy').checked = settings.dngLossy;
+  settingsTab($(`settings-${part}`)?.dataset.tab ?? 'general');
   $('settings').showModal();
-  if (part) $(`settings-${part}`)?.scrollIntoView();
 }
 $('settings').querySelector('form').onchange = async (e) => {
   const el = e.target;
@@ -1285,6 +1315,7 @@ function paintFilterbar() {
   for (const b of document.querySelectorAll('#filterbar .star')) b.classList.toggle('on', +b.dataset.star <= filt.rating);
   $('f-rating-op').value = filt.ratingOp;
   $('filter-off').disabled = !filterActive();
+  $('filter-toggle').classList.toggle('active', filterActive());
 }
 function changeFilter(fn) { fn(); paintFilterbar(); applyFilter(); }
 for (const b of document.querySelectorAll('#filterbar [data-f]')) {
@@ -1301,6 +1332,10 @@ function clearFilters() {
 }
 // Filter av tar bort alla filter och sökningen men behåller sorteringen.
 function resetFilters() { changeFilter(clearFilters); }
+$('filter-toggle').onclick = (e) => {
+  const open = $('filterbar').classList.toggle('open');
+  e.currentTarget.setAttribute('aria-expanded', String(open));
+};
 $('filter-off').onclick = (e) => { e.currentTarget.blur(); resetFilters(); };
 $('empty-reset').onclick = resetFilters;
 // Kom igång visas när ingen mapp är öppen.
@@ -1328,7 +1363,10 @@ async function renderRegister() {
     regRoots = roots;
     $('reg-roots').replaceChildren(...s.roots.map((r) => {
       const row = el('li', '');
-      row.append(el('span', '', r.dir));
+      const shown = r.dir.length > 56 ? `${r.dir.slice(0, 22)}…${r.dir.slice(-32)}` : r.dir; // hela sökvägen finns som tips
+      const dir = el('span', '', shown);
+      dir.title = r.dir;
+      row.append(dir);
       if (r.recursive) row.append(el('span', 'muted', 'med undermappar'));
       if (!r.connected) row.append(el('span', 'muted', 'inte inkopplad'));
       const remove = el('button', '', 'Ta ur listan');
@@ -2566,6 +2604,15 @@ $('ren-build').onclick = () => {
   $('ren-template').dispatchEvent(new Event('input'));
 };
 
+for (const b of document.querySelectorAll('#ren-chips button')) {
+  b.onclick = () => {
+    const i = $('ren-template');
+    const from = i.selectionStart ?? i.value.length;
+    i.setRangeText(b.dataset.v, from, i.selectionEnd ?? from, 'end');
+    i.focus();
+    i.dispatchEvent(new Event('input'));
+  };
+}
 async function renPreview() {
   let p;
   try { p = await invoke('rename_preview', renArgs()); } catch (e) {

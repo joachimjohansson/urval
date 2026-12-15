@@ -54,9 +54,9 @@
         <summary>Verktyg</summary>
         <div class="menu-items">
           <button id="duplicates-open" disabled>Hitta dubbletter…</button>
-          <button id="cams-open">Kameror…</button>
+          <button id="cams-open">Kamerornas klockor…</button>
           <button id="reg-open">Bildregistret…</button>
-          <button id="live-open" aria-pressed="false" data-shortcut="live">Live…</button>
+          <button id="live-open" aria-pressed="false" data-shortcut="live">Ta emot från kameran…</button>
           <button id="sharp-menu">Skärpebedömning: av</button>
           <button id="settings-open" data-shortcut="settings">Inställningar…</button>
         </div>
@@ -74,7 +74,7 @@
       <nav id="crumbs" aria-label="Sökväg" hidden></nav>
       <input id="dir" placeholder="Sökväg till bildmapp" spellcheck="false" aria-label="Mapp med bilder">
     </div>
-    <button id="dir-refresh" data-shortcut="refresh" data-label="Läs om mappen" aria-label="Läs om mappen">↻</button>
+    <button id="dir-refresh" data-shortcut="refresh" data-label="Läs om mappen" aria-label="Läs om mappen">↻ Läs om</button>
     <div id="quick-marks" class="group" role="group" aria-label="Märk markerade bilder">
       <button id="to-grid" hidden data-shortcut="grid-view" data-label="Tillbaka till rutnätet">◀ Rutnät</button>
       <button id="mark-pick" class="mark-flag" aria-pressed="false" disabled data-shortcut="tag-on" data-label="Växla vald flagga" title="Välj (P)"><svg class="ic"><use href="#i-flag"/></svg>Välj</button>
@@ -104,6 +104,7 @@
   <div id="filter-row">
     <nav id="filterbar" aria-label="Filter" title="Filtren visar bara bilder som matchar; de ändrar inga bilder. Inget valt i en grupp = alla.">
     <input id="search" type="search" placeholder="Sök namn, kamera, text" spellcheck="false" aria-label="Sök" data-shortcut="search" data-label="Sök">
+    <button id="filter-toggle" type="button" aria-expanded="false" title="Visa eller dölj filtren">Filter</button>
     <span class="fb-label">Visa bara</span>
     <span class="fb-group seg" role="group" aria-label="Flagga">
       <button data-f="flag" data-v="pick" aria-pressed="false">Valda</button>
@@ -137,7 +138,7 @@
 
   <div id="body">
     <aside id="left" aria-label="Mappar">
-      <section id="tree-pane"><h2 class="pane-title">Mappar</h2><div id="tree" role="tree" aria-label="Mappar"></div></section>
+      <section id="tree-pane"><h2 class="pane-title">Mappar</h2><div id="tree-recent" hidden></div><div id="tree" role="tree" aria-label="Mappar"></div></section>
     </aside>
     <main>
       <div id="grid" tabindex="-1" role="listbox" aria-multiselectable="true" aria-label="Bilder"><div id="spacer"></div></div>
@@ -371,7 +372,11 @@
           <label><input type="checkbox" id="ren-b-date" checked> datum</label>
           <button type="button" id="ren-build">Bygg mallen</button>
         </div>
-      </details>      <p class="muted">Fält: {kund} {projekt} {datum} {datum:YYMMDD} {datum:DD MMMM YYYY} {tid} {jobb} {kamera} {original} {löpnr:4}. Numren följer jobbets ordning. RAW och JPEG från samma tagning får samma nummer, och XMP-filerna följer med.</p>
+      </details>      <p class="muted">Klicka på ett fält för att lägga in det i mallen.</p>
+      <div id="ren-chips" class="chips">
+        <button type="button" data-v="{kund}">{kund}</button><button type="button" data-v="{projekt}">{projekt}</button><button type="button" data-v="{datum}">{datum}</button><button type="button" data-v="{tid}">{tid}</button><button type="button" data-v="{jobb}">{jobb}</button><button type="button" data-v="{kamera}">{kamera}</button><button type="button" data-v="{original}">{original}</button><button type="button" data-v="{löpnr:4}">{löpnr:4}</button>
+      </div>
+      <p class="muted">Numren följer jobbets ordning. RAW och JPEG från samma tagning får samma nummer, och XMP-filerna följer med.</p>
       <p id="ren-example" class="ren-example" hidden></p>
       <p id="ren-summary"></p>
       <ul id="ren-problems"></ul>
@@ -379,7 +384,7 @@
       <div class="row">
         <button type="button" id="ren-undo">Ångra senaste namnbyte</button>
         <span class="grow"></span>
-        <button value="cancel">Stäng</button>
+        <button value="cancel">Avbryt</button>
         <button type="button" id="ren-run" class="primary">Byt namn</button>
       </div>
     </form>
@@ -556,7 +561,8 @@
       </ol>
       <h3>Kortkommandon</h3>
       <p class="muted">Klicka på Ändra och tryck den nya tangenten.</p>
-      <table class="keys" id="keys-table"></table>
+      <table class="keys" id="keys-top"></table>
+      <details class="more"><summary>Alla kortkommandon</summary><table class="keys" id="keys-table"></table></details>
       <p class="muted">Märkningen gäller de markerade bilderna, eller bilden som visas. RAW och JPEG från samma bild märks tillsammans.</p>
       <div class="row foot"><button type="button" id="keys-reset">Återställ standard</button><span class="grow"></span><button value="close">Stäng</button></div>
     </form>
@@ -564,22 +570,25 @@
   <dialog id="settings">
     <form method="dialog">
       <h2>Inställningar</h2>
-      <fieldset>
+      <div id="settings-tabs" role="tablist" aria-label="Inställningar">
+        <button type="button" role="tab" data-tab="general">Allmänt</button><button type="button" role="tab" data-tab="images">Bilder</button><button type="button" role="tab" data-tab="marking">Märkning</button><button type="button" role="tab" data-tab="delivery">Leverans</button><button type="button" role="tab" data-tab="faces">Ansikten</button>
+      </div>
+      <fieldset data-tab="general">
         <legend>Språk</legend>
         <select id="lang-select" aria-label="Språk"></select>
       </fieldset>
-      <fieldset>
+      <fieldset data-tab="general">
         <legend>Utseende</legend>
         <label class="check"><input type="radio" name="theme" value="dark"> Mörkt</label>
         <label class="check"><input type="radio" name="theme" value="light"> Ljust</label>
         <label class="check"><input type="radio" name="theme" value="system"> Följ Windows</label>
       </fieldset>
-      <fieldset>
+      <fieldset data-tab="images">
         <legend>RAW</legend>
         <label class="check"><input type="checkbox" id="camera-look"> Kamerans färger för RAW</label>
         <p class="muted">RAW-filer som avkodas, i 100 % och vid JPEG-export, får samma färger som förhandsvisningen: kamerans bildstil, filmsimulering eller Lightrooms justering i en DNG. Avbockad ger LibRaws neutrala tolkning.</p>
       </fieldset>
-      <fieldset>
+      <fieldset data-tab="images">
         <legend>DNG</legend>
         <label class="check"><input type="radio" name="dng-preview" value="full"> Förhandsvisning i full storlek</label>
         <label class="check"><input type="radio" name="dng-preview" value="medium"> Mellanstor förhandsvisning</label>
@@ -587,7 +596,7 @@
         <label class="check"><input type="checkbox" id="dng-lossy"> Förlustig komprimering</label>
         <p class="muted">Ger betydligt mindre filer men kastar information för gott (8 bitar, ingen full RAW-data). Lämpligt för arkivbilder, inte för bilder som ska redigeras. Originalen flyttas alltid till RAW-original och tas aldrig bort.</p>
       </fieldset>
-      <fieldset id="settings-stamp">
+      <fieldset id="settings-stamp" data-tab="marking">
         <legend>Upphovsrätt och bildtext</legend>
         <p class="muted">När ett namn är sparat skrivs fotograf, upphovsrätt och förbud mot AI-träning in på alla bilder i varje mapp du öppnar eller importerar. Andra uppgifter skrivs över och antecknas i mappens .urval\ersatta-uppgifter.txt. Tomt namn stänger av.</p>
         <label>Ditt namn <input id="stamp-name" maxlength="100"></label>
@@ -597,13 +606,13 @@
         <p class="muted">Bildtexter som du skrivit själv rörs inte.</p>
         <div class="row"><span class="grow muted" id="stamp-status"></span><button type="button" id="stamp-save">Spara upphovsrätten</button></div>
       </fieldset>
-      <fieldset id="settings-codes">
+      <fieldset id="settings-codes" data-tab="marking">
         <legend>Kodersättningar</legend>
         <p class="muted">Skriv <b>\kod\</b> i en text, t.ex. <b>\10\</b>, så byts den mot kodens text när den sparas. En kod per rad: koden, en tabb eller =, och texten. Photo Mechanics kodfiler kan läsas in som de är.</p>
         <textarea id="codes-text" rows="6" spellcheck="false" placeholder="10=Zlatan Ibrahimović&#10;MFF=Malmö FF"></textarea>
         <div class="row"><button type="button" id="codes-load">Läs in fil…</button><span class="grow muted" id="codes-status"></span><button type="button" id="codes-save">Spara koderna</button></div>
       </fieldset>
-      <fieldset id="settings-watermark">
+      <fieldset id="settings-watermark" data-tab="delivery">
         <legend>Vattenmärke</legend>
         <p class="muted">En PNG-bild, gärna med genomskinlig bakgrund. Den läggs på JPEG-bilderna när Vattenmärke är ibockat i exporten, eller i en mottagarprofil.</p>
         <div class="row"><button type="button" id="wm-pick">Välj PNG…</button><span class="grow muted" id="wm-file">Ingen bild vald</span></div>
@@ -631,7 +640,7 @@
       <label class="indent">Ortnamn på <select id="gps-lang"><option value="en">engelska (Gothenburg, Sweden)</option><option value="sv">svenska (Göteborg, Sverige)</option></select></label>
       <p class="muted indent">Ortnamnen hämtas från OpenStreetMap: bildernas ungefärliga position skickas dit, en gång per kilometer.</p>
       <p class="muted" id="gps-status"></p>
-      <div class="row"><span class="grow"></span><button type="button" id="gps-close">Stäng</button><button id="gps-run" class="primary">Lägg till position</button></div>
+      <div class="row"><span class="grow"></span><button type="button" id="gps-close">Avbryt</button><button id="gps-run" class="primary">Lägg till position</button></div>
     </form>
   </dialog>
   <dialog id="replace">
@@ -646,7 +655,7 @@
       <label class="check"><input type="radio" name="rep-scope" value="view"> Alla bilder som visas</label>
       <label class="check"><input type="checkbox" id="rep-case" checked> Strunta i versaler och gemener</label>
       <p class="muted" id="rep-status"></p>
-      <div class="row"><span class="grow"></span><button type="button" id="rep-close">Stäng</button><button id="rep-run" class="primary">Ersätt</button></div>
+      <div class="row"><span class="grow"></span><button type="button" id="rep-close">Avbryt</button><button id="rep-run" class="primary">Ersätt</button></div>
     </form>
   </dialog>
   <dialog id="register">
@@ -666,7 +675,7 @@
   </dialog>
   <dialog id="cams">
     <form method="dialog">
-      <h2>Kameror och klockor</h2>
+      <h2>Kamerornas klockor</h2>
       <p class="muted">Korrigeringen ändrar bara ordningen i jobbet. Originalfilerna rörs inte.</p>
       <table><thead><tr><th>Kamera</th><th>Bilder</th><th>Korrigering (s)</th></tr></thead><tbody id="cams-rows"></tbody></table>
       <div class="row"><button value="cancel">Avbryt</button><button value="apply" class="primary">Använd</button></div>

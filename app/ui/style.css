@@ -596,3 +596,21 @@ body.nojob #filter-row { display: none; }
 #bar .mstar.on, #bar .mstar.hov:not(:disabled) { color: var(--star); }
 #filterbar { gap: 6px 12px; }
 body.nojob #panel { display: none; }
+
+/* Inställningarnas flikar, namnbytets fält, senaste mappar och smalt filterfält */
+#settings-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+#settings-tabs button { background: none; color: var(--muted); }
+#settings-tabs button[aria-selected="true"] { background: var(--ink); color: var(--ink-text); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
+.chips button { padding: 2px 8px; font-size: var(--fs-s); }
+.pane-sub { margin: 0; padding: 6px 12px 2px; font-size: var(--fs-s); font-weight: 600; color: var(--muted); }
+#tree-recent { flex: none; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+#tree-recent .recent-row { display: block; width: 100%; text-align: left; padding: 3px 12px; background: none; border: 0; border-radius: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tree-recent .recent-row:hover { background: var(--btn); }
+#bar button:disabled { opacity: .6; }
+#filter-toggle { display: none; }
+#filter-toggle.active { background: var(--ink); color: var(--ink-text); }
+@media (max-width: 1100px) {
+  #filter-toggle { display: inline-flex; }
+  #filterbar:not(.open) > .fb-group, #filterbar:not(.open) > .fb-label { display: none; }
+}
