@@ -20,7 +20,7 @@
     #people-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px 24px; background: var(--bg); }
     #people-list section { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; background: var(--dialog); }
     #people-list .row { justify-content: flex-start; flex-wrap: wrap; }
-    #people-list .head b { margin-right: auto; font-size: 15px; }
+    #people-list .head b { margin-right: auto; font-size: var(--fs); }
     #people-list input { width: 220px; }
     #people-list .push { margin-left: auto; }
     #people-list > button { align-self: flex-start; }

@@ -221,7 +221,7 @@ dialog table.keys td { color: var(--muted); padding: 4px 0; }
 .badge .soft { color: var(--star); }
 /* Hjälpens tabell över kortkommandon */
 table.keys th.grp { padding-top: 12px; color: var(--text); }
-table.keys th.kbd { font-family: ui-monospace, Consolas, monospace; }
+table.keys th.kbd { font-family: ui-monospace, Consolas, monospace; font-weight: 500; }
 #help-dlg { width: min(680px, 92vw); }
 table.keys button.link { background: none; border: 0; padding: 0 4px; color: var(--accent); }
 table.keys button.link:hover { text-decoration: underline; background: none; }
@@ -499,6 +499,7 @@ h3, #help-dlg h3, #panel h2 { font-size: var(--fs); }
 #filterbar .sw.blue { background: var(--blue); } #filterbar .sw.purple { background: var(--purple); } #filterbar .sw.none { background: none; border: 1px solid var(--muted); }
 #filterbar .sw[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
 .fb-end { display: flex; gap: 12px; align-items: center; margin-left: auto; }
+.fb-end label { font-size: var(--fs-s); }
 #filter-off:disabled { visibility: hidden; }
 #f-sort { border-color: transparent; background: var(--btn); color: var(--text); }
 body.expanded #filter-row { display: none; }
@@ -603,9 +604,9 @@ body.nojob #panel { display: none; }
 #settings-tabs button[aria-selected="true"] { background: var(--ink); color: var(--ink-text); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
 .chips button { padding: 2px 8px; font-size: var(--fs-s); }
-.pane-sub { margin: 0; padding: 6px 12px 2px; font-size: var(--fs-s); font-weight: 600; color: var(--muted); }
+.pane-sub { margin: 0; padding: 6px 16px 2px; font-size: var(--fs-s); font-weight: 600; color: var(--muted); }
 #tree-recent { flex: none; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-#tree-recent .recent-row { display: block; width: 100%; text-align: left; padding: 3px 12px; background: none; border: 0; border-radius: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tree-recent .recent-row { display: block; width: 100%; text-align: left; padding: 3px 16px; background: none; border: 0; border-radius: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #tree-recent .recent-row:hover { background: var(--btn); }
 #bar button:disabled { opacity: .6; }
 #filter-toggle { display: none; }
@@ -614,3 +615,7 @@ body.nojob #panel { display: none; }
   #filter-toggle { display: inline-flex; }
   #filterbar:not(.open) > .fb-group, #filterbar:not(.open) > .fb-label { display: none; }
 }
+
+/* Textstorlekar: 14 för text och kontroller, 12 för stödtext, 17 för dialogrubriker. Stödtexten under en rubrik är brödtext. */
+dialog p.muted, dialog .row > .muted { font-size: var(--fs-s); }
+dialog h2 + p.muted { font-size: var(--fs); }
