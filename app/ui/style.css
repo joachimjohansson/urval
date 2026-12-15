@@ -30,11 +30,11 @@
 #tree-pane { flex: 1 1 55%; min-height: 0; display: flex; flex-direction: column; }
 #filter-pane { flex: 0 1 auto; max-height: 55%; overflow-y: auto; border-top: 1px solid var(--line); }
 #tree { flex: 1; overflow: auto; padding: 0 0 8px; }
-.node { display: flex; align-items: center; gap: 2px; margin: 0 6px; padding: 3px 6px 3px calc(4px + var(--d, 0) * 14px); border-radius: var(--r-sm); white-space: nowrap; cursor: default; user-select: none; }
+.node { display: flex; align-items: center; gap: 2px; margin: 0 6px; padding: 3px 6px 3px calc(4px + var(--d, 0) * 12px); border-radius: var(--r-sm); white-space: nowrap; cursor: default; user-select: none; }
 .node:hover { background: var(--hover); }
 .node.on { background: var(--pressed); }
 /* Pilen fyller radens höjd, så att den är lätt att träffa. */
-.node .caret { flex: none; align-self: stretch; display: grid; place-items: center; width: 24px; margin-block: -4px; border-radius: var(--r-sm); color: var(--text); }
+.node .caret { flex: none; align-self: stretch; display: grid; place-items: center; width: 20px; margin-block: -4px; border-radius: var(--r-sm); color: var(--muted); }
 .node .caret::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 2.5px 2.5px 0 0; rotate: 45deg; transition: rotate 140ms var(--ease-out); }
 .node .caret:hover { background: var(--pressed); }
 .tnode.open > .node .caret::before { rotate: 135deg; }
@@ -507,9 +507,8 @@ body.expanded #filter-row { display: none; }
 /* Mappar och status viker undan för bilderna. */
 .pane-title { margin: 0; padding: 14px 16px 8px; font-size: var(--fs-s); font-weight: 600; color: var(--muted); }
 #left, #right { border-color: var(--line); }
-.node { font-size: var(--fs-s); line-height: 19px; color: var(--muted); padding-block: 4px; }
-.node:hover, .node.on { color: var(--text); }
-.node.on { font-weight: 600; }
+.node { font-size: var(--fs); line-height: 20px; color: var(--text); padding-block: 3px; }
+.node.on { background: var(--pressed); }
 #status { display: flex; align-items: center; gap: 18px; padding: 5px 14px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); white-space: nowrap; font-size: var(--fs-s); }
 #zoom-range { flex: none; width: 100px; padding: 0; border: 0; background: none; accent-color: var(--ink); }
 
@@ -604,10 +603,11 @@ body.nojob #panel { display: none; }
 #settings-tabs button[aria-selected="true"] { background: var(--ink); color: var(--ink-text); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
 .chips button { padding: 2px 8px; font-size: var(--fs-s); }
-.pane-sub { margin: 0; padding: 6px 16px 2px; font-size: var(--fs-s); font-weight: 600; color: var(--muted); }
-#tree-recent { flex: none; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-#tree-recent .recent-row { display: block; width: 100%; text-align: left; padding: 3px 16px; background: none; border: 0; border-radius: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#tree-recent .recent-row:hover { background: var(--btn); }
+#tree-recent { flex: none; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+#tree-recent .pane-title { padding-top: 12px; }
+#tree-recent .recent-row { display: block; width: calc(100% - 12px); margin: 0 6px; padding: 3px 10px; text-align: left; line-height: 20px; font-weight: 400; background: none; border: 0; border-radius: var(--r-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tree-recent .recent-row:hover { background: var(--hover); }
+#tree-pane > .pane-title { padding-top: 12px; }
 #bar button:disabled { opacity: .6; }
 #filter-toggle { display: none; }
 #filter-toggle.active { background: var(--ink); color: var(--ink-text); }

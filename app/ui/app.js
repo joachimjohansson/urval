@@ -927,7 +927,7 @@ function renderRecentFolders() {
 function renderTreeRecent() {
   const box = $('tree-recent');
   box.hidden = !recentFolders.length;
-  box.replaceChildren(el('h3', 'pane-sub', 'Senaste'), ...recentFolders.slice(0, 4).map((path) => {
+  box.replaceChildren(el('h3', 'pane-title', 'Senaste'), ...recentFolders.slice(0, 4).map((path) => {
     const b = el('button', 'recent-row', filename(path.replace(/[\\/]+$/, '')) || path);
     b.type = 'button';
     b.title = path;
