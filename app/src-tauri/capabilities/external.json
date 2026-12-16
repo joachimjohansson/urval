@@ -1,0 +1,5 @@
+{
+  "identifier": "external",
+  "windows": ["external"],
+  "permissions": ["core:event:default"]
+}

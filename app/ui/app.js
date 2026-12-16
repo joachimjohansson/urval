@@ -17,6 +17,8 @@ let view = [];            // de som passerar filtret
 let cur = 0;              // index i view
 let anchor = 0;           // start för Shift-markering
 let sel = new Set();      // markerade id:n (rutnät)
+let detail = false;
+let panelOpen = false;
 let mode = 'grid';        // 'grid' | 'loupe'
 let zoomed = false;
 let dir = 1;              // senaste bläddringsriktning
@@ -81,7 +83,17 @@ function status() {
   $('lr-open').disabled = jobOpening || !all.some((photo) => photo.flag !== 'reject');
   $('duplicates-open').disabled = jobOpening || duplicateBusy || !all.length;
   $('menu-preview').disabled = jobOpening || !view.length || mode === 'loupe';
-  $('menu-grid').disabled = mode === 'grid';
+  $('menu-grid').disabled = mode === 'grid' && !detail;
+  $('menu-detail').disabled = jobOpening || !view.length || detail;
+  $('active-file').textContent = p ? filename(p.name) : '';
+  $('active-file').title = p?.name ?? '';
+  for (const id of ['grid', 'loupe', 'detail']) {
+    const button = $('view-' + id);
+    button.disabled = jobOpening || (id !== 'grid' && !view.length);
+    button.setAttribute('aria-pressed', String(id === (detail ? 'detail' : mode)));
+  }
+  if (mode === 'loupe' && !cinema) { followCurrent(); renderGrid(); }
+  window.externalSync?.();
   const loading = jobOpening && !!jobVersion && !view.length;
   $('empty').hidden = !loading && (view.length > 0 || !jobVersion);
   $('empty-message').textContent = loading ? 'Öppnar mappen… Mappar med många bilder och undermappar kan ta en stund.'
@@ -139,12 +151,18 @@ function applyFilter() {
 // ---------- rutnät ----------
 const grid = $('grid'), spacer = $('spacer');
 
-let cellW = CELL;
+let cellW = CELL, cellH = CELL;
 function layout() {
-  cols = Math.max(1, Math.floor(grid.clientWidth / CELL));
-  cellW = Math.floor(grid.clientWidth / cols); // kvadratiska celler som fyller bredden i stället för att lämna en remsa
-  grid.style.setProperty('--cell', `${cellW}px`);
-  spacer.style.height = `${Math.ceil(view.length / cols) * cellW}px`;
+  if (!grid.clientWidth || !grid.clientHeight) return;
+  const strip = mode === 'loupe';
+  cols = strip ? Math.max(1, view.length) : detail ? (grid.clientWidth >= 280 ? 2 : 1) : Math.max(1, Math.floor(grid.clientWidth / CELL));
+  cellW = strip ? Math.round(grid.clientHeight * 1.24) : Math.floor(grid.clientWidth / cols);
+  cellH = strip ? grid.clientHeight : Math.round(cellW * .72) + 32;
+  grid.style.setProperty('--cell', cellW + 'px');
+  grid.style.setProperty('--cell-height', cellH + 'px');
+  spacer.style.width = strip ? view.length * cellW + 'px' : '';
+  spacer.style.height = Math.ceil(view.length / cols) * cellH + 'px';
+  if (strip) followCurrent();
   renderGrid();
 }
 
@@ -181,6 +199,7 @@ function paint(el, p, i) {
   ];
   el.children[1].replaceChildren(...lines.map((text) => Object.assign(document.createElement('span'), { textContent: text })));
   const b = el.lastChild;
+  b.hidden = mode === 'loupe' && !p.rating && !p.flag && !p.color && !p.sharp?.flagged && !p.conflicts?.length && !isVideo(p);
   b.className = `badge ${p.color}`;
   const clash = (p.conflicts ?? []).map((f) => (FIELD_NAMES[f] ?? f).toLowerCase()).join(', ');
   // Stjärnor överst till vänster, flagga och varningar överst till höger; filnamnet ligger längst ner.
@@ -194,11 +213,16 @@ function paint(el, p, i) {
 }
 
 function renderGrid() {
-  if (mode !== 'grid') return;
-  const r0 = Math.max(0, Math.floor(grid.scrollTop / cellW) - 2);
-  const r1 = Math.ceil((grid.scrollTop + grid.clientHeight) / cellW) + 2;
+  if (!grid.clientWidth || !grid.clientHeight) return;
+  const strip = mode === 'loupe';
+  const offset = strip ? grid.scrollLeft : grid.scrollTop;
+  const span = strip ? grid.clientWidth : grid.clientHeight;
+  const size = strip ? cellW : cellH;
+  const perLine = strip ? 1 : cols;
+  const start = Math.max(0, Math.floor(offset / size) - 2) * perLine;
+  const end = Math.min(view.length, (Math.ceil((offset + span) / size) + 2) * perLine);
   const want = new Set();
-  for (let i = r0 * cols; i < Math.min(view.length, r1 * cols); i++) {
+  for (let i = start; i < end; i++) {
     const p = view[i];
     want.add(p.id);
     let el = cells.get(p.id);
@@ -215,17 +239,38 @@ function renderGrid() {
     }
     el.dataset.i = i;
     el.style.width = `${cellW}px`;
-    el.style.transform = `translate(${(i % cols) * cellW}px, ${Math.floor(i / cols) * cellW}px)`;
+    el.style.transform = `translate(${(i % cols) * cellW}px, ${Math.floor(i / cols) * cellH}px)`;
     paint(el, p, i);
   }
   for (const [id, el] of cells) if (!want.has(id)) { el.remove(); cells.delete(id); }
 }
 
-function ensureVisible() {
-  const top = Math.floor(cur / cols) * cellW;
-  if (top < grid.scrollTop) grid.scrollTop = top;
-  else if (top + cellW > grid.scrollTop + grid.clientHeight) grid.scrollTop = top + cellW - grid.clientHeight;
+// Filmremsan följer bara när aktuell bild eller cellbredd ändras, så att man kan rulla bort utan att den hoppar tillbaka.
+let followed = '';
+function followCurrent() {
+  const key = `${view[cur]?.id}:${cur}:${cellW}`;
+  if (key === followed) return;
+  followed = key;
+  ensureVisible();
 }
+
+function ensureVisible() {
+  if (mode === 'loupe') {
+    const left = cur * cellW;
+    if (left < grid.scrollLeft) grid.scrollLeft = left;
+    else if (left + cellW > grid.scrollLeft + grid.clientWidth) grid.scrollLeft = left + cellW - grid.clientWidth;
+    return;
+  }
+  const top = Math.floor(cur / cols) * cellH;
+  if (top < grid.scrollTop) grid.scrollTop = top;
+  else if (top + cellH > grid.scrollTop + grid.clientHeight) grid.scrollTop = top + cellH - grid.clientHeight;
+}
+
+grid.addEventListener('wheel', (e) => {
+  if (mode !== 'loupe' || !e.deltaY || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  grid.scrollLeft += e.deltaY * (e.deltaMode ? 30 : 1);
+}, { passive: false });
 
 let scrollPending = false;
 grid.addEventListener('scroll', () => {
@@ -239,6 +284,14 @@ grid.addEventListener('mousedown', (e) => {
   const el = e.target.closest('.cell');
   if (!el) return;
   const i = +el.dataset.i, id = view[i].id;
+  if (mode === 'loupe') {
+    two = null;
+    zoomed = false;
+    cur = anchor = i;
+    sel = new Set([id]);
+    show(); status();
+    return;
+  }
   // Högerklick på en markerad bild behåller markeringen, så att snabbmenyn gäller alla markerade.
   if (e.button === 2 && sel.has(id)) { cur = i; renderGrid(); status(); return; }
   if (e.ctrlKey || e.metaKey) { sel.has(id) ? sel.delete(id) : sel.add(id); anchor = i; }
@@ -269,6 +322,7 @@ function load(id, prio) {
 }
 
 async function show() {
+  window.externalSync?.();
   const p = view[cur];
   $('badge').className = '';
   $('sharp-region').hidden = true;
@@ -454,15 +508,29 @@ async function zoomIn(rel) {
 
 function setMode(m) {
   // Det rena helskärmsläget döljer rutnätet, så det måste lämnas först.
-  if (m === 'grid' && cinema) { cinema.mode = 'loupe'; exitCinema(); }
-  mode = m;
+  if (m !== 'loupe' && cinema) { cinema.mode = 'loupe'; exitCinema(); }
+  const wasDetail = detail;
+  if (mode === 'loupe' && m !== 'loupe' && view[cur] && sel.size <= 1) {
+    sel = new Set([view[cur].id]);
+    anchor = cur;
+  }
+  detail = m === 'detail';
+  mode = detail ? 'grid' : m;
+  document.body.classList.toggle('detail', detail);
+  document.body.classList.toggle('expanded', mode === 'loupe');
+  if (detail !== wasDetail) {
+    const visible = detail || (!cinema && localStorage.getItem('panel') === '1');
+    if (visible !== panelOpen) togglePanel(false);
+    folded.right = !detail && localStorage.getItem('hide-right') === '1';
+  }
+  applyFold();
   zoomed = false;
   two = null;
-  $('grid').hidden = m !== 'grid';
-  document.body.classList.toggle('expanded', m === 'loupe');
-  $('to-grid').hidden = m !== 'loupe';
-  showRegion();
-  if (m === 'grid') { pre.clear(); fulls.clear(); layout(); ensureVisible(); renderGrid(); grid.focus(); }
+  if (mode === 'grid') { pre.clear(); fulls.clear(); }
+  layout();
+  ensureVisible();
+  renderGrid();
+  grid.focus({ preventScroll: true });
   show();
   status();
 }
@@ -554,7 +622,8 @@ const ACTIONS = [
   { id: 'first', group: 'Bläddra och visa', label: 'Första bilden', keys: ['Home'], run: (e) => move(-cur, e.shiftKey) },
   { id: 'last', group: 'Bläddra och visa', label: 'Sista bilden', keys: ['End'], run: (e) => move(view.length - 1 - cur, e.shiftKey) },
   { id: 'preview', group: 'Bläddra och visa', label: 'Visa bilden stort (två markerade: jämför dem)', keys: ['E', 'Space', 'Enter', 'Z'], when: 'grid', run: openPreview },
-  { id: 'grid-view', group: 'Bläddra och visa', label: 'Visa rutnätet', keys: ['G'], when: 'loupe', run: () => setMode('grid') },
+  { id: 'grid-view', group: 'Bläddra och visa', label: 'Visa rutnätet', keys: ['G'], run: () => setMode('grid') },
+  { id: 'detail', group: 'Bläddra och visa', label: 'Detaljvy', keys: ['Shift+D'], run: () => { if (view.length && !jobOpening) setMode('detail'); } },
   { id: 'close', group: 'Bläddra och visa', label: 'Tillbaka (ur 100 %, sedan till rutnätet)', keys: ['Escape'], when: 'loupe', run: () => (zoomed ? toggleZoom() : cinema ? exitCinema() : setMode('grid')) },
   { id: 'zoom', group: 'Bläddra och visa', label: '100 % av och på (dra med musen för att flytta)', keys: ['Z', 'Space'], when: 'loupe', run: () => (isVideo(view[cur]) ? playPause() : toggleZoom()) },
   { id: 'zoomin', group: 'Bläddra och visa', label: 'Zooma in till 100 %', keys: ['+', 'Ctrl++'], when: 'loupe', run: () => zoomed || toggleZoom() },
@@ -628,10 +697,11 @@ function resizeCells(step) {
 }
 // Tab döljer och visar båda sidopanelerna, som i Lightroom.
 function togglePanels() {
+  if (detail || mode === 'loupe') return toggleSide('right');
   const left = narrow.matches ? document.body.classList.contains('show-left') : !folded.left;
   const hide = left || (!folded.right && panelOpen);
   if (left === hide) toggleSide('left');
-  if (hide ? !folded.right && panelOpen : folded.right) toggleSide('right');
+  if (hide === (panelOpen && !folded.right)) toggleSide('right');
 }
 
 function keymap() {
@@ -763,7 +833,7 @@ async function toggleFullscreen() {
 }
 function enterCinema() {
   if (cinema || !view.length || jobOpening) return;
-  cinema = { mode, panel: panelOpen };
+  cinema = { mode: detail ? 'detail' : mode, panel: panelOpen };
   if (panelOpen) togglePanel();
   if (mode !== 'loupe') setMode('loupe');
   document.body.classList.add('cinema');
@@ -777,8 +847,8 @@ function exitCinema() {
   cinema = null;
   document.body.classList.remove('cinema');
   $('panel').style.cssText = '';
-  if (was.panel && !panelOpen) togglePanel();
   if (was.mode !== 'loupe') setMode(was.mode);
+  if (was.panel !== panelOpen) togglePanel(false);
   layout();
 }
 function placePanel(x, y) {
@@ -945,14 +1015,27 @@ const narrow = matchMedia('(max-width: 900px)');
 narrow.addEventListener('change', () => applyFold());
 function applyFold() {
   for (const side of Object.keys(folded)) {
+    if (side === 'left') $('toggle-left').hidden = detail || mode === 'loupe';
     document.body.classList.toggle(`hide-${side}`, folded[side]);
-    const shown = side === 'left' && narrow.matches ? document.body.classList.contains('show-left') : !folded[side];
+    const shown = side === 'left' && narrow.matches ? document.body.classList.contains('show-left') : !folded[side] && (side !== 'right' || panelOpen);
     $(`toggle-${side}`).setAttribute('aria-pressed', String(shown));
   }
 }
 function toggleSide(side) {
   // Högerspalten är metadatapanelen: är den avstängd ska knappen slå på den, inte fälla in tomrum.
-  if (side === 'right' && !panelOpen && !folded.right) return togglePanel();
+  if (side === 'left' && (detail || mode === 'loupe')) {
+    setMode('grid');
+    if (narrow.matches) document.body.classList.add('show-left');
+    folded.left = false;
+    applyFold();
+    return;
+  }
+  if (side === 'right') {
+    const reveal = folded.right && panelOpen;
+    folded.right = false;
+    if (!detail) localStorage.setItem('hide-right', '0');
+    return reveal ? applyFold() : togglePanel();
+  }
   if (side === 'left' && narrow.matches) { document.body.classList.toggle('show-left'); folded.left = false; return applyFold(); }
   folded[side] = !folded[side];
   try { localStorage.setItem(`hide-${side}`, folded[side] ? 1 : 0); } catch { /* bara den här gången */ }
@@ -1175,7 +1258,7 @@ async function openJob(d, { resetView = false, keepPlace = false } = {}) {
   if (resetView) {
     resetFilters();
     grid.scrollTop = 0;
-    if (mode !== 'grid') setMode('grid');
+    if (mode !== 'grid' || detail) setMode('grid');
   } else {
     filt.ids = null;
     paintFilterbar();
@@ -1185,7 +1268,7 @@ async function openJob(d, { resetView = false, keepPlace = false } = {}) {
       if (at >= 0) { cur = at; anchor = at; }
       sel = new Set(view.filter((p) => place.sel.has(p.name)).map((p) => p.id));
       grid.scrollTop = place.top;
-      renderGrid(); status();
+      renderGrid(); show(); status();
     }
   }
   grid.focus();
@@ -1221,7 +1304,9 @@ $('folder-cancel').onclick = () => {
 };
 
 $('dir-refresh').onclick = (e) => { e.currentTarget.blur(); if ($('dir').value) openJob($('dir').value, { keepPlace: true }); };
-$('to-grid').onclick = () => setMode('grid');
+$('view-grid').onclick = () => setMode('grid');
+$('view-loupe').onclick = () => setMode('loupe');
+$('view-detail').onclick = $('menu-detail').onclick = () => setMode('detail');
 $('menu-grid').onclick = () => setMode('grid');
 $('menu-preview').onclick = openPreview;
 // I det rena helskärmsläget backar dubbelklick som Esc: först ur 100 %, sedan ur helskärmsläget.
@@ -2122,7 +2207,7 @@ function renderPersons() {
 
 const metaCache = new Map(); // id -> [[tagg, värde], ...]
 const editForm = $('edit');
-let panelOpen = false, panelTimer = 0, lastPulled = 0, lastConflicts = 0;
+let panelTimer = 0, lastPulled = 0, lastConflicts = 0;
 // Fält sparas när man lämnar dem (eller trycker Enter, byter bild eller stänger).
 let edit = null, saving = 0, saveChain = Promise.resolve(), saved = null; // saved: { ids, round } efter senaste sparningen
 let xmpState = { round: 0, pending: 0, error: null };
@@ -2133,10 +2218,11 @@ function targets() {
   return p ? [p] : [];
 }
 
-function togglePanel() {
+function togglePanel(persist = true) {
   panelOpen = !panelOpen;
   $('panel').hidden = !panelOpen;
-  try { localStorage.setItem('panel', panelOpen ? 1 : 0); } catch { /* bara den här gången */ }
+  if (persist && !detail && !cinema) try { localStorage.setItem('panel', panelOpen ? 1 : 0); } catch { /* bara den här gången */ }
+  applyFold();
   $('panel-toggle').setAttribute('aria-pressed', String(panelOpen));
   layout();
   schedulePanel();
@@ -3462,7 +3548,7 @@ async function saveReport() {
   if (m >= 0 && args[m + 1]) { ready(); return runMatrix(args[m + 1]); }
   const requested = args.find((a) => !a.startsWith('--'));
   await ready();
-  if (localStorage.getItem('panel') !== '0') togglePanel(); // metadata syns som standard
+  if (localStorage.getItem('panel') === '1') togglePanel();
   const d = requested || recentFolders[0];
   const opening = d ? openJob(d) : null;
   pollImportCards();

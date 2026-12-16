@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Urval</title>
+<style>
+* { box-sizing: border-box }
+html, body { margin: 0; height: 100%; background: #161616; color: #eee; font: 14px "Segoe UI", sans-serif }
+body { display: flex; flex-direction: column }
+main { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden }
+main img, main video { display: block; width: 100%; height: 100%; object-fit: contain; min-height: 0 }
+footer { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: #242424 }
+#name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+button { font: inherit; color: inherit; background: #383838; border: 0; border-radius: 5px; padding: 6px 12px; cursor: pointer }
+button:hover { background: #505050 }
+</style>
+</head>
+<body>
+<main id="picture" aria-label="Bildvisning">Välj en bild i Urval</main>
+<footer><span id="name"></span><span id="marks"></span><button id="fullscreen">Helskärm</button><button id="close">Stäng</button></footer>
+<script src="i18n.js"></script>
+<script src="external.js"></script>
+</body>
+</html>

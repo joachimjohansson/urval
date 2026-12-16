@@ -44,6 +44,8 @@
         <div class="menu-items">
           <button id="menu-grid">Visa rutnätet</button>
           <button id="menu-preview" data-shortcut="preview" data-label="Visa bilden stort">Visa bilden stort</button>
+          <button id="menu-detail" data-shortcut="detail">Detaljvy</button>
+          <button id="external-open" aria-pressed="false">Bild på extern skärm</button>
           <button id="menu-info" data-shortcut="grid-info">Visa bildinfo</button>
           <button id="menu-left" data-shortcut="panel-left" data-label="Mappar">Mappar</button>
           <button id="panel-toggle" aria-pressed="false" data-shortcut="meta">Metadata</button>
@@ -75,18 +77,10 @@
       <input id="dir" placeholder="Sökväg till bildmapp" spellcheck="false" aria-label="Mapp med bilder">
     </div>
     <button id="dir-refresh" data-shortcut="refresh" data-label="Läs om mappen" aria-label="Läs om mappen">↻ Läs om</button>
-    <div id="quick-marks" class="group" role="group" aria-label="Märk markerade bilder">
-      <button id="to-grid" hidden data-shortcut="grid-view" data-label="Tillbaka till rutnätet">◀ Rutnät</button>
-      <button id="mark-pick" class="mark-flag" aria-pressed="false" disabled data-shortcut="tag-on" data-label="Växla vald flagga" title="Välj (P)"><svg class="ic"><use href="#i-flag"/></svg>Välj</button>
-      <button id="mark-reject" class="mark-flag" aria-pressed="false" disabled data-shortcut="reject" data-label="Växla avvisad flagga" title="Avvisa (X)"><svg class="ic"><use href="#i-x"/></svg>Avvisa</button>
-      <span class="mark-sep" aria-hidden="true"></span>
-      <span id="mark-stars" role="group" aria-label="Betyg">
-        <button class="mstar" data-rate="1" disabled title="1 stjärna (1)" aria-label="1 stjärna"><svg class="ic"><use href="#i-star"/></svg></button><button class="mstar" data-rate="2" disabled title="2 stjärnor (2)" aria-label="2 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button><button class="mstar" data-rate="3" disabled title="3 stjärnor (3)" aria-label="3 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button><button class="mstar" data-rate="4" disabled title="4 stjärnor (4)" aria-label="4 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button><button class="mstar" data-rate="5" disabled title="5 stjärnor (5)" aria-label="5 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button>
-      </span>
-      <span class="mark-sep" aria-hidden="true"></span>
-      <span id="mark-colors" role="group" aria-label="Färg">
-        <button class="msw red" data-color="red" aria-pressed="false" disabled title="Röd (6)" aria-label="Röd"></button><button class="msw yellow" data-color="yellow" aria-pressed="false" disabled title="Gul (7)" aria-label="Gul"></button><button class="msw green" data-color="green" aria-pressed="false" disabled title="Grön (8)" aria-label="Grön"></button><button class="msw blue" data-color="blue" aria-pressed="false" disabled title="Blå (9)" aria-label="Blå"></button><button class="msw purple" data-color="purple" aria-pressed="false" disabled title="Lila (Ctrl+5)" aria-label="Lila"></button>
-      </span>
+    <div id="views" role="group" aria-label="Visa">
+      <button id="view-grid" aria-pressed="true" data-shortcut="grid-view">Rutnät</button>
+      <button id="view-loupe" aria-pressed="false" data-shortcut="preview">Storbild</button>
+      <button id="view-detail" aria-pressed="false" data-shortcut="detail">Detaljvy</button>
     </div>
     <div id="side-toggles" class="group">
       <button id="toggle-left" class="icon" aria-pressed="true" data-shortcut="panel-left" data-label="Visa eller dölj mappar och filter" title="Mappar ( [ )" aria-label="Visa eller dölj mappar och filter"><svg class="ic"><use href="#i-side-l"/></svg></button>
@@ -187,6 +181,19 @@
     </div>
   </div>
 
+    <div id="quick-marks" class="group" role="group" aria-label="Märk markerade bilder">
+      <span id="active-file"></span>
+      <button id="mark-pick" class="mark-flag" aria-pressed="false" disabled data-shortcut="tag-on" data-label="Växla vald flagga" title="Välj (P)"><svg class="ic"><use href="#i-flag"/></svg>Välj</button>
+      <button id="mark-reject" class="mark-flag" aria-pressed="false" disabled data-shortcut="reject" data-label="Växla avvisad flagga" title="Avvisa (X)"><svg class="ic"><use href="#i-x"/></svg>Avvisa</button>
+      <span class="mark-sep" aria-hidden="true"></span>
+      <span id="mark-stars" role="group" aria-label="Betyg">
+        <button class="mstar" data-rate="1" disabled title="1 stjärna (1)" aria-label="1 stjärna"><svg class="ic"><use href="#i-star"/></svg></button><button class="mstar" data-rate="2" disabled title="2 stjärnor (2)" aria-label="2 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button><button class="mstar" data-rate="3" disabled title="3 stjärnor (3)" aria-label="3 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button><button class="mstar" data-rate="4" disabled title="4 stjärnor (4)" aria-label="4 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button><button class="mstar" data-rate="5" disabled title="5 stjärnor (5)" aria-label="5 stjärnor"><svg class="ic"><use href="#i-star"/></svg></button>
+      </span>
+      <span class="mark-sep" aria-hidden="true"></span>
+      <span id="mark-colors" role="group" aria-label="Färg">
+        <button class="msw red" data-color="red" aria-pressed="false" disabled title="Röd (6)" aria-label="Röd"></button><button class="msw yellow" data-color="yellow" aria-pressed="false" disabled title="Gul (7)" aria-label="Gul"></button><button class="msw green" data-color="green" aria-pressed="false" disabled title="Grön (8)" aria-label="Grön"></button><button class="msw blue" data-color="blue" aria-pressed="false" disabled title="Blå (9)" aria-label="Blå"></button><button class="msw purple" data-color="purple" aria-pressed="false" disabled title="Lila (Ctrl+5)" aria-label="Lila"></button>
+      </span>
+    </div>
   <div id="cine-bar" role="status" aria-label="Bildens märkning"></div>
 
   <footer id="status">
@@ -684,5 +691,6 @@
   <div id="toast" role="status" hidden></div>
   <script src="i18n.js"></script>
   <script src="app.js"></script>
+  <script src="external.js"></script>
 </body>
 </html>

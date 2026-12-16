@@ -40,6 +40,52 @@ struct FolderOpen {
     prepared: Option<PreparedJob>,
 }
 
+#[tauri::command]
+async fn external_open(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("external") {
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let main = app.get_webview_window("main").ok_or("Huvudfönstret saknas")?;
+    let current = main.current_monitor().map_err(|e| e.to_string())?;
+    let other = main.available_monitors().map_err(|e| e.to_string())?.into_iter()
+        .find(|monitor| current.as_ref().is_some_and(|c| c.position() != monitor.position()));
+    let window = tauri::WebviewWindowBuilder::new(&app, "external", tauri::WebviewUrl::App("external.html".into()))
+        .title("Urval").inner_size(900.0, 650.0).min_inner_size(320.0, 240.0)
+        .build().map_err(|e| e.to_string())?;
+    if let Some(monitor) = other {
+        let area = monitor.work_area();
+        let size = window.outer_size().map_err(|e| e.to_string())?;
+        let x = area.position.x + area.size.width.saturating_sub(size.width) as i32 / 2;
+        let y = area.position.y + area.size.height.saturating_sub(size.height) as i32 / 2;
+        window.set_position(tauri::PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+        window.set_fullscreen(true).map_err(|e| e.to_string())?;
+    } else {
+        window.center().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn external_update(app: tauri::AppHandle, photo: serde_json::Value) {
+    let _ = app.emit_to("external", "external-photo", photo);
+}
+
+#[tauri::command]
+fn external_close(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("external") {
+        window.close().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn external_fullscreen(app: tauri::AppHandle) -> Result<(), String> {
+    let window = app.get_webview_window("external").ok_or("Bildfönstret är stängt")?;
+    let fullscreen = window.is_fullscreen().map_err(|e| e.to_string())?;
+    window.set_fullscreen(!fullscreen).map_err(|e| e.to_string())
+}
+
+
 impl Job {
     fn image_dirs(&self, ids: &[i64]) -> Result<Vec<(PathBuf, Vec<i64>)>, String> {
         Ok(self.view.groups(ids)?.into_iter().map(|(folder, ids)| (self.view.folders[folder].dir.clone(), ids)).collect())
@@ -1720,6 +1766,17 @@ fn main() {
     #[cfg(feature = "faces")]
     let builder = builder.manage(faces::FaceState::default());
     builder
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                if window.label() == "main" {
+                    if let Some(external) = window.app_handle().get_webview_window("external") {
+                        let _ = external.close();
+                    }
+                } else if window.label() == "external" {
+                    let _ = window.app_handle().emit_to("main", "external-closed", ());
+                }
+            }
+        })
         .setup(|app| {
             // Windows standardläge tar inte hänsyn till ett aktivitetsfält till höger eller överst; lägg fönstret
             // mitt i arbetsytan (skärmen utan aktivitetsfält) och krymp det om det inte får plats.
@@ -1771,7 +1828,7 @@ fn main() {
                 responder.respond(resp);
             }));
         })
-        .invoke_handler(tauri::generate_handler![fill_dimensions, low_disk, list_dirs, move_images, open_in_lightroom,
+        .invoke_handler(tauri::generate_handler![external_open, external_update, external_close, external_fullscreen, fill_dimensions, low_disk, list_dirs, move_images, open_in_lightroom,
             open_job, activate_job, cancel_open_job, app_ready, cloud_only, photos, set_marks, trash_rejected, place_search, stamp_get, stamp_save, set_text, replace_text, gps_tag, gps_places, codes_get, codes_save, codes_import, watermark_get, watermark_save, xmp_status, xmp_writing, conflicts, resolve, metadata, cameras, set_offset, rename_preview, rename_apply, rename_file, export_preview, export_run, zoom_hint, set_camera_look, dng_plan, dng_convert, dng_stop, crash_report, crash_clear, open_issue_url, reveal_original, newer_installer, text_fields, profiles, social_presets, send_preview, send_run, queue_status, queue_entries, queue_action, destinations,
             save_destination, remove_destination, cloud_login, share_link, sharp_status, set_sharp, live_settings, save_live_settings, live_start, live_stop, live_status, video_src, matrix_files, focus,
             startup_args, save_report, quit, import_commands::import_cards, import_commands::import_preview, import_commands::import_run,
